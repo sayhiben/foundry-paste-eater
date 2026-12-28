@@ -93,6 +93,10 @@ With an empty editor, the chat visibility setting at the start of the action det
 
 To share the caption and file in **one message**, type a plain caption or whisper and click the paperclip **Attach to draft**. Paste one local image, video, sound or PDF in the dialog or choose a file. Check the caption, file and audience, then choose **Send together**. Audio stays quiet. PDF cards use a Journal link and icon. Other slash commands stay in the editor. Remove or cancel to keep editing without uploading.
 
+For a contact, calendar event, email or route, **Attach to draft** offers a **text excerpt**. The original stays on your device. Choose a field or type your own text, review it with the caption and recipients, then select **Send excerpt**. No fields are selected initially. Check names and free text yourself for personal details.
+
+Local suggestions are limited to simple entries up to 64 KiB. Larger files within the world limits, Outlook MSG, compressed routes and unsupported encodings may require a manual excerpt. A plain text paste stays editable. A standalone QR image follows the usual image rules without scanning.
+
 If the audience, permissions or editor changes, close the dialog and review again. A failed send leaves the draft intact. An upload or Journal can already exist if posting fails later. Check chat before resending if delivery is uncertain.
 
 For a whisper, type `/w [Ada, Ben]` or `/whisper Ada`, then paste or drop a file or click **Upload Chat Media, PDF, or Audio**. Check the names before selecting **Send privately**. If you used the upload button, choose the file after confirming. The file goes in a separate whisper and your draft stays in the editor. This also works with `/gm`, `/players` and a resolvable `/reply`. Missing recipients, insufficient permission or closing the confirmation stop the upload.

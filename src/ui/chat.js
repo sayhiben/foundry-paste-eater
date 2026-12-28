@@ -111,6 +111,13 @@ function _clipboardOnChatDrop(event) {
   const root = event.currentTarget;
   _clipboardToggleChatDropTarget(root, false);
 
+  if (require("../paste/personal-excerpt").hasPersonalTransfer(event.dataTransfer)) {
+    if (event.dataTransfer.files?.length) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    return;
+  }
   if (!require("../storage/budgets").allowTransfer(event.dataTransfer)) {
     event.preventDefault();
     return;
