@@ -177,6 +177,7 @@ const CLIPBOARD_IMAGE_PLACEABLE_STRATEGIES = {
     getLayer: () => canvas?.tiles,
     createData: ({path, imgWidth, imgHeight, mousePos, mediaKind}) => {
       const dimensions = _clipboardScaleTileDimensions(imgWidth, imgHeight, canvas.dimensions);
+      const {sceneX = 0, sceneY = 0, sceneWidth, sceneHeight} = canvas.dimensions;
 
       const createData = {
         texture: {
@@ -184,8 +185,8 @@ const CLIPBOARD_IMAGE_PLACEABLE_STRATEGIES = {
         },
         width: dimensions.width,
         height: dimensions.height,
-        x: mousePos.x,
-        y: mousePos.y,
+        x: Math.max(sceneX, Math.min(Math.round(mousePos.x), sceneX + sceneWidth - dimensions.width)),
+        y: Math.max(sceneY, Math.min(Math.round(mousePos.y), sceneY + sceneHeight - dimensions.height)),
         sort: 0,
         rotation: 0,
         hidden: _clipboardGetHiddenMode(),

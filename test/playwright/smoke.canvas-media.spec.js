@@ -284,6 +284,33 @@ test("pastes an image as a tile on the Tiles layer", async ({foundryPage: page},
   }
 });
 
+test("keeps a new Tile inside a padded corner and preserves it on replacement (CA04, CA09)", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  try {
+    await page.evaluate(() => canvas.tiles.activate());
+    const bounds = await page.evaluate(() => {
+      const {sceneX, sceneY, sceneWidth, sceneHeight} = canvas.dimensions;
+      return {x: sceneX + sceneWidth, y: sceneY + sceneHeight};
+    });
+    await focusCanvas(page);
+    await setCanvasMousePosition(page, {x: bounds.x - 1, y: bounds.y - 1});
+    const before = await getStateSnapshot(page);
+    await dispatchFilePaste(page, {targetSelector: ".game", filename: "test-token.png", mimeType: "image/png"});
+    await expect.poll(async () => (await getStateSnapshot(page)).tiles.length).toBe(before.tiles.length + 1);
+    const [tile] = getNewDocuments(before, await getStateSnapshot(page), "tiles");
+    const {x, y, width, height} = tile;
+    expect({x: x + width, y: y + height}).toEqual(bounds);
+    await controlPlaceable(page, "Tile", tile.id);
+    await focusCanvas(page);
+    await dispatchFilePaste(page, {targetSelector: ".game", filename: "test-token.png", mimeType: "image/png"});
+    await expect.poll(async () => (await getTileDocument(page, tile.id)).textureSrc).not.toBe(tile.textureSrc);
+    expect(await getTileDocument(page, tile.id)).toMatchObject({x, y, width, height});
+    expect((await getStateSnapshot(page)).tiles).toHaveLength(before.tiles.length + 1);
+  } finally {
+    await cleanupClipboardRun(page, run);
+  }
+});
+
 test("pastes audio as an AmbientSound on the canvas", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
   try {
