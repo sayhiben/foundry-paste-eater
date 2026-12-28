@@ -134,8 +134,8 @@ In Foundry 14, Scene configuration shows the viewed Level for the open Scene and
 
 Look for two buttons on the **Tokens**, **Tiles** and **Sounds** toolbars. They accept images, video, PDFs and audio, skip plain text and bypass Foundry's copied-object buffer.
 
-- **Paste Media, PDF, or Audio** opens this prompt in **Auto** mode and tries a direct read. If nothing happens, paste once inside the box.
-- **Upload Media, PDF, or Audio** opens a file picker. Use it when a browser or desktop file manager only copies a filename.
+- **Paste Media, PDF, or Audio** opens this prompt in **Auto** mode and tries one direct read. If access fails, use the Paste menu, long-press Paste where available, or press Ctrl+V / Cmd+V in the box. Pasting manually, leaving the window or waiting ten seconds discards any pending read.
+- **Upload Media, PDF, or Audio** opens a file picker. Use it when a browser or desktop file manager only copies a filename. Paste Eater never opens a local path or file-manager shortcut from text.
 
 ![Manual paste box with keyboard instructions, an upload fallback and a Cancel button](docs/screenshots/paste-prompt.png)
 

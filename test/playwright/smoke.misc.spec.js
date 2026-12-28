@@ -449,6 +449,40 @@ test("scene paste button falls back to a manual paste prompt when direct reads c
   }
 });
 
+test("WI06 FILE18 accepts a manual file once after clipboard denial and ignores file-manager paths", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  const previousSettings = await setModuleSettings(page, {
+    "enable-scene-paste-tool": true, "enable-scene-upload-tool": true, "scene-paste-prompt-mode": "auto",
+  });
+  try {
+    await clearCanvasMousePosition(page);
+    await page.evaluate(() => canvas.tiles.activate());
+    await stubClipboardRead(page, []);
+    await page.evaluate(() => {
+      navigator.clipboard.read = async () => { throw new DOMException("Denied", "NotAllowedError"); };
+    });
+    const before = await getStateSnapshot(page);
+    await invokeSceneTool(page, "tiles", "foundry-paste-eater-paste");
+    const prompt = page.locator("#foundry-paste-eater-scene-paste-prompt");
+    await expect(prompt.getByRole("textbox")).toBeFocused();
+    await expect(prompt.locator("[data-role=message]")).toContainText("did not return usable");
+    await expect(prompt.locator("[data-action=upload]")).toBeVisible();
+    const targetSelector = "#foundry-paste-eater-scene-paste-target";
+    await dispatchTextPaste(page, {targetSelector, text: "file:///example/ignored.png"});
+    await expect(prompt.locator("[data-role=message]")).toContainText("No supported media");
+    await dispatchFilePaste(page, {targetSelector, filename: "test-token.png", mimeType: "image/png"});
+    await expect(prompt).toHaveCount(0);
+    const after = await getStateSnapshot(page);
+    expect(after.tiles).toHaveLength(before.tiles.length + 1);
+    expect(after.journals).toHaveLength(before.journals.length);
+    expect(after.notes).toHaveLength(before.notes.length);
+  } finally {
+    await restoreModuleSettings(page, previousSettings);
+    await restoreClipboardRead(page).catch(() => {});
+    await cleanupClipboardRun(page, run);
+  }
+});
+
 test("scene paste button supports Finder-copied files on macOS via the prompt fallback", async ({foundryPage: page}, testInfo) => {
   test.skip(process.platform !== "darwin", "Finder clipboard integration is only available on macOS.");
   test.skip(process.env.PW_HEADLESS === "true", "Finder clipboard integration requires a headed macOS browser session.");

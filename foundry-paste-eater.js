@@ -5448,10 +5448,10 @@ var FoundryPasteEaterRuntime = (() => {
       }
       async function _clipboardReadClipboardText(clipItems, mimeType) {
         for (const clipItem of clipItems || []) {
-          if (!clipItem.types.includes(mimeType)) continue;
+          if (!clipItem.types.includes(mimeType) || _clipboardHasShellMetadata(clipItem)) continue;
           const textBlob = await clipItem.getType(mimeType);
           const text = await textBlob.text();
-          if (text?.trim()) return text;
+          if (text?.trim() && !_clipboardIsLocalPath(text)) return text;
         }
         return "";
       }
@@ -5764,10 +5764,12 @@ var FoundryPasteEaterRuntime = (() => {
         return (uriList || "").split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith("#"));
       }
       function _clipboardExtractTextInputFromValues({ plainText = "", html = "", uriList = "" } = {}) {
+        if (_clipboardIsLocalPath(plainText) || _clipboardIsLocalPath(uriList)) return null;
         const normalizedPlainText = _clipboardNormalizePastedText(plainText);
         if (normalizedPlainText && !_clipboardExtractImageUrlFromText(normalizedPlainText)) return { text: normalizedPlainText };
         const lines = [...new Set(_clipboardUriLines(uriList))];
         const extractedText = _clipboardExtractTextFromHtml(html) || normalizedPlainText;
+        if (_clipboardIsLocalPath(extractedText)) return null;
         if (lines.length > 1 && (!extractedText || lines.includes(extractedText.trim()))) {
           return { text: lines.join("\n") };
         }
@@ -5904,10 +5906,17 @@ var FoundryPasteEaterRuntime = (() => {
           plainTextMessage: "Resolved PDF input from async clipboard plain text"
         });
       }
+      function _clipboardGetTransferFile(item) {
+        try {
+          return item.getAsFile?.() || null;
+        } catch {
+          return null;
+        }
+      }
       function _clipboardExtractImageBlobFromDataTransfer(dataTransfer) {
         for (const item of dataTransfer?.items || []) {
           if (item.kind !== "file") continue;
-          const file = item.getAsFile();
+          const file = _clipboardGetTransferFile(item);
           const typedFile = _clipboardCoerceMediaFile(file, {
             filename: file?.name,
             mimeType: item.type
@@ -5926,7 +5935,7 @@ var FoundryPasteEaterRuntime = (() => {
       function _clipboardExtractPdfBlobFromDataTransfer(dataTransfer) {
         for (const item of dataTransfer?.items || []) {
           if (item.kind !== "file") continue;
-          const file = item.getAsFile();
+          const file = _clipboardGetTransferFile(item);
           const typedFile = _clipboardCoercePdfFile(file, {
             filename: file?.name,
             mimeType: item.type
@@ -5945,7 +5954,7 @@ var FoundryPasteEaterRuntime = (() => {
       function _clipboardExtractAudioBlobFromDataTransfer(dataTransfer, { explicitAudioContext = false } = {}) {
         for (const item of dataTransfer?.items || []) {
           if (item.kind !== "file") continue;
-          const file = item.getAsFile();
+          const file = _clipboardGetTransferFile(item);
           const typedFile = _clipboardCoerceAudioFile(file, {
             filename: file?.name,
             mimeType: item.type,
@@ -5972,24 +5981,34 @@ var FoundryPasteEaterRuntime = (() => {
         return null;
       }
       function _clipboardReadDataTransferText(dataTransfer, mimeType) {
-        return dataTransfer?.getData?.(mimeType) || "";
+        try {
+          return dataTransfer?.getData?.(mimeType) || "";
+        } catch {
+          return "";
+        }
+      }
+      function _clipboardIsLocalPath(text) {
+        return /^[ \t]*(?:file:\/|[a-z]:[\\/]|\\\\|~?\/(?:\S+\/|\S+\.\w+\s*$))/im.test(text);
+      }
+      function _clipboardHasShellMetadata(source) {
+        return Array.from(source?.types || []).some((type) => /gnome-copied-files|filepromise|filegroupdescriptor/i.test(type));
+      }
+      function _clipboardTransferText(dataTransfer) {
+        const plainText = _clipboardReadDataTransferText(dataTransfer, "text/plain");
+        const uriList = _clipboardReadDataTransferText(dataTransfer, "text/uri-list");
+        if (_clipboardIsLocalPath(plainText) || _clipboardIsLocalPath(uriList) || _clipboardHasShellMetadata(dataTransfer) || Array.from(dataTransfer?.items || []).some((item) => item.kind === "file" && !_clipboardGetTransferFile(item))) return {};
+        return { plainText, uriList, html: _clipboardReadDataTransferText(dataTransfer, "text/html") };
       }
       function _clipboardExtractTextInputFromDataTransfer(dataTransfer) {
         if (_clipboardHasTypedFile(dataTransfer) && !Array.from(dataTransfer.files || []).some(_clipboardIsMediaFileCandidate)) return null;
-        return _clipboardExtractTextInputFromValues({
-          uriList: _clipboardReadDataTransferText(dataTransfer, "text/uri-list"),
-          plainText: _clipboardReadDataTransferText(dataTransfer, "text/plain"),
-          html: _clipboardReadDataTransferText(dataTransfer, "text/html")
-        });
+        return _clipboardExtractTextInputFromValues(_clipboardTransferText(dataTransfer));
       }
       function _clipboardExtractImageInputFromDataTransfer(dataTransfer) {
         const blob = _clipboardExtractImageBlobFromDataTransfer(dataTransfer);
         if (!blob && _clipboardHasTypedFile(dataTransfer)) return null;
         return _clipboardExtractImageInputFromValues({
           blob,
-          uriList: _clipboardReadDataTransferText(dataTransfer, "text/uri-list"),
-          html: _clipboardReadDataTransferText(dataTransfer, "text/html"),
-          plainText: _clipboardReadDataTransferText(dataTransfer, "text/plain")
+          ..._clipboardTransferText(dataTransfer)
         }, {
           blobMessage: "Resolved media input from paste/drop file data",
           uriListMessage: "Resolved media input from paste/drop uri-list",
@@ -6005,9 +6024,7 @@ var FoundryPasteEaterRuntime = (() => {
         if (!blob && _clipboardHasTypedFile(dataTransfer)) return null;
         return _clipboardExtractPdfInputFromValues({
           blob,
-          uriList: _clipboardReadDataTransferText(dataTransfer, "text/uri-list"),
-          html: _clipboardReadDataTransferText(dataTransfer, "text/html"),
-          plainText: _clipboardReadDataTransferText(dataTransfer, "text/plain")
+          ..._clipboardTransferText(dataTransfer)
         }, {
           blobMessage: "Resolved PDF input from paste/drop file data",
           uriListMessage: "Resolved PDF input from paste/drop uri-list",
@@ -6023,9 +6040,7 @@ var FoundryPasteEaterRuntime = (() => {
         if (!blob && _clipboardHasTypedFile(dataTransfer)) return null;
         return _clipboardExtractAudioInputFromValues({
           blob,
-          uriList: _clipboardReadDataTransferText(dataTransfer, "text/uri-list"),
-          html: _clipboardReadDataTransferText(dataTransfer, "text/html"),
-          plainText: _clipboardReadDataTransferText(dataTransfer, "text/plain")
+          ..._clipboardTransferText(dataTransfer)
         }, {
           blobMessage: "Resolved audio input from paste/drop file data",
           uriListMessage: "Resolved audio input from paste/drop uri-list",
@@ -6145,6 +6160,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardExtractPdfBlobFromDataTransfer,
         _clipboardExtractAudioBlobFromDataTransfer,
         _clipboardReadDataTransferText,
+        _clipboardGetTransferFile,
         _clipboardExtractTextInputFromDataTransfer,
         _clipboardExtractImageInputFromDataTransfer,
         _clipboardExtractPdfInputFromDataTransfer,
@@ -9060,29 +9076,26 @@ var FoundryPasteEaterRuntime = (() => {
       } = require_audio_workflows();
       var { _clipboardExecutePasteWorkflow } = require_workflow_runner();
       var { _clipboardResolvePasteContext } = require_context();
-      async function _clipboardReadAndPasteImage(options = {}) {
-        const clipItems = await _clipboardReadClipboardItems();
-        if (!clipItems?.length) {
-          if (options.notifyNoImage) ui.notifications.warn("Foundry Paste Eater: No clipboard media, PDF, or audio was available.");
-          return false;
-        }
-        const pdfInput = await _clipboardExtractPdfInput(clipItems);
-        if (pdfInput) {
-          if (options.handlePdfInput) return options.handlePdfInput(pdfInput);
-          return _clipboardHandleCanvasPdfInput(pdfInput, options);
-        }
-        const audioInput = await _clipboardExtractAudioInput(clipItems, {
+      async function _clipboardReadSceneInput(options = {}) {
+        const items = await _clipboardReadClipboardItems();
+        if (!items?.length || options.isExpired?.()) return { items };
+        const pdf = await _clipboardExtractPdfInput(items);
+        if (pdf) return { kind: "pdf", input: pdf };
+        const audio = await _clipboardExtractAudioInput(items, {
           explicitAudioContext: Boolean(options.explicitAudioContext || canvas?.activeLayer === canvas?.sounds)
         });
-        if (audioInput) {
-          if (options.handleAudioInput) return options.handleAudioInput(audioInput);
-          return _clipboardHandleCanvasAudioInput(audioInput, options);
-        }
-        const imageInput = await _clipboardExtractImageInput(clipItems);
-        if (!imageInput) {
-          if (options.notifyNoImage) ui.notifications.warn("Foundry Paste Eater: No supported media, PDF, audio, or direct URL was found in the clipboard.");
+        if (audio) return { kind: "audio", input: audio };
+        return { kind: "media", input: await _clipboardExtractImageInput(items), items };
+      }
+      async function _clipboardReadAndPasteImage(options = {}) {
+        const { kind, input, items } = await _clipboardReadSceneInput(options);
+        if (!input) {
+          if (options.notifyNoImage) ui.notifications.warn(items?.length ? "Foundry Paste Eater: No supported media, PDF, audio, or direct URL was found in the clipboard." : "Foundry Paste Eater: No clipboard media, PDF, or audio was available.");
           return false;
         }
+        if (kind === "pdf") return options.handlePdfInput ? options.handlePdfInput(input) : _clipboardHandleCanvasPdfInput(input, options);
+        if (kind === "audio") return options.handleAudioInput ? options.handleAudioInput(input) : _clipboardHandleCanvasAudioInput(input, options);
+        const imageInput = input;
         if (options.handleImageInput) return options.handleImageInput(imageInput);
         if (options.handleImageBlob) {
           const blob = await require_storage()._clipboardResolveImageInputBlob(imageInput);
@@ -9266,6 +9279,7 @@ var FoundryPasteEaterRuntime = (() => {
         return true;
       }
       module.exports = {
+        _clipboardReadSceneInput,
         _clipboardReadAndPasteImage,
         _clipboardReadAndPasteClipboardContent,
         _clipboardChooseImageFile,
@@ -10292,13 +10306,9 @@ var FoundryPasteEaterRuntime = (() => {
         CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_MODE_NEVER
       } = require_constants();
       var {
-        _clipboardExtractImageInput,
         _clipboardExtractImageInputFromDataTransfer,
-        _clipboardExtractAudioInput,
         _clipboardExtractAudioInputFromDataTransfer,
-        _clipboardExtractPdfInput,
-        _clipboardExtractPdfInputFromDataTransfer,
-        _clipboardReadClipboardItems
+        _clipboardExtractPdfInputFromDataTransfer
       } = require_clipboard();
       var { _clipboardLog } = require_diagnostics();
       var { _clipboardResolvePasteContext } = require_context();
@@ -10312,13 +10322,15 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardHandleCanvasPdfInput,
         _clipboardHandleCanvasAudioInput,
         _clipboardHandleImageInput,
+        _clipboardReadSceneInput,
         _clipboardHandleScenePasteAction,
         _clipboardHandleSceneUploadAction
       } = require_workflows();
       var { _clipboardConsumePasteEvent } = require_paste_events();
       var CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_ID = "foundry-paste-eater-scene-paste-prompt";
       var CLIPBOARD_IMAGE_SCENE_PASTE_TARGET_ID = "foundry-paste-eater-scene-paste-target";
-      var manualPastePrompts = /* @__PURE__ */ new WeakSet();
+      var pendingReads = /* @__PURE__ */ new WeakMap();
+      var busyPrompts = /* @__PURE__ */ new WeakSet();
       function _clipboardUpsertSceneControlTool(control, toolName, toolData) {
         if (Array.isArray(control?.tools)) {
           const existingIndex = control.tools.findIndex((entry) => entry?.name === toolName);
@@ -10376,6 +10388,7 @@ var FoundryPasteEaterRuntime = (() => {
         }
       }
       function _clipboardCloseScenePastePrompt(prompt = _clipboardGetScenePastePrompt()) {
+        pendingReads.get(prompt)?.();
         prompt?.remove?.();
       }
       function _clipboardFocusScenePastePrompt(prompt = _clipboardGetScenePastePrompt()) {
@@ -10385,66 +10398,47 @@ var FoundryPasteEaterRuntime = (() => {
         target.select?.();
       }
       function _clipboardGetScenePastePromptFallbackMessage(clipItems) {
-        if (clipItems?.length && clipItems.every((item) => !item?.types?.length)) {
-          return "This clipboard content is not exposed to direct clipboard reads here. Press Cmd+V / Ctrl+V in this prompt, or use Upload Media, PDF, or Audio.";
-        }
-        return "Direct clipboard read did not return usable media, PDF, or audio. Press Cmd+V / Ctrl+V in this prompt, or use Upload Media, PDF, or Audio.";
+        const reason = clipItems?.length && clipItems.every((item) => !item?.types?.length) ? "This clipboard content is not exposed to direct clipboard reads here." : "Direct clipboard read did not return usable media, PDF, or audio.";
+        return reason + " Use Paste or Cmd+V / Ctrl+V in the box below." + (_clipboardCanUseSceneUploadTool() ? " You can also upload a file." : "");
       }
-      async function _clipboardOnScenePastePromptPaste(event) {
-        const prompt = event.currentTarget?.closest?.(`#${CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_ID}`);
-        if (prompt) manualPastePrompts.add(prompt);
-        const pdfInput = _clipboardExtractPdfInputFromDataTransfer(event.clipboardData);
-        if (pdfInput) {
-          _clipboardConsumePasteEvent(event);
-          const handled2 = await _clipboardExecutePasteWorkflow(() => _clipboardHandleCanvasPdfInput(pdfInput, {
-            contextOptions: CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS
-          }), {
-            respectCopiedObjects: false
-          });
-          if (handled2) {
-            _clipboardCloseScenePastePrompt(prompt);
-            return;
+      var sceneActions = {
+        pdf: { apply: _clipboardHandleCanvasPdfInput, description: "a PDF note" },
+        audio: { apply: _clipboardHandleCanvasAudioInput, description: "an ambient sound" },
+        media: { apply: _clipboardHandleImageInput, description: "media" }
+      };
+      async function applyPromptInput(prompt, { kind, input }, context, source) {
+        const { apply, description } = sceneActions[kind];
+        busyPrompts.add(prompt);
+        try {
+          const handled = await _clipboardExecutePasteWorkflow(() => apply(input, { context }), { respectCopiedObjects: false });
+          if (handled) _clipboardCloseScenePastePrompt(prompt);
+          else if (_clipboardScenePastePromptIsOpen(prompt)) {
+            _clipboardSetScenePastePromptMessage(prompt, source + " did not create " + description + ". Try another file or cancel.");
+            _clipboardFocusScenePastePrompt(prompt);
           }
-          _clipboardSetScenePastePromptMessage(prompt, "Paste did not create a PDF note. Try again, or use Upload Media, PDF, or Audio.");
-          _clipboardFocusScenePastePrompt(prompt);
-          return;
+          return handled;
+        } finally {
+          busyPrompts.delete(prompt);
         }
-        const audioInput = _clipboardExtractAudioInputFromDataTransfer(event.clipboardData, {
+      }
+      function _clipboardOnScenePastePromptPaste(event) {
+        const prompt = event.currentTarget?.closest?.("#" + CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_ID);
+        if (!_clipboardScenePastePromptIsOpen(prompt) || event.defaultPrevented || event.isComposing) return;
+        pendingReads.get(prompt)?.();
+        _clipboardConsumePasteEvent(event);
+        if (busyPrompts.has(prompt) || !_clipboardCanUseScenePasteTool()) return;
+        const context = _clipboardResolvePasteContext(CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS);
+        const data = event.clipboardData;
+        const pdf = _clipboardExtractPdfInputFromDataTransfer(data);
+        if (pdf) return applyPromptInput(prompt, { kind: "pdf", input: pdf }, context, "Paste");
+        const audio = _clipboardExtractAudioInputFromDataTransfer(data, {
           explicitAudioContext: canvas?.activeLayer === canvas?.sounds
         });
-        if (audioInput) {
-          _clipboardConsumePasteEvent(event);
-          const handled2 = await _clipboardExecutePasteWorkflow(() => _clipboardHandleCanvasAudioInput(audioInput, {
-            contextOptions: CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS
-          }), {
-            respectCopiedObjects: false
-          });
-          if (handled2) {
-            _clipboardCloseScenePastePrompt(prompt);
-            return;
-          }
-          _clipboardSetScenePastePromptMessage(prompt, "Paste did not create an ambient sound. Try again, or use Upload Media, PDF, or Audio.");
-          _clipboardFocusScenePastePrompt(prompt);
-          return;
-        }
-        const imageInput = _clipboardExtractImageInputFromDataTransfer(event.clipboardData);
-        if (!imageInput) {
-          ui.notifications.warn("Foundry Paste Eater: No supported media, PDF, or audio was found in that paste.");
-          _clipboardSetScenePastePromptMessage(prompt, "No supported media, PDF, or audio was found in that paste. Try again, or use Upload Media, PDF, or Audio.");
-          return;
-        }
-        _clipboardConsumePasteEvent(event);
-        const handled = await _clipboardExecutePasteWorkflow(() => _clipboardHandleImageInput(imageInput, {
-          contextOptions: CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS
-        }), {
-          respectCopiedObjects: false
-        });
-        if (handled) {
-          _clipboardCloseScenePastePrompt(prompt);
-          return;
-        }
-        _clipboardSetScenePastePromptMessage(prompt, "Paste did not create media. Try again, or use Upload Media, PDF, or Audio.");
-        _clipboardFocusScenePastePrompt(prompt);
+        if (audio) return applyPromptInput(prompt, { kind: "audio", input: audio }, context, "Paste");
+        const media = _clipboardExtractImageInputFromDataTransfer(data);
+        if (media) return applyPromptInput(prompt, { kind: "media", input: media }, context, "Paste");
+        ui.notifications.warn("Foundry Paste Eater: No supported media, PDF, or audio was found in that paste.");
+        _clipboardSetScenePastePromptMessage(prompt, "No supported media, PDF, or audio was found in that paste. Try another file or cancel.");
       }
       function _clipboardOpenScenePastePrompt() {
         const existingPrompt = _clipboardGetScenePastePrompt();
@@ -10458,12 +10452,13 @@ var FoundryPasteEaterRuntime = (() => {
         prompt.innerHTML = `
     <div class="foundry-paste-eater-scene-paste-panel" role="dialog" aria-modal="true" aria-labelledby="foundry-paste-eater-scene-paste-title">
       <h2 id="foundry-paste-eater-scene-paste-title">Paste Media, PDF, or Audio</h2>
-      <p data-role="message">Trying direct clipboard read for media, PDFs, or audio. If nothing happens, press Cmd+V / Ctrl+V in the field below.</p>
+      <p data-role="message" aria-live="polite">Paste a file or direct media link below with your Paste menu or Cmd+V / Ctrl+V.</p>
       <textarea
         id="${CLIPBOARD_IMAGE_SCENE_PASTE_TARGET_ID}"
         class="foundry-paste-eater-scene-paste-target"
         rows="4"
-        placeholder="Press Cmd+V / Ctrl+V here if direct clipboard read does not complete."
+        aria-label="Paste media, PDF, or audio"
+        placeholder="Use Paste or Cmd+V / Ctrl+V here."
       ></textarea>
       <div class="foundry-paste-eater-scene-paste-actions">
         ${_clipboardCanUseSceneUploadTool() ? '<button type="button" data-action="upload">Upload Media, PDF, or Audio</button>' : ""}
@@ -10476,6 +10471,7 @@ var FoundryPasteEaterRuntime = (() => {
         const cancelButton = prompt.querySelector('[data-action="cancel"]');
         target?.addEventListener("paste", _clipboardOnScenePastePromptPaste, { capture: true });
         uploadButton?.addEventListener("click", () => {
+          if (busyPrompts.has(prompt)) return;
           _clipboardCloseScenePastePrompt(prompt);
           _clipboardHandleSceneUploadAction();
         });
@@ -10530,76 +10526,39 @@ var FoundryPasteEaterRuntime = (() => {
       }
       async function _clipboardTryScenePastePromptDirectRead(prompt) {
         if (!navigator.clipboard?.read) {
-          _clipboardSetScenePastePromptMessage(prompt, "Direct clipboard reads are unavailable here. Press Cmd+V / Ctrl+V in this prompt, or use Upload Media, PDF, or Audio.");
+          _clipboardSetScenePastePromptMessage(prompt, "Direct clipboard reads are unavailable here. Use Paste or Cmd+V / Ctrl+V in the box below.");
           return false;
         }
+        if (pendingReads.has(prompt) || busyPrompts.has(prompt)) return false;
         const context = _clipboardResolvePasteContext(CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS);
-        const clipItems = await _clipboardReadClipboardItems();
-        if (!_clipboardScenePastePromptIsOpen(prompt) || manualPastePrompts.has(prompt)) return false;
-        if (!clipItems?.length) {
-          _clipboardSetScenePastePromptMessage(prompt, _clipboardGetScenePastePromptFallbackMessage(clipItems));
-          _clipboardFocusScenePastePrompt(prompt);
-          return false;
-        }
-        const pdfInput = await _clipboardExtractPdfInput(clipItems);
-        if (!_clipboardScenePastePromptIsOpen(prompt) || manualPastePrompts.has(prompt)) return false;
-        if (pdfInput) {
-          const handled2 = await _clipboardExecutePasteWorkflow(() => _clipboardHandleCanvasPdfInput(pdfInput, {
-            context
-          }), {
-            respectCopiedObjects: false
-          });
-          if (handled2) {
-            _clipboardCloseScenePastePrompt(prompt);
-            return true;
-          }
-          if (_clipboardScenePastePromptIsOpen(prompt)) {
-            _clipboardSetScenePastePromptMessage(prompt, "Direct clipboard read did not create a PDF note. Press Cmd+V / Ctrl+V in this prompt, or use Upload Media, PDF, or Audio.");
-            _clipboardFocusScenePastePrompt(prompt);
-          }
-          return false;
-        }
-        const audioInput = await _clipboardExtractAudioInput(clipItems, {
-          explicitAudioContext: canvas?.activeLayer === canvas?.sounds
+        let stop;
+        let expired = false;
+        const canceled = new Promise((resolve) => {
+          stop = () => {
+            expired = true;
+            resolve(null);
+          };
         });
-        if (!_clipboardScenePastePromptIsOpen(prompt) || manualPastePrompts.has(prompt)) return false;
-        if (audioInput) {
-          const handled2 = await _clipboardExecutePasteWorkflow(() => _clipboardHandleCanvasAudioInput(audioInput, {
-            context
-          }), {
-            respectCopiedObjects: false
-          });
-          if (handled2) {
-            _clipboardCloseScenePastePrompt(prompt);
-            return true;
-          }
-          if (_clipboardScenePastePromptIsOpen(prompt)) {
-            _clipboardSetScenePastePromptMessage(prompt, "Direct clipboard read did not create an ambient sound. Press Cmd+V / Ctrl+V in this prompt, or use Upload Media, PDF, or Audio.");
-            _clipboardFocusScenePastePrompt(prompt);
-          }
+        const timer = window.setTimeout(stop, 1e4);
+        pendingReads.set(prompt, stop);
+        window.addEventListener("blur", stop);
+        _clipboardSetScenePastePromptMessage(prompt, "Checking the clipboard. You can also paste a file in the box below.");
+        let result;
+        try {
+          result = await Promise.race([_clipboardReadSceneInput({ isExpired: () => expired }), canceled]);
+        } catch {
+          result = null;
+        } finally {
+          window.removeEventListener("blur", stop);
+          window.clearTimeout(timer);
+          pendingReads.delete(prompt);
+        }
+        if (!_clipboardScenePastePromptIsOpen(prompt) || busyPrompts.has(prompt) || !_clipboardCanUseScenePasteTool()) return false;
+        if (expired || !result?.input) {
+          _clipboardSetScenePastePromptMessage(prompt, _clipboardGetScenePastePromptFallbackMessage(result?.items));
           return false;
         }
-        const imageInput = await _clipboardExtractImageInput(clipItems);
-        if (!_clipboardScenePastePromptIsOpen(prompt) || manualPastePrompts.has(prompt)) return false;
-        if (!imageInput) {
-          _clipboardSetScenePastePromptMessage(prompt, _clipboardGetScenePastePromptFallbackMessage(clipItems));
-          _clipboardFocusScenePastePrompt(prompt);
-          return false;
-        }
-        const handled = await _clipboardExecutePasteWorkflow(() => _clipboardHandleImageInput(imageInput, {
-          context
-        }), {
-          respectCopiedObjects: false
-        });
-        if (handled) {
-          _clipboardCloseScenePastePrompt(prompt);
-          return true;
-        }
-        if (_clipboardScenePastePromptIsOpen(prompt)) {
-          _clipboardSetScenePastePromptMessage(prompt, "Direct clipboard read did not create media. Press Cmd+V / Ctrl+V in this prompt, or use Upload Media, PDF, or Audio.");
-          _clipboardFocusScenePastePrompt(prompt);
-        }
-        return false;
+        return applyPromptInput(prompt, result, context, "Direct clipboard read");
       }
       function _clipboardHandleScenePasteToolClick() {
         const plan = _clipboardResolveScenePasteToolPlan();
@@ -10607,8 +10566,9 @@ var FoundryPasteEaterRuntime = (() => {
         if (plan.useDirectSceneAction) {
           return _clipboardHandleScenePasteAction();
         }
+        const existing = _clipboardGetScenePastePrompt();
         const prompt = _clipboardOpenScenePastePrompt();
-        if (plan.tryDirectReadInPrompt) {
+        if (!existing && plan.tryDirectReadInPrompt) {
           void _clipboardTryScenePastePromptDirectRead(prompt);
         }
         return true;

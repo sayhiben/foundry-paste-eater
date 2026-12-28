@@ -32,33 +32,29 @@ const {
 const {_clipboardExecutePasteWorkflow} = require("./workflow-runner");
 const {_clipboardResolvePasteContext} = require("../context");
 
-async function _clipboardReadAndPasteImage(options = {}) {
-  const clipItems = await _clipboardReadClipboardItems();
-  if (!clipItems?.length) {
-    if (options.notifyNoImage) ui.notifications.warn("Foundry Paste Eater: No clipboard media, PDF, or audio was available.");
-    return false;
-  }
-
-  const pdfInput = await _clipboardExtractPdfInput(clipItems);
-  if (pdfInput) {
-    if (options.handlePdfInput) return options.handlePdfInput(pdfInput);
-    return _clipboardHandleCanvasPdfInput(pdfInput, options);
-  }
-
-  const audioInput = await _clipboardExtractAudioInput(clipItems, {
+async function _clipboardReadSceneInput(options = {}) {
+  const items = await _clipboardReadClipboardItems();
+  if (!items?.length || options.isExpired?.()) return {items};
+  const pdf = await _clipboardExtractPdfInput(items);
+  if (pdf) return {kind: "pdf", input: pdf};
+  const audio = await _clipboardExtractAudioInput(items, {
     explicitAudioContext: Boolean(options.explicitAudioContext || canvas?.activeLayer === canvas?.sounds),
   });
-  if (audioInput) {
-    if (options.handleAudioInput) return options.handleAudioInput(audioInput);
-    return _clipboardHandleCanvasAudioInput(audioInput, options);
-  }
+  if (audio) return {kind: "audio", input: audio};
+  return {kind: "media", input: await _clipboardExtractImageInput(items), items};
+}
 
-  const imageInput = await _clipboardExtractImageInput(clipItems);
-  if (!imageInput) {
-    if (options.notifyNoImage) ui.notifications.warn("Foundry Paste Eater: No supported media, PDF, audio, or direct URL was found in the clipboard.");
+async function _clipboardReadAndPasteImage(options = {}) {
+  const {kind, input, items} = await _clipboardReadSceneInput(options);
+  if (!input) {
+    if (options.notifyNoImage) ui.notifications.warn(items?.length
+      ? "Foundry Paste Eater: No supported media, PDF, audio, or direct URL was found in the clipboard."
+      : "Foundry Paste Eater: No clipboard media, PDF, or audio was available.");
     return false;
   }
-
+  if (kind === "pdf") return options.handlePdfInput ? options.handlePdfInput(input) : _clipboardHandleCanvasPdfInput(input, options);
+  if (kind === "audio") return options.handleAudioInput ? options.handleAudioInput(input) : _clipboardHandleCanvasAudioInput(input, options);
+  const imageInput = input;
   if (options.handleImageInput) return options.handleImageInput(imageInput);
   if (options.handleImageBlob) {
     const blob = await require("../storage")._clipboardResolveImageInputBlob(imageInput);
@@ -273,6 +269,7 @@ function _clipboardHandleSceneUploadAction() {
 }
 
 module.exports = {
+  _clipboardReadSceneInput,
   _clipboardReadAndPasteImage,
   _clipboardReadAndPasteClipboardContent,
   _clipboardChooseImageFile,
