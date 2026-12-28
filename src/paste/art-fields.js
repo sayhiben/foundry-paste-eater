@@ -39,7 +39,7 @@ const {
 } = require("./helpers");
 
 function _clipboardFieldRequiresStaticTexture(fieldName = "") {
-  return !["img", "src"].includes(fieldName);
+  return !["img", "avatar", "src"].includes(fieldName);
 }
 
 function _clipboardCheckArtField(target, mediaKind, blob, url) {
@@ -77,6 +77,10 @@ async function _clipboardHandleArtFieldImageInput(imageInput, target) {
     _clipboardCheckArtField(artFieldTarget, mediaKind, imageInput?.blob, imageInput?.url);
     if (!_clipboardHasCoreFileUploadPermissions()) {
       throw _clipboardWrapStoragePermissionError(new Error("Upload permission denied"), destination, "upload media");
+    }
+    if (artFieldTarget.immediate) {
+      if (!await require("./portraits").confirmPortrait(artFieldTarget)) return false;
+      _clipboardCheckArtField(artFieldTarget, mediaKind, imageInput?.blob, imageInput?.url);
     }
     let blob = await _clipboardResolveImageInputBlob(imageInput, {texture});
     if (!blob) return false;

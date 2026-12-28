@@ -1,10 +1,12 @@
+const {_clipboardOnRenderPortrait, portraitTarget, portraitPicker} = require("./paste/portraits");
 const {
   _clipboardDescribeImageInput,
   _clipboardLog,
 } = require("./diagnostics");
 
 const CLIPBOARD_IMAGE_SUPPORTED_ART_FIELD_DOCUMENTS = {
-  img: new Set(["Actor", "Item"]),
+  img: new Set(["Actor", "Item", "Macro", "ActiveEffect", "Combatant", "CombatantGroup", "Adventure"]),
+  avatar: new Set(["User"]),
   "texture.src": new Set(["Token", "Tile"]),
   "prototypeToken.texture.src": new Set(["Actor", "Token"]),
   "ring.subject.texture": new Set(["Token"]),
@@ -125,7 +127,7 @@ function _clipboardGetAudioFieldName(target) {
 }
 
 function _clipboardGetArtFieldMediaKinds(fieldName) {
-  if (fieldName === "img" || fieldName?.endsWith("ring.subject.texture")) return ["image"];
+  if (["img", "avatar"].includes(fieldName) || fieldName?.endsWith("ring.subject.texture")) return ["image"];
   return ["image", "video"];
 }
 
@@ -160,6 +162,7 @@ function _clipboardIsCurrentFieldTarget(targetInfo, resolve) {
     current.initialValue === targetInfo.initialValue && current.level === targetInfo.level &&
     current.prototypeActor === targetInfo.prototypeActor && current.wildcard === targetInfo.wildcard &&
     current.pickerType === targetInfo.pickerType && current.editor === targetInfo.editor &&
+    current.immediate === targetInfo.immediate && current.originalPortrait === targetInfo.originalPortrait &&
     current.dialog === targetInfo.dialog;
 }
 
@@ -270,6 +273,10 @@ function journalMediaSource(field, picker) {
 }
 
 function _clipboardGetFocusedArtFieldTarget(target = document.activeElement) {
+  if (target?.matches?.("img.foundry-paste-eater-portrait")) {
+    const {app, appRoot} = _clipboardGetAppFromElement(target);
+    return portraitTarget(target, app, appRoot);
+  }
   if (!_clipboardIsWritableField(target)) return null;
   const source = target.closest('file-picker[name="src"]');
   if (source) return journalMediaSource(target, source);
@@ -290,6 +297,8 @@ function _clipboardGetFocusedArtFieldTarget(target = document.activeElement) {
   if (!_clipboardCanPopulateArtField(documentName, path)) return null;
   const picker = target.closest("file-picker[name]");
   const pickerType = picker?.getAttribute("type");
+  if (["img", "avatar"].includes(fieldName) && !["Actor", "Item"].includes(documentName) &&
+      !portraitPicker(app, doc, picker, target)) return null;
   if (fieldName === "img" && pickerType && !["image", "imagevideo"].includes(pickerType)) return null;
   let tokenOptions;
   if (documentName === "Token" || path.startsWith("prototypeToken.")) {
@@ -539,6 +548,13 @@ function _clipboardPopulateArtFieldTarget(targetInfo, value, imageInput = null) 
   if (!targetInfo || !value) return false;
   if (!_clipboardIsCurrentFieldTarget(targetInfo, _clipboardGetFocusedArtFieldTarget)) return false;
 
+  if (targetInfo.imageAction) {
+    // Never submit another field (especially Macro.command) on the user's behalf.
+    if (targetInfo.immediate) return targetInfo.document.update({img: value}).then(() => true);
+    targetInfo.field.setAttribute("src", value);
+    return true;
+  }
+
   const source = targetInfo.fieldName === "src";
   const updated = _clipboardSetFormFieldValue(targetInfo.field, value, source ? {submitOnChange: true} : targetInfo.app.options?.form);
   if (!updated) return false;
@@ -603,6 +619,7 @@ function _clipboardPopulateAudioFieldTarget(targetInfo, value, audioInput = null
 }
 
 module.exports = {
+  _clipboardOnRenderPortrait,
   CLIPBOARD_IMAGE_SUPPORTED_ART_FIELD_NAMES,
   CLIPBOARD_IMAGE_SUPPORTED_ART_FIELD_DOCUMENTS,
   CLIPBOARD_IMAGE_SUPPORTED_PDF_FIELD_NAMES,
