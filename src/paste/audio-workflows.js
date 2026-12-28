@@ -207,7 +207,7 @@ async function _clipboardHandleChatAudioInput(audioInput, audience) {
   if (!_clipboardCanUseChatMedia()) return false;
 
   try {
-    const behavior = await _clipboardPromptChatAudioBehavior();
+    const behavior = audioInput?.pasteAction === "quiet" ? {playOnceNow: false} : await _clipboardPromptChatAudioBehavior();
     if (!behavior) return false;
     audioInput.check?.();
     const audioData = await _clipboardResolveAudioResource(audioInput, {beforeUpload: audioInput.check});
@@ -373,7 +373,9 @@ async function _clipboardHandleCanvasAudioInput(audioInput, options = {}) {
     const sounds = selectedSounds();
     const target = sounds.length === 1 ? sounds[0] : null;
     const {path, x, y, name} = target || {};
-    const behavior = await _clipboardPromptCanvasAudioBehavior(sounds, canPlaceSound(context));
+    const behavior = !sounds.length && ["once", "loop"].includes(context.pasteAction)
+      ? {repeat: context.pasteAction === "loop"}
+      : await _clipboardPromptCanvasAudioBehavior(sounds, canPlaceSound(context));
     if (!behavior) return false;
     const checkScene = () => {
       const current = selectedSounds();

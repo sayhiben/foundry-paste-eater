@@ -528,3 +528,35 @@
 .foundry-paste-eater-audit-table td:nth-child(3) {
   font-size: var(--font-size-12);
 }
+
+.pe-paste-rules {
+  width: min(820px, 95vw);
+  max-height: 90vh;
+  padding: 1.25rem;
+  background: #202430;
+  color: #eee;
+  border: 1px solid #73717a;
+  border-radius: 8px;
+}
+.pe-paste-rules[open] { display: flex; flex-direction: column; gap: .65rem; }
+.pe-paste-rules::backdrop { background: #0008; }
+.pe-paste-rules :is(h2, p) { margin: 0; color: inherit; }
+.pe-paste-rules :is(input, select, button) { background: #151822; border: 1px solid #747585; color: #eee; }
+.pe-paste-rules select { width: 100%; }
+.pe-paste-rules option { background: #151822; color: white; }
+.pe-paste-rules .pe-rule-list { overflow: auto; min-height: 5rem; }
+.pe-paste-rules .pe-rule-list > div:not([hidden]) {
+  display: grid;
+  grid-template-columns: 1fr 1.3fr 2fr auto;
+  gap: .65rem;
+  align-items: center;
+  padding: .32rem .55rem;
+}
+.pe-paste-rules .target { background: #ffffff17; }
+.pe-paste-rules .target label { font-weight: bold; }
+.pe-paste-rules .changed { box-shadow: inset 3px 0 #ffb752; }
+.pe-paste-rules .pe-rule-list span { color: #d3d6e0; font-size: .9em; }
+.pe-paste-rules footer { display: flex; gap: .75rem; flex-wrap: wrap; }
+.pe-paste-rules footer button { flex: 1 1 auto; width: auto; }
+.pe-paste-rules button:enabled:hover { border-color: #ffb752; }
+.pe-paste-rules [data-action="save"]:enabled { background: #7c4521; }

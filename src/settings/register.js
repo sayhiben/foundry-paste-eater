@@ -48,6 +48,12 @@ function _clipboardRegisterSettings() {
     restricted: true,
   });
 
+  game.settings.registerMenu(CLIPBOARD_IMAGE_MODULE_ID, "paste-defaults", {
+    name: "Paste defaults", label: "Review rules", restricted: true,
+    hint: "Choose what happens when pasting into a target, with exceptions by media type.",
+    icon: "fa-solid fa-paste", type: require("./paste-rules").PasteRulesConfig,
+  });
+
   for (const setting of CLIPBOARD_IMAGE_SETTINGS_SCHEMA) {
     const choices = typeof setting.choices === "function" ? setting.choices() : setting.choices;
     const refreshTargets = Array.isArray(setting.refreshTargets) ? setting.refreshTargets : [];

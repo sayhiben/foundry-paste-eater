@@ -76,7 +76,7 @@ function _clipboardCanStartCanvasMedia(context, mediaKind, {beforeDecision = tru
     )) {
       throw new Error(`A selected ${documentName} is missing, locked or no longer editable. Check the selection and try again.`);
     }
-    if (beforeDecision && documentName === "Token" && mediaKind === "image" &&
+    if (beforeDecision && !["local", "ask"].includes(context.pasteAction) && documentName === "Token" && mediaKind === "image" &&
         _clipboardGetSelectedTokenPasteMode() === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART) {
       const eligibility = _clipboardGetTokenActorArtEligibility(target, {mediaKind});
       if (!eligibility.eligible) throw new Error(eligibility.reason);
@@ -291,6 +291,11 @@ async function _clipboardHandleImageInputWithTextFallback(imageInput, options = 
       imageInput: _clipboardDescribeImageInput(imageInput),
       error: _clipboardSerializeError(error),
     });
+    if (options.context?.pasteAction) {
+      const {pasteTarget, explainPasteRule} = require("../settings/paste-rules");
+      const target = pasteTarget({isCanvasTarget: true}, options.context, "text");
+      if (explainPasteRule(target, "text").action === "native") return false;
+    }
     return _clipboardHandleTextInput({text: fallbackText}, options);
   }
 }
