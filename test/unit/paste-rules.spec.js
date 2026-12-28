@@ -1,6 +1,7 @@
-import {beforeEach, describe, expect, it, vi} from "vitest";
+import {beforeEach, describe, expect, it, onTestFinished, vi} from "vitest";
 import {loadRuntime} from "./runtime-env.js";
-import {createDataTransfer, flush} from "./spec-helpers.js";
+import {createClipboardItem, createDataTransfer, flush, withMockVideo} from "./spec-helpers.js";
+import {downloadFixture} from "./download-fixtures.js";
 
 describe("CA07 AU01 CH01 • ordinary paste defaults", () => {
   let env, api;
@@ -12,6 +13,17 @@ describe("CA07 AU01 CH01 • ordinary paste defaults", () => {
     return event;
   }
   const audio = () => new File(["a"], "clip.wav", {type: "audio/wav"});
+  function chatEditor() {
+    const target = document.createElement("textarea");
+    target.id = "chat-message";
+    document.body.append(target);
+    api._clipboardBindChatRoot(target);
+    target.focus();
+    return target;
+  }
+  function pasteLink(target, data, files = []) {
+    return paste([], {target, clipboardData: createDataTransfer({data, files})});
+  }
   beforeEach(() => {
     env = loadRuntime({mockLocalMedia: true});
     api = env.api;
@@ -52,6 +64,100 @@ describe("CA07 AU01 CH01 • ordinary paste defaults", () => {
     expect(env.dialogInstances).toHaveLength(0);
     const writes = globalThis.canvas.scene.createEmbeddedDocuments.mock.calls;
     expect(writes.map(([name, [data]]) => [name, data.repeat])).toEqual([["AmbientSound", repeat], ["AmbientSound", repeat]]);
+  });
+
+  it.each(["article", "stats.csv"])("CA05 uses the text rule alone for %s", async path => {
+    const target = document.querySelector(".game");
+    const url = "https://example.org/" + path;
+    setRules({"canvas.text": "native"});
+    const event = pasteLink(target, {"text/plain": url});
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(event.stopPropagation).not.toHaveBeenCalled();
+    await flush();
+    expect(foundry.documents.JournalEntry.create).not.toHaveBeenCalled();
+    setRules({"canvas.image": "native"});
+    expect(pasteLink(target, {"text/plain": url}).preventDefault).toHaveBeenCalledOnce();
+    await flush();
+    expect(canvas.scene.createEmbeddedDocuments).toHaveBeenCalledExactlyOnceWith("Note", expect.any(Array));
+    expect(game.journal.contents[0].pages.contents[0].text.content).toContain(url);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    '<video src="https://media.example.test/clip"></video>',
+    '<video><source src="https://media.example.test/clip.png"></video>',
+  ])("CH01 leaves explicit video markup native before any fetch (%s)", html => {
+    setRules({"chat.video": "native"});
+    const event = pasteLink(chatEditor(), {"text/html": html});
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(event.stopPropagation).not.toHaveBeenCalled();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+    expect(foundry.documents.ChatMessage.create).not.toHaveBeenCalled();
+  });
+
+  it.each(["chat", "canvas", "field"])("URL02 rechecks a PNG link returning WebM before writing to %s", async scope => {
+    onTestFinished(withMockVideo());
+    setRules({[scope + ".video"]: "native"});
+    let target = document.querySelector(".game");
+    if (scope === "chat") target = chatEditor();
+    if (scope === "field") {
+      const root = document.createElement("form");
+      root.dataset.appid = "tile";
+      root.innerHTML = '<file-picker type="texture" name="texture.src"><input value="before.png"></file-picker>';
+      document.body.append(root);
+      class TileConfig {}
+      foundry.applications.sheets = {TileConfig};
+      ui.windows.tile = Object.assign(new TileConfig(), {document: {documentName: "Tile", id: "tile", isOwner: true}, element: root});
+      target = root.querySelector("input");
+      target.focus();
+    }
+    const url = "https://media.example.test/clip.png";
+    globalThis.fetch.mockResolvedValueOnce(downloadFixture("test-video.webm", "video/webm"));
+    expect(pasteLink(target, {"text/plain": url}).preventDefault).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(api._clipboardHasPasteConflict()).toBe(false));
+    expect(globalThis.fetch).toHaveBeenCalledOnce();
+    expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+    expect(foundry.documents.ChatMessage.create).not.toHaveBeenCalled();
+    expect(canvas.scene.createEmbeddedDocuments).not.toHaveBeenCalled();
+    if (scope === "chat") expect(target.value).toBe(url);
+    if (scope === "field") expect(target.value).toBe("before.png");
+  });
+
+  it("CH01 checks a fallback raster against image rules when the video download fails", async () => {
+    setRules({"chat.image": "native"});
+    const target = chatEditor();
+    const url = "https://media.example.test/clip.webm";
+    globalThis.fetch.mockRejectedValueOnce(new TypeError("offline"));
+    const raster = new File(["poster"], "poster.png", {type: "image/png"});
+    pasteLink(target, {"text/html": '<video src="' + url + '"></video>'}, [raster]);
+    await vi.waitFor(() => expect(target.value).toBe(url));
+    expect(globalThis.fetch).toHaveBeenCalledOnce();
+    expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+    expect(foundry.documents.ChatMessage.create).not.toHaveBeenCalled();
+  });
+
+  it("CH01 checks audio rules when a WebM download has no video track", async () => {
+    setRules({"chat.audio": "native"});
+    onTestFinished(withMockVideo({width: 0, height: 0}));
+    const target = chatEditor();
+    const url = "https://media.example.test/clip.webm";
+    globalThis.fetch.mockResolvedValueOnce(downloadFixture("test-video.webm", "video/webm"));
+    pasteLink(target, {"text/plain": url});
+    await vi.waitFor(() => expect(target.value).toBe(url));
+    expect(env.dialogInstances).toHaveLength(0);
+    expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+    expect(foundry.documents.ChatMessage.create).not.toHaveBeenCalled();
+  });
+
+  it("leaves explicit scene reads independent of ordinary video rules", async () => {
+    setRules({"canvas.video": "native"});
+    onTestFinished(withMockVideo());
+    navigator.clipboard.read.mockResolvedValueOnce([createClipboardItem({"text/plain": "https://media.example.test/clip.png"})]);
+    globalThis.fetch.mockResolvedValueOnce(downloadFixture("test-video.webm", "video/webm"));
+    await expect(api._clipboardReadAndPasteImage()).resolves.toBe(true);
+    expect(env.MockFilePicker.upload).toHaveBeenCalledOnce();
+    expect(canvas.scene.createEmbeddedDocuments).toHaveBeenCalledExactlyOnceWith("Tile", expect.any(Array));
   });
 
   it("previews and resets without losing unknown keys or saving on cancel", async () => {
