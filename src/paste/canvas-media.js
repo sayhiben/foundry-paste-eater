@@ -255,15 +255,14 @@ async function _clipboardHandleImageInput(imageInput, options = {}) {
     blob = await _clipboardResolveImageInputBlob(imageInput);
   } catch (error) {
     const directMediaUrlFailure = _clipboardGetBlockedDirectMediaUrlError(imageInput, error);
-    if (directMediaUrlFailure) {
-      if (imageInput?.fallbackBlob) {
-        _clipboardLog("warn", "Direct media URL download failed; falling back to the pasted media blob for canvas handling", {
-          imageInput: _clipboardDescribeImageInput(imageInput),
-          error: _clipboardSerializeError(error),
-        });
-        return _clipboardHandleImageBlob(imageInput.fallbackBlob, {...options, context});
-      }
-
+    if (!directMediaUrlFailure) throw error;
+    if (imageInput?.fallbackBlob) {
+      _clipboardLog("warn", "Direct media URL download failed; falling back to the pasted media blob for canvas handling", {
+        imageInput: _clipboardDescribeImageInput(imageInput),
+        error: _clipboardSerializeError(error),
+      });
+      blob = imageInput.fallbackBlob;
+    } else {
       _clipboardLog("warn", "Direct media URL cannot be used on the canvas after download failed", {
         imageInput: _clipboardDescribeImageInput(imageInput),
         error: _clipboardSerializeError(error),
@@ -272,9 +271,12 @@ async function _clipboardHandleImageInput(imageInput, options = {}) {
         clipboardContentSummary: _clipboardDescribeAttemptedMediaContent({imageInput}),
       });
     }
-    throw error;
   }
   if (!blob) return false;
+  if (imageInput.actionForBlob) {
+    context.pasteAction = imageInput.actionForBlob(blob);
+    if (context.pasteAction === "native") return false;
+  }
   return _clipboardHandleImageBlob(blob, {...options, context});
 }
 

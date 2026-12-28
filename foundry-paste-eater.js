@@ -6433,13 +6433,20 @@ var FoundryPasteEaterRuntime = (() => {
         const url = _clipboardParseSupportedUrl(candidate);
         return url && _clipboardLooksLikeAudioUrl(url, { explicitAudioContext }) ? url : null;
       }
-      function _clipboardExtractImageUrlFromHtml(html) {
+      function visualSourceFromHtml(html) {
         if (!html?.trim()) return null;
         const documentFragment = _clipboardParseClipboardHtml(html);
-        const mediaElement = documentFragment.querySelector("video[src], video source[src]") || !documentFragment.querySelector("video, audio") && documentFragment.querySelector("img[src]");
-        if (mediaElement) return _clipboardParseSupportedUrl(mediaElement.getAttribute("src")?.trim());
+        const video = documentFragment.querySelector("video[src], video source[src]");
+        const mediaElement = video || !documentFragment.querySelector("video, audio") && documentFragment.querySelector("img[src]");
+        if (mediaElement) {
+          const url = _clipboardParseSupportedUrl(mediaElement.getAttribute("src")?.trim());
+          return video ? { url, video: true } : { url };
+        }
         const link = _clipboardParseSupportedUrl(documentFragment.querySelector("a[href]")?.getAttribute("href"));
-        return link && _clipboardGetMediaKind({ src: link }) ? link : null;
+        return link && _clipboardGetMediaKind({ src: link }) ? { url: link } : null;
+      }
+      function _clipboardExtractImageUrlFromHtml(html) {
+        return visualSourceFromHtml(html)?.url || null;
       }
       function _clipboardExtractPdfUrlFromHtml(html) {
         if (!html?.trim()) return null;
@@ -6470,7 +6477,8 @@ var FoundryPasteEaterRuntime = (() => {
       } = {}) {
         const fallbackText = plainText || "";
         const trimmedPlainText = fallbackText.trim();
-        const htmlUrl = _clipboardExtractImageUrlFromHtml(html);
+        const htmlSource = visualSourceFromHtml(html);
+        const htmlUrl = htmlSource?.url;
         const uriListUrl = !htmlUrl && _clipboardExtractImageUrlFromUriList(uriList);
         if (uriListUrl) {
           return {
@@ -6484,7 +6492,7 @@ var FoundryPasteEaterRuntime = (() => {
         if (htmlUrl) {
           return {
             imageInput: {
-              url: htmlUrl,
+              ...htmlSource,
               explicitMedia: true,
               text: fallbackText || htmlUrl
             },
@@ -9399,14 +9407,14 @@ var FoundryPasteEaterRuntime = (() => {
           blob = await _clipboardResolveImageInputBlob(imageInput);
         } catch (error) {
           const directMediaUrlFailure = _clipboardGetBlockedDirectMediaUrlError(imageInput, error);
-          if (directMediaUrlFailure) {
-            if (imageInput?.fallbackBlob) {
-              _clipboardLog("warn", "Direct media URL download failed; falling back to the pasted media blob for canvas handling", {
-                imageInput: _clipboardDescribeImageInput(imageInput),
-                error: _clipboardSerializeError(error)
-              });
-              return _clipboardHandleImageBlob(imageInput.fallbackBlob, { ...options, context });
-            }
+          if (!directMediaUrlFailure) throw error;
+          if (imageInput?.fallbackBlob) {
+            _clipboardLog("warn", "Direct media URL download failed; falling back to the pasted media blob for canvas handling", {
+              imageInput: _clipboardDescribeImageInput(imageInput),
+              error: _clipboardSerializeError(error)
+            });
+            blob = imageInput.fallbackBlob;
+          } else {
             _clipboardLog("warn", "Direct media URL cannot be used on the canvas after download failed", {
               imageInput: _clipboardDescribeImageInput(imageInput),
               error: _clipboardSerializeError(error)
@@ -9415,9 +9423,12 @@ var FoundryPasteEaterRuntime = (() => {
               clipboardContentSummary: _clipboardDescribeAttemptedMediaContent({ imageInput })
             });
           }
-          throw error;
         }
         if (!blob) return false;
+        if (imageInput.actionForBlob) {
+          context.pasteAction = imageInput.actionForBlob(blob);
+          if (context.pasteAction === "native") return false;
+        }
         return _clipboardHandleImageBlob(blob, { ...options, context });
       }
       async function _clipboardHandleImageInputWithTextFallback(imageInput, options = {}) {
@@ -10871,14 +10882,14 @@ var FoundryPasteEaterRuntime = (() => {
           blob = await _clipboardResolveImageInputBlob(imageInput, { allowWebmAudio: true });
         } catch (error) {
           const directMediaUrlFailure = _clipboardGetBlockedDirectMediaUrlError(imageInput, error);
-          if (directMediaUrlFailure) {
-            if (imageInput?.fallbackBlob) {
-              _clipboardLog("warn", "Direct media URL download failed; falling back to the pasted media blob for chat handling", {
-                imageInput: _clipboardDescribeImageInput(imageInput),
-                error: _clipboardSerializeError(error)
-              });
-              return _clipboardHandleChatImageBlob(imageInput.fallbackBlob, audience, imageInput.check);
-            }
+          if (!directMediaUrlFailure) throw error;
+          if (imageInput?.fallbackBlob) {
+            _clipboardLog("warn", "Direct media URL download failed; falling back to the pasted media blob for chat handling", {
+              imageInput: _clipboardDescribeImageInput(imageInput),
+              error: _clipboardSerializeError(error)
+            });
+            blob = imageInput.fallbackBlob;
+          } else {
             _clipboardLog("warn", "Direct media URL cannot be posted as chat media after download failed", {
               imageInput: _clipboardDescribeImageInput(imageInput),
               error: _clipboardSerializeError(error)
@@ -10887,11 +10898,15 @@ var FoundryPasteEaterRuntime = (() => {
               clipboardContentSummary: _clipboardDescribeAttemptedMediaContent({ imageInput })
             });
           }
-          throw error;
         }
         if (!blob) return false;
         imageInput.check?.();
-        if (blob.type === "audio/webm") return require_audio_workflows()._clipboardHandleChatAudioInput({ blob, check: imageInput.check }, audience);
+        const pasteAction = imageInput.actionForBlob?.(blob);
+        if (pasteAction === "native") {
+          if (/^https?:/i.test(imageInput.url)) throw Object.assign(new Error("Keep this link editable."), { clipboardDownloadFailure: true });
+          return false;
+        }
+        if (blob.type === "audio/webm") return require_audio_workflows()._clipboardHandleChatAudioInput({ blob, pasteAction, check: imageInput.check }, audience);
         return _clipboardHandleChatImageBlob(blob, audience, imageInput.check);
       }
       function _clipboardHandleChatUploadAction(target) {
@@ -10992,6 +11007,7 @@ var FoundryPasteEaterRuntime = (() => {
           }
           let blob = await _clipboardResolveImageInputBlob(imageInput, { texture });
           if (!blob) return false;
+          if (imageInput.actionForBlob?.(blob) === "native") return false;
           mediaKind = _clipboardGetMediaKind({ blob, filename: blob.name });
           _clipboardCheckArtField(artFieldTarget, mediaKind, blob);
           blob = texture ? await verifyLocalFile(blob, "texture") : await prepareVisualFile(blob);
@@ -11020,7 +11036,7 @@ var FoundryPasteEaterRuntime = (() => {
               imageInput: _clipboardDescribeImageInput(imageInput),
               error: _clipboardSerializeError(error)
             });
-            return _clipboardHandleArtFieldImageInput({ blob: imageInput.fallbackBlob }, artFieldTarget);
+            return _clipboardHandleArtFieldImageInput({ blob: imageInput.fallbackBlob, actionForBlob: imageInput.actionForBlob }, artFieldTarget);
           }
           if (artFieldTarget.fieldName === "src" || _clipboardGetFilenameExtension(_clipboardGetFilenameFromUrl(imageInput.url)) === "svg") {
             throw directMediaUrlFailure;
@@ -12089,7 +12105,6 @@ var FoundryPasteEaterRuntime = (() => {
       } = require_field_targets();
       var { _clipboardResolvePasteContext, _clipboardCanPasteToContext, _clipboardCanHandleCanvasGesture } = require_context();
       var {
-        _clipboardCanUseCanvasMedia,
         _clipboardCanUseChatMedia,
         _clipboardShouldBypassPaste
       } = require_settings();
@@ -12116,7 +12131,6 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardExecutePasteWorkflow
       } = require_workflows();
       var { _clipboardGetMediaKind } = require_media();
-      var { _clipboardHasCoreFileUploadPermissions } = require_storage();
       var { _clipboardHandleChatImageInputWithTextFallback, _clipboardWithChatUrlFallback, _clipboardChooseChatFile } = require_chat2();
       var { _clipboardTransferChoices, _clipboardChooseFile } = require_file_choice();
       var { resolveFilePicker, pastePickerFile } = require_file_picker();
@@ -12396,7 +12410,12 @@ var FoundryPasteEaterRuntime = (() => {
         const context = isCanvasTarget ? _clipboardResolvePasteContext() : null;
         const explicitAudioContext = Boolean(audioFieldTarget || playlistAudioTarget || isCanvasTarget && canvas?.activeLayer === canvas?.sounds);
         const rule = (kind) => explainPasteRule(pasteTarget(owner, context, kind), kind).action;
-        const visualKind = (input) => _clipboardGetMediaKind({ blob: input?.blob, filename: input?.blob?.name, src: input?.url }) || "image";
+        const visualKind = (input) => input.video ? "video" : _clipboardGetMediaKind({
+          blob: input.blob,
+          filename: input.blob?.name,
+          src: input.url,
+          mimeType: /^data:([^;,]+)/i.exec(input.url)?.[1]
+        }) || "image";
         function forPaste(kind) {
           const action = rule(kind);
           if (context) context.pasteAction = action;
@@ -12530,10 +12549,14 @@ var FoundryPasteEaterRuntime = (() => {
         const imageInput = file && textureExtension({ blob: file }) ? { blob: file } : _clipboardExtractImageInputFromDataTransfer(event.clipboardData);
         if (protectedLink(imageInput)) return;
         if (artFieldTarget?.fieldName === "src" && imageInput && !compatibleFormat(imageInput, "media", artFieldTarget)) return;
-        if (artFieldTarget && imageInput?.url && !imageInput.explicitMedia && !imageInput.fallbackBlob && /^https?:/i.test(imageInput.url) && !_clipboardGetMediaKind({ src: imageInput.url }) && !textureExtension(imageInput)) return;
-        const plainLink = context && imageInput?.url && /^https?:/i.test(imageInput.url) && !imageInput.explicitMedia && !imageInput.fallbackBlob && !_clipboardGetMediaKind({ src: imageInput.url }) && (!_clipboardCanUseCanvasMedia() || !_clipboardCanPasteToContext(context) || !_clipboardHasCoreFileUploadPermissions());
+        const pageLink = imageInput?.url && /^https?:/i.test(imageInput.url) && !imageInput.explicitMedia && !imageInput.fallbackBlob && !_clipboardGetMediaKind({ src: imageInput.url });
+        if (artFieldTarget && pageLink && !textureExtension(imageInput)) return;
+        const plainLink = isCanvasTarget && pageLink;
         if (imageInput && !plainLink) {
-          if (!forPaste(visualKind(imageInput))) return;
+          if (isChatTarget && pageLink) {
+            if (["image", "video", "audio"].every((kind) => rule(kind) === "native")) return;
+          } else if (!forPaste(visualKind(imageInput))) return;
+          imageInput.actionForBlob = (blob) => rule(blob.type === "audio/webm" ? "audio" : visualKind({ blob }));
           if (!isCanvasTarget && !isChatTarget && !artFieldTarget) return;
           const route2 = _clipboardResolveNativePasteRoute({
             hasMediaInput: true,
