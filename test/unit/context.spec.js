@@ -1095,6 +1095,7 @@ describe("canvas context helpers", () => {
         },
         updateEmbeddedDocuments: vi.fn(async (_type, updates) => updates),
       };
+      globalThis.canvas.scene.tokens.contents = [selectedToken];
       globalThis.game.scenes.contents = [globalThis.canvas.scene, secondaryScene];
 
       await expect(api._clipboardReplaceControlledTokenActorArt("updated.png", {
