@@ -23,6 +23,7 @@ const {
 } = require("../field-targets");
 const {_clipboardResolvePasteContext, _clipboardCanPasteToContext, _clipboardCanHandleCanvasGesture} = require("../context");
 const {
+  _clipboardCanUseCanvasMedia,
   _clipboardCanUseChatMedia,
   _clipboardShouldBypassPaste,
 } = require("../settings");
@@ -49,7 +50,7 @@ const {
 } = require("../workflows");
 const {_clipboardGetMediaKind} = require("../media");
 const {_clipboardHasCoreFileUploadPermissions} = require("../storage");
-const {_clipboardHandleChatImageInputWithTextFallback} = require("./chat");
+const {_clipboardHandleChatImageInputWithTextFallback, _clipboardWithChatUrlFallback} = require("./chat");
 
 function _clipboardConsumePasteEvent(event) {
   event.preventDefault();
@@ -348,7 +349,8 @@ function _clipboardOnPaste(event) {
     if (route.route === "chat-pdf") {
       if (_clipboardHasPasteConflict({respectCopiedObjects: false})) return;
 
-      void _clipboardRunChatWorkflow(target, audience => _clipboardHandleChatPdfInput(pdfInput, audience), event);
+      void _clipboardRunChatWorkflow(target, audience =>
+        _clipboardWithChatUrlFallback(pdfInput, target, () => _clipboardHandleChatPdfInput(pdfInput, audience)), event);
       return;
     }
 
@@ -398,7 +400,8 @@ function _clipboardOnPaste(event) {
     if (route.route === "chat-audio") {
       if (_clipboardHasPasteConflict({respectCopiedObjects: false})) return;
 
-      void _clipboardRunChatWorkflow(target, audience => _clipboardHandleChatAudioInput(audioInput, audience), event);
+      void _clipboardRunChatWorkflow(target, audience =>
+        _clipboardWithChatUrlFallback(audioInput, target, () => _clipboardHandleChatAudioInput(audioInput, audience)), event);
       return;
     }
 
@@ -434,10 +437,11 @@ function _clipboardOnPaste(event) {
 
   if (isCanvasTarget && !_clipboardCanHandleCanvasGesture()) return;
   const imageInput = _clipboardExtractImageInputFromDataTransfer(event.clipboardData);
-  // Ordinary links can still be pasted as text when a media upload isn't possible.
-  const plainLink = isCanvasTarget && imageInput?.url && /^https?:/i.test(imageInput.url) &&
+  // Without an eligible media route, a plain HTTP link still belongs to
+  // the text workflow. Never reinterpret a recognized asset or file.
+  const plainLink = context && imageInput?.url && /^https?:/i.test(imageInput.url) &&
     !imageInput.explicitMedia && !imageInput.fallbackBlob && !_clipboardGetMediaKind({src: imageInput.url}) &&
-    !_clipboardHasCoreFileUploadPermissions();
+    (!_clipboardCanUseCanvasMedia() || !_clipboardCanPasteToContext(context) || !_clipboardHasCoreFileUploadPermissions());
   if (imageInput && !plainLink) {
     if (!isCanvasTarget && !isChatTarget && !artFieldTarget) return;
     const route = _clipboardResolveNativePasteRoute({

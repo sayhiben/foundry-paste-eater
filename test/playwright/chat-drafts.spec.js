@@ -7,6 +7,7 @@ const {
   createAuthenticatedPage,
   dispatchFileDrop,
   dispatchFilePaste,
+  dispatchTextPaste,
   focusChatInput,
   getChatInputText,
   getFixtureUrl,
@@ -218,6 +219,38 @@ test("unfinished messages and unresolved whispers block file paste, drop and upl
     }
   } finally {
     page.off("filechooser", onChooser);
+  }
+});
+
+test("CH02 URL02 a late PDF error preserves the newer selection and offers the unsent link", async ({chat}) => {
+  const {page, targetSelector} = chat;
+  const url = new URL("/missing-handout.pdf", page.url()).href;
+  let request;
+  const handle = route => { request = route; };
+  await page.route(url, handle);
+  try {
+    const editor = page.locator(targetSelector);
+    await editor.focus();
+    // Let the module resolve the focused editor from a root paste. A direct
+    // editor dispatch can be handled as native text by ProseMirror first.
+    expect(await dispatchTextPaste(page, {targetSelector: chat.root, text: url})).toBe(true);
+    await expect.poll(() => Boolean(request)).toBe(true);
+    const draft = "Keep these notes";
+    await enterDraft(chat, draft);
+    await editor.selectText();
+    await request.fulfill({status: 404, body: ""});
+    request = null;
+    await expectNoPost(chat, draft);
+    await expect(editor).toBeFocused();
+    expect(await page.evaluate(() => window.getSelection().toString())).toBe(draft);
+    const recovery = page.getByRole("dialog", {name: "Unsent chat link"});
+    await recovery.locator("summary").click();
+    await expect(recovery.getByLabel("Original chat link")).toHaveValue(url);
+    await recovery.getByRole("button", {name: "Dismiss"}).click();
+    await expect(recovery).toHaveCount(0);
+  } finally {
+    await request?.abort();
+    await page.unroute(url, handle);
   }
 });
 

@@ -27,9 +27,10 @@ async function _clipboardHandleChatImageBlob(blob, audience) {
 }
 
 async function _clipboardHandleChatImageInput(imageInput, audience) {
+  if (!_clipboardCanUseChatMedia()) return false;
   let blob;
   try {
-    blob = await _clipboardResolveImageInputBlob(imageInput);
+    blob = await _clipboardResolveImageInputBlob(imageInput, {allowWebmAudio: true});
   } catch (error) {
     const directMediaUrlFailure = _clipboardGetBlockedDirectMediaUrlError(imageInput, error);
     if (directMediaUrlFailure) {
@@ -52,6 +53,7 @@ async function _clipboardHandleChatImageInput(imageInput, audience) {
     throw error;
   }
   if (!blob) return false;
+  if (blob.type === "audio/webm") return require("./audio-workflows")._clipboardHandleChatAudioInput({blob}, audience);
   return _clipboardHandleChatImageBlob(blob, audience);
 }
 

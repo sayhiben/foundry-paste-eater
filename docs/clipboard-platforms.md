@@ -60,6 +60,23 @@ The module's recognition of additional names such as ICO, TIF, MPEG and MPG does
 
 **Proposed GM controls.** Group overrides by destination and input kind. Show the effective default, allow **Native**, **Use default** or a compatible alternative, and offer a per-row reset. Reserve **Ask** for genuine ambiguity or a user-selected preference. Do not persist permission grants or whisper recipients. The client bypass should work for an individual paste without editing world settings.
 
+## Proposed routing checks
+
+Compare each change under review with the 1.4.2 baseline. Use the [target IDs](paste-targets.md) and [attachment IDs](attachments.md) to repeat the same input across clients. These checks describe expected outcomes. Record observed gestures and simulations separately in [client verification](attachment-verification.md).
+
+| Issue | Targets and input | Check |
+| --- | --- | --- |
+| [#1](https://github.com/sayhiben/foundry-paste-eater/issues/1) | CA03 CA07 AU01 CH01 · FILE03 FILE08 | Try Escape, window close and Cancel on Token and audio prompts. Verify zero folders, files and document changes. Retry with the default button. |
+| [#2](https://github.com/sayhiben/foundry-paste-eater/issues/2) | CA09 CA12 CA14 · FILE03 FILE07 URL11 | Paste video onto a Note, then an image. Check that only the image uploads. Revoke edit rights during a prompt and retry. |
+| [#9](https://github.com/sayhiben/foundry-paste-eater/issues/9) | CA07 CA08 · FILE03 | Select two Tokens linked to one Actor. Compare the preview with writes on both scenes. Change a link before confirming and check that the paste stops. |
+| [#10](https://github.com/sayhiben/foundry-paste-eater/issues/10) | CA05 CA10 · FILE01 | Disable Token and Tile creation and replacement. Compare text and PNG with and without Journal access. |
+| [#11](https://github.com/sayhiben/foundry-paste-eater/issues/11) | CA10 CA13 · FILE01 FILE10 | For each gesture count one append per text page or one PDF page per Journal. Include a read-only destination and check for zero writes. |
+| [#19](https://github.com/sayhiben/foundry-paste-eater/issues/19) | WI02 WI03 ED08 · FILE03 | Move a sheet between windows. Paste into a supported field, search and a read-only control. Only the editable field should receive media. |
+| [#21](https://github.com/sayhiben/foundry-paste-eater/issues/21) | CA01 CA02 CA16 · FILE03 FILE10 | Copy a placeable or Region shape. Check for one native operation and no module writes. Repeat with explicit Paste Media. |
+| [#4](https://github.com/sayhiben/foundry-paste-eater/issues/4) | WI04 CH02 CA05 · URL01 FILE02 | Pair HTML, text and URI lists. Keep a caption with its links and line breaks. Compare a single linked image. |
+| [#6](https://github.com/sayhiben/foundry-paste-eater/issues/6) | CH01 CH06 AU03 · FILE07 FILE08 | Compare typed WebM by paste, drop and upload with Sounds active. Check one route per file and the extension of an unnamed WAV. |
+| [#3](https://github.com/sayhiben/foundry-paste-eater/issues/3) | WI05 CH01 CA05 · URL02 URL11 URL13 | Compare an ordinary page and extensionless image with an HTML login, partial download and denied upload. Verify chat retains failed links and no unrelated Note appears. |
+
 ## Cross-platform verification
 
 Start with a screenshot, a file copied from disk, a paragraph containing a link and a direct URL. Repeat the affected case with one permitted and one denied role. Use a genuine gesture for OS claims. [Synthetic events](https://developer.mozilla.org/en-US/docs/Web/API/Element/paste_event) can test routing but cannot demonstrate browser insertion, permission UI or which native representations reach the page.

@@ -32,10 +32,13 @@ function _clipboardSanitizeForReport(value, depth = 3, seen = new WeakSet()) {
   const {_clipboardDescribeFile} = require("./describers");
 
   if (value === null || value === undefined) return value;
-  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return value;
+  if (typeof value === "string") return value
+    .replace(/(https?:\/\/)[^/\s?#"']+@/gi, "$1[redacted]@")
+    .replace(/(https?:\/\/[^\s?#"']+)[?#][^\s"']+/gi, "$1?[redacted]");
+  if (typeof value === "number" || typeof value === "boolean") return value;
   if (typeof value === "bigint") return value.toString();
   if (typeof value === "function") return `[Function ${value.name || "anonymous"}]`;
-  if (value instanceof Error) return _clipboardSerializeError(value);
+  if (value instanceof Error) return _clipboardSanitizeForReport(_clipboardSerializeError(value), depth, seen);
   if (typeof File !== "undefined" && value instanceof File) return _clipboardDescribeFile(value);
   if (typeof Blob !== "undefined" && value instanceof Blob) {
     return {
@@ -43,7 +46,7 @@ function _clipboardSanitizeForReport(value, depth = 3, seen = new WeakSet()) {
       size: value.size ?? null,
     };
   }
-  if (value instanceof URL) return value.toString();
+  if (value instanceof URL) return _clipboardSanitizeForReport(value.toString());
   if (depth <= 0) return "[MaxDepth]";
   if (Array.isArray(value)) return value.map(entry => _clipboardSanitizeForReport(entry, depth - 1, seen));
   if (typeof value !== "object") return String(value);
@@ -64,7 +67,7 @@ function _clipboardRememberLogEntry(level, message, details) {
     level,
     message,
   };
-  if (details !== undefined) entry.details = _clipboardSanitizeForReport(details);
+  if (details !== undefined) entry.details = details;
   CLIPBOARD_IMAGE_LOG_HISTORY.push(entry);
   if (CLIPBOARD_IMAGE_LOG_HISTORY.length > CLIPBOARD_IMAGE_LOG_HISTORY_LIMIT) {
     CLIPBOARD_IMAGE_LOG_HISTORY.splice(0, CLIPBOARD_IMAGE_LOG_HISTORY.length - CLIPBOARD_IMAGE_LOG_HISTORY_LIMIT);
@@ -77,6 +80,7 @@ function _clipboardGetLogHistory() {
 }
 
 function _clipboardLog(level, message, details) {
+  if (details !== undefined) details = _clipboardSanitizeForReport(details);
   _clipboardRememberLogEntry(level, message, details);
   if ((level === "debug" || level === "info") && !_clipboardVerboseLoggingEnabled()) return;
 

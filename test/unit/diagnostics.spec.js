@@ -1,4 +1,6 @@
-import {beforeEach, describe, expect, it, vi} from "vitest";
+import {downloadFixture} from "./download-fixtures.js";
+import {withMockImage} from "./spec-helpers.js";
+import {beforeEach, describe, expect, it, onTestFinished, vi} from "vitest";
 
 import {loadRuntime} from "./runtime-env.js";
 import {createDataTransfer} from "./spec-helpers.js";
@@ -821,13 +823,8 @@ describe("diagnostics and settings helpers", () => {
       const directBlob = new Blob(["x"], {type: "image/png"});
       expect(await api._clipboardResolveImageInputBlob({blob: directBlob})).toBe(directBlob);
 
-      globalThis.fetch.mockResolvedValueOnce({
-        ok: true,
-        headers: {
-          get: () => "image/png",
-        },
-        blob: async () => new Blob(["x"], {type: ""}),
-      });
+      onTestFinished(withMockImage());
+      globalThis.fetch.mockResolvedValueOnce(downloadFixture("test-token.png", "image/png"));
       await expect(api._clipboardResolveImageInputBlob({url: "https://example.com/file.png"})).resolves.toBeInstanceOf(File);
       await expect(api._clipboardResolveImageInputBlob(null)).resolves.toBeNull();
     });

@@ -1,4 +1,6 @@
-import {beforeEach, describe, expect, it, vi} from "vitest";
+import {downloadFixture} from "./download-fixtures.js";
+import {withMockImage, withMockVideo} from "./spec-helpers.js";
+import {beforeEach, describe, expect, it, onTestFinished, vi} from "vitest";
 
 import {loadRuntime} from "./runtime-env.js";
 
@@ -598,13 +600,8 @@ describe("journal, note, and upload workflows", () => {
     });
 
     it("downloads and wraps supported media urls", async () => {
-      globalThis.fetch.mockResolvedValueOnce({
-        ok: true,
-        headers: {
-          get: () => "image/png",
-        },
-        blob: async () => new Blob(["x"], {type: "image/png"}),
-      });
+      onTestFinished(withMockImage());
+      globalThis.fetch.mockResolvedValueOnce(downloadFixture("test-token.png", "image/png"));
 
       const fetched = await api._clipboardFetchImageUrl("https://example.com/file.png");
       expect(fetched).toBeInstanceOf(File);
@@ -612,13 +609,7 @@ describe("journal, note, and upload workflows", () => {
     });
 
     it("downloads and wraps PDF urls", async () => {
-      globalThis.fetch.mockResolvedValueOnce({
-        ok: true,
-        headers: {
-          get: () => "application/pdf",
-        },
-        blob: async () => new Blob(["pdf"], {type: "application/pdf"}),
-      });
+      globalThis.fetch.mockResolvedValueOnce(downloadFixture("test-document.pdf", "application/pdf"));
 
       const fetched = await api._clipboardFetchPdfUrl("https://example.com/handout.pdf");
       expect(fetched).toBeInstanceOf(File);
@@ -627,13 +618,8 @@ describe("journal, note, and upload workflows", () => {
     });
 
     it("downloads and wraps audio urls", async () => {
-      globalThis.fetch.mockResolvedValueOnce({
-        ok: true,
-        headers: {
-          get: () => "audio/wav",
-        },
-        blob: async () => new Blob(["audio"], {type: "audio/wav"}),
-      });
+      onTestFinished(withMockVideo({width: 0, height: 0}));
+      globalThis.fetch.mockResolvedValueOnce(downloadFixture("test-audio.wav", "audio/wav"));
 
       const fetched = await api._clipboardFetchAudioUrl("https://example.com/theme");
       expect(fetched).toBeInstanceOf(File);
@@ -688,7 +674,7 @@ describe("journal, note, and upload workflows", () => {
         status: 404,
         statusText: "Not Found",
       });
-      await expect(api._clipboardFetchImageUrl("https://example.com/file.png")).rejects.toThrow("404 Not Found");
+      await expect(api._clipboardFetchImageUrl("https://example.com/file.png")).rejects.toThrow("404");
     });
 
     it("throws when the downloaded content is not supported media", async () => {
@@ -702,16 +688,13 @@ describe("journal, note, and upload workflows", () => {
       await expect(api._clipboardFetchImageUrl("https://example.com/file.txt")).rejects.toThrow("supported media");
     });
 
-    it("wraps untyped media blobs using the filename extension", async () => {
+    it("rejects a text response even when the name ends in png", async () => {
       globalThis.fetch.mockResolvedValueOnce({
         ok: true,
-        headers: {
-          get: () => "text/plain",
-        },
+        headers: new Headers({"content-type": "text/plain"}),
         blob: async () => new Blob(["x"], {type: "text/plain"}),
       });
-      const wrapped = await api._clipboardFetchImageUrl("https://example.com/file.png");
-      expect(wrapped.type).toBe("image/png");
+      await expect(api._clipboardFetchImageUrl("https://example.com/file.png")).rejects.toThrow("direct file URL");
     });
 
     it("resolves blob image input directly", async () => {
@@ -720,13 +703,8 @@ describe("journal, note, and upload workflows", () => {
     });
 
     it("resolves url image input via download", async () => {
-      globalThis.fetch.mockResolvedValueOnce({
-        ok: true,
-        headers: {
-          get: () => "image/png",
-        },
-        blob: async () => new Blob(["x"], {type: "image/png"}),
-      });
+      onTestFinished(withMockImage());
+      globalThis.fetch.mockResolvedValueOnce(downloadFixture("test-token.png", "image/png"));
       await expect(api._clipboardResolveImageInputBlob({url: "https://example.com/file.png"})).resolves.toBeInstanceOf(File);
     });
 
