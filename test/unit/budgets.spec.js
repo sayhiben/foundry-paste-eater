@@ -1,6 +1,7 @@
 import {createRequire} from "node:module";
 import {readFileSync} from "node:fs";
 import {beforeEach, describe, expect, it, onTestFinished, vi} from "vitest";
+import {downloadFixture} from "./download-fixtures.js";
 import {loadRuntime} from "./runtime-env.js";
 import {createClipboardItem, createDataTransfer, flush, withMockImage} from "./spec-helpers.js";
 
@@ -92,6 +93,62 @@ describe("ADM02 WI04 WI05 FS01 CH01 attachment budgets", () => {
     set({source: 5});
     expect(budgets.allowTransfer(createDataTransfer({data: {"text/html": '<img src="data:image/png;base64,ABCD">'}}))).toBe(false);
     expect(globalThis.fetch).not.toHaveBeenCalled();
+    noWrites();
+  });
+
+  function clipboardText(type, text) {
+    return Object.assign(new Blob([text], {type}), {text: async () => text});
+  }
+
+  it.each([-1, 0])("shares the scene input cap between clipboard HTML and a PNG download (delta %i)", async delta => {
+    onTestFinished(withMockImage());
+    const html = clipboardText("text/html", '<img src="' + url + '">');
+    const item = createClipboardItem({"text/html": html});
+    navigator.clipboard.read.mockResolvedValueOnce([item]);
+    globalThis.fetch.mockResolvedValueOnce(downloadFixture("test-token.png", "image/png"));
+    set({input: html.size + png.length + delta});
+    const result = env.api._clipboardReadAndPasteImage();
+    if (delta < 0) {
+      await expect(result).rejects.toThrow("combined input");
+      noWrites();
+      expect(canvas.scene.updateEmbeddedDocuments).not.toHaveBeenCalled();
+    } else {
+      await expect(result).resolves.toBe(true);
+      expect(env.MockFilePicker.upload).toHaveBeenCalledOnce();
+      expect(canvas.scene.createEmbeddedDocuments).toHaveBeenCalledExactlyOnceWith("Tile", expect.any(Array));
+    }
+    expect(globalThis.fetch).toHaveBeenCalledOnce();
+    expect(item.getType).toHaveBeenCalledOnce();
+  });
+
+  it.each([-1, 0])("counts an alternate raster once alongside its HTML and the selected GIF (delta %i)", async delta => {
+    onTestFinished(withMockImage());
+    const html = clipboardText("text/html", '<img src="https://media.example.test/map.gif">');
+    const item = createClipboardItem({"text/html": html, "image/png": file()});
+    const gif = readFileSync("test/assets/test-animated.gif");
+    set({input: html.size + png.length + gif.length + delta});
+    navigator.clipboard.read.mockResolvedValueOnce([item]);
+    globalThis.fetch.mockResolvedValueOnce(downloadFixture("test-animated.gif", "image/gif"));
+    const result = env.api._clipboardReadAndPasteImage({handleImageBlob: blob => blob.type});
+    if (delta < 0) await expect(result).rejects.toThrow("combined input");
+    else await expect(result).resolves.toBe("image/gif");
+    expect(item.getType).toHaveBeenCalledTimes(2);
+    noWrites();
+  });
+
+  it.each([
+    ["pdf", "_clipboardResolvePdfInputBlob"],
+    ["wav", "_clipboardResolveAudioInputBlob"],
+  ])("includes later clipboard items in the selected %s download budget", async (ext, resolve) => {
+    const first = clipboardText("text/plain", "https://media.example.test/map." + ext);
+    const second = clipboardText("text/plain", url);
+    navigator.clipboard.read.mockResolvedValueOnce([first, second].map(blob => createClipboardItem({"text/plain": blob})));
+    const {choices} = await env.api._clipboardReadSceneInput();
+    expect(choices).toHaveLength(2);
+    set({input: first.size + second.size + 9});
+    globalThis.fetch.mockResolvedValueOnce({ok: true, headers: new Headers({"content-length": "10"})});
+    await expect(env.api[resolve](choices[0].input)).rejects.toThrow("combined input");
+    expect(globalThis.fetch).toHaveBeenCalledOnce();
     noWrites();
   });
 

@@ -67,7 +67,7 @@ async function readSceneItems(options) {
   const items = await _clipboardReadClipboardItems();
   const {checkBatch} = require("../storage/budgets");
   const representations = [];
-  checkBatch(representations, items?.length || 0);
+  let clipboardBytes = checkBatch(representations, items?.length || 0);
   const choices = [];
   const explicitAudioContext = Boolean(options.explicitAudioContext || canvas?.activeLayer === canvas?.sounds);
   const typed = (items || []).filter(item => _clipboardHasTypedFile([item]));
@@ -80,7 +80,7 @@ async function readSceneItems(options) {
     const group = [{types: item.types, getType(type) {
       if (!cache.has(type)) cache.set(type, Promise.resolve(item.getType(type)).then(blob => {
         if (blob?.size != null) representations.push(blob);
-        checkBatch(representations, items.length);
+        clipboardBytes = checkBatch(representations, items.length);
         return blob;
       }));
       return cache.get(type);
@@ -105,6 +105,11 @@ async function readSceneItems(options) {
   }
   const files = choices.filter(({input}) => input.blob || input.fallbackBlob);
   const candidates = files.length ? files : choices;
+  // Wait until every item has been read. A chosen URL shares the input
+  // allowance with all cached representations, including its own fallback.
+  for (const {input} of candidates) {
+    if (input.url && clipboardBytes) input.companionBytes = clipboardBytes;
+  }
   if (candidates.length > 1) return {choices: candidates};
   return candidates[0] || {items, textItems};
 }
