@@ -98,6 +98,7 @@ async function _clipboardHandleArtFieldImageInput(imageInput, target) {
     }
 
     _clipboardCheckArtField(artFieldTarget, mediaKind);
+    require("../storage/budgets").checkOutput(blob);
     await _clipboardCreateFolderIfMissing(destination);
     _clipboardCheckArtField(artFieldTarget, mediaKind);
     const uploadPath = await _clipboardUploadBlob(blob, destination);

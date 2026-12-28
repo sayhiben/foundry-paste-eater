@@ -740,3 +740,36 @@ test("URL08 and URL14 preserve watch time and decline stream imports", async ({f
     await cleanupClipboardRun(page, run);
   }
 });
+
+test("ADM02 refuses a large response and an oversized final file before upload", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  const previous = await setModuleSettings(page, {"attachment-limits": JSON.stringify({network: 16, output: 8})});
+  const url = "https://media.example.test/map.png";
+  let reads = 0, uploads = 0;
+  const observe = request => {
+    if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/upload")) uploads++;
+  };
+  page.on("request", observe);
+  await page.route(url, route => {
+    reads++;
+    return route.fulfill({contentType: "image/png", headers: {"Access-Control-Allow-Origin": "*"}, body: Buffer.alloc(17)});
+  });
+  try {
+    await page.evaluate(() => canvas.tiles.activate());
+    await focusCanvas(page);
+    await setCanvasMousePosition(page, await getSafeCanvasPoint(page, 5));
+    const before = await getStateSnapshot(page);
+    await dispatchTextPaste(page, {targetSelector: ".game", text: url});
+    await expect(page.locator("#notifications")).toContainText("download limit");
+    await focusCanvas(page);
+    await dispatchFilePaste(page, {targetSelector: ".game", filename: "test-token.png", mimeType: "image/png"});
+    await expect(page.locator("#notifications")).toContainText("output bytes");
+    expect([reads, uploads]).toEqual([1, 0]);
+    expect(await getStateSnapshot(page)).toEqual(before);
+  } finally {
+    page.off("request", observe);
+    await page.unroute(url);
+    await restoreModuleSettings(page, previous);
+    await cleanupClipboardRun(page, run);
+  }
+});

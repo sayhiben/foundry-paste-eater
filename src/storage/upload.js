@@ -121,6 +121,7 @@ async function _clipboardUploadBlob(blob, targetFolder, options = {}) {
   }
   const normalizedBlob = await _clipboardNormalizeSvgBlobForUpload(blob);
   const file = _clipboardCreateUploadFile(normalizedBlob, Date.now(), options);
+  require("./budgets").checkOutput(file);
   const fileDetails = _clipboardDescribeFile(file);
   _clipboardLog("info", "Uploading pasted media", {
     destination: _clipboardDescribeDestinationForLog(targetFolder),

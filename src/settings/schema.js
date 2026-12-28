@@ -78,6 +78,7 @@ const CLIPBOARD_IMAGE_SHIPPED_DEFAULTS = Object.freeze({
   [CLIPBOARD_IMAGE_LOCK_PASTED_TOKEN_ROTATION_SETTING]: Object.freeze({scope: "world", config: true, value: true}),
   "public-link-checks": Object.freeze({scope: "world", config: true, value: "link"}),
   "public-link-hosts": Object.freeze({scope: "world", config: true, value: ""}),
+  "attachment-limits": Object.freeze({scope: "world", config: true, value: "{}"}),
   "svg-upload-mode": Object.freeze({scope: "world", config: true, value: "svg"}),
   [CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_SETTING]: Object.freeze({scope: "world", config: true, value: CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_THUMBNAIL}),
   [CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_SETTING]: Object.freeze({scope: "world", config: true, value: CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_SCENE_NOTES}),
@@ -334,6 +335,12 @@ const CLIPBOARD_IMAGE_SETTINGS_SCHEMA = Object.freeze([
     key: "public-link-hosts",
     name: "Approved public link hosts",
     hint: "Exact HTTPS hostnames separated by commas, without schemes, paths or wildcards. Only used for Check approved hosts.",
+    scope: "world", config: true, type: String,
+  },
+  {
+    key: "attachment-limits",
+    name: "Attachment limits",
+    hint: 'Set per-paste limits as JSON, for example {"files":4,"source":16777216,"output":262144}. Sizes are bytes. Use {} to restore defaults. See the guide for all keys.',
     scope: "world", config: true, type: String,
   },
   {

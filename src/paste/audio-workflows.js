@@ -146,6 +146,7 @@ async function _clipboardResolveAudioResource(audioInput, {beforeUpload} = {}) {
     uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_AUDIO,
   });
   beforeUpload?.();
+  require("../storage/budgets").checkOutput(audioFile);
   await _clipboardCreateFolderIfMissing(destination);
   beforeUpload?.();
   const uploadPath = await _clipboardUploadAudioBlob(audioFile, destination);

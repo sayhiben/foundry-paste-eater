@@ -1,3 +1,5 @@
+const {bounded, checkBatch, checkDimensions, checkDuration, limits} = require("./budgets");
+const {preflightImage, checkPdfPages} = require("./preflight");
 const {inspectSvg} = require("./svg");
 const {_clipboardHasCoreFileUploadPermissions} = require("./permissions");
 const {
@@ -67,12 +69,14 @@ async function checkPlayback(url, type) {
   let timer;
   try {
     await new Promise((resolve, reject) => {
-      timer = setTimeout(() => reject(new Error("Timed out reading media tracks.")), 15000);
+      timer = setTimeout(() => reject(new Error("Timed out reading media tracks.")), Math.min(15000, limits().timeoutMs));
       element.onloadedmetadata = resolve;
       element.onerror = () => reject(new Error("Cannot play this media. Export it in a supported format."));
       element.src = url;
     });
     const video = Boolean(element.videoWidth && element.videoHeight);
+    checkDuration(element.duration);
+    if (video) checkDimensions(element.videoWidth, element.videoHeight);
     if (type.endsWith("/webm")) return video ? "video/webm" : "audio/webm";
     if (video !== type.startsWith("video/")) throw new Error("The downloaded tracks do not match the media type.");
     return type;
@@ -120,6 +124,7 @@ function hasMidiTracks(bytes) {
 }
 
 async function validateDownload(blob, declared, expected) {
+  checkBatch([blob]);
   const prefix = await readBytes(blob.slice(0, 4096));
   const types = identifyContainer(prefix);
   const header = canonicalType(declared);
@@ -130,19 +135,25 @@ async function validateDownload(blob, declared, expected) {
   }
   if (_clipboardIsPdfMimeType(type)) {
     if (!await hasPdfIndex(blob, prefix)) throw new Error("The downloaded PDF is incomplete.");
+    await checkPdfPages(blob, readBytes);
     return type;
   }
   if (type === "audio/midi") {
+    checkDuration(NaN);
     if (!hasMidiTracks(blob.size > prefix.length ? await readBytes(blob) : prefix)) {
       throw new Error("The downloaded MIDI file is incomplete.");
     }
     return type;
   }
-  if (type === "image/svg+xml") await inspectSvg(blob, readBytes);
+  if (type === "image/svg+xml") {
+    const {width, height} = await inspectSvg(blob, readBytes);
+    checkDimensions(width, height);
+  } else if (type.startsWith("image/")) await preflightImage(blob, type, prefix, readBytes);
   const url = URL.createObjectURL(blob.slice(0, blob.size, type));
   try {
     if (type.startsWith("image/")) {
-      await _clipboardLoadImageDimensions(url);
+      const {width, height} = await bounded(() => _clipboardLoadImageDimensions(url));
+      checkDimensions(width, height);
       return type;
     }
     return await checkPlayback(url, type);
@@ -172,6 +183,7 @@ function rejectedAttachment(message = "This attachment is unreadable or its cont
 
 async function verifyLocalFile(file, expected = "media") {
   if (!_clipboardHasCoreFileUploadPermissions()) throw rejectedAttachment("You need file browse and upload permissions. Ask your GM before trying again.");
+  checkBatch([file]);
   if (!_clipboardIsMediaFileCandidate(file)) throw rejectedAttachment();
   const hint = canonicalType(file.type) || _clipboardGetMimeTypeFromFilename(file.name);
   let type;

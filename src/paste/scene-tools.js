@@ -65,6 +65,9 @@ async function _clipboardReadSceneInput(options = {}) {
 
 async function readSceneItems(options) {
   const items = await _clipboardReadClipboardItems();
+  const {checkBatch} = require("../storage/budgets");
+  const representations = [];
+  checkBatch(representations, items?.length || 0);
   const choices = [];
   const explicitAudioContext = Boolean(options.explicitAudioContext || canvas?.activeLayer === canvas?.sounds);
   const typed = (items || []).filter(item => _clipboardHasTypedFile([item]));
@@ -75,7 +78,11 @@ async function readSceneItems(options) {
     // different ClipboardItem with this item's raster or audio representation.
     const cache = new Map();
     const group = [{types: item.types, getType(type) {
-      if (!cache.has(type)) cache.set(type, item.getType(type));
+      if (!cache.has(type)) cache.set(type, Promise.resolve(item.getType(type)).then(blob => {
+        if (blob?.size != null) representations.push(blob);
+        checkBatch(representations, items.length);
+        return blob;
+      }));
       return cache.get(type);
     }}];
     try {
@@ -90,7 +97,8 @@ async function readSceneItems(options) {
       const input = pdf || audio || await _clipboardExtractImageInput(group);
       if (input) choices.push({kind: pdf ? "pdf" : audio ? "audio" : "media", input});
       else if (!typed.length) textItems.push(...group);
-    } catch {
+    } catch (error) {
+      if (error?.clipboardBudget) throw error;
       // A denied virtual item must not prevent reading a later real file.
       continue;
     }

@@ -316,6 +316,7 @@ function _clipboardOnPaste(event) {
   const {target, isChatTarget = false, isCanvasTarget = false, artFieldTarget,
     audioFieldTarget, pdfFieldTarget, playlistAudioTarget} = owner;
   if (isCanvasTarget && !_clipboardCanHandleCanvasGesture("unknown")) return;
+  if (!require("../storage/budgets").allowTransfer(event.clipboardData)) return;
   const isEditableTarget = _clipboardIsEditableTarget(target);
   _clipboardLog("debug", "Received paste event.", {
     targetTagName: target.tagName,

@@ -188,6 +188,7 @@ async function _clipboardPasteBlob(blob, targetFolder, {contextOptions = {}, con
   const normalizedBlob = await _clipboardNormalizeCanvasBlob(blob);
   const preferredDimensions = await _clipboardGetPreferredMediaDimensions(normalizedBlob);
   checkDecision();
+  require("../storage/budgets").checkOutput(normalizedBlob);
   if (!targetFolder) await _clipboardCreateFolderIfMissing(destination);
   checkDecision();
   const uploadPath = await _clipboardUploadBlob(normalizedBlob, destination);

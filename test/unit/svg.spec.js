@@ -72,7 +72,7 @@ describe("FILE06 · CA04, CA09, SC01 and ED01", () => {
   it("checks source bytes on download before any image and suppresses fallback Notes", async () => {
     globalThis.fetch.mockResolvedValueOnce({
       ok: true, status: 200, headers: new Headers({"content-type": SVG}),
-      blob: async () => svg(root + ' width="24" height="24"><foreignObject/></svg>'),
+      body: new Response(root + ' width="24" height="24"><foreignObject/></svg>').body,
     });
     await expect(env.api._clipboardHandleImageInputWithTextFallback({url: "https://example.org/map.svg"}))
       .rejects.toMatchObject({clipboardFileRejected: true});

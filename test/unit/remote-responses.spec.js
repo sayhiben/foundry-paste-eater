@@ -11,6 +11,7 @@ function response(type, data, overrides = {}) {
   return {
     ok: true,
     status: 200,
+    body: {getReader: () => new Response(data).body.getReader()},
     headers: new Headers({"content-type": type}),
     blob: vi.fn(async () => new Blob([data], {type})),
     ...overrides,
@@ -78,7 +79,7 @@ describe("URL02, URL10, URL11 • direct downloads on CA05, CA07, CH01 and JO07"
     ["HTML with image header", () => response("image/png", "<html>Login</html>")],
     ["wrong signature", () => downloadFixture("test-token.png", "image/jpeg")],
     ["conflicting body type", () => ({
-      ...downloadFixture("test-token.png", "image/jpeg"),
+      ...downloadFixture("test-video.webm", "video/webm"),
       headers: new Headers({"content-type": "image/png"}),
     })],
   ])("blocks %s before replacing the selection", async (_, build) => {

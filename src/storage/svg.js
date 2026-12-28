@@ -92,6 +92,7 @@ async function inspectSvg(blob, readBytes) {
     if (geometryBytes > 256 * 1024) throw svgError();
     for (const child of element.children) stack.push([child, depth + 1]);
   }
+  return dimensions;
 }
 
 module.exports = {inspectSvg, svgError, svgMode, allowsOutput};

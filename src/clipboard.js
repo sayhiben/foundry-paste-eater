@@ -26,7 +26,7 @@ const {
   _clipboardExtractTextFromHtml,
   _clipboardParseClipboardHtml,
 } = require("./text");
-const {_clipboardReadDataTransferText} = require("./transfer-text");
+const {_clipboardGetTransferFile, _clipboardReadDataTransferText} = require("./transfer-text");
 
 async function _clipboardReadClipboardItems() {
   let clipItems;
@@ -690,14 +690,6 @@ async function _clipboardExtractPdfInput(clipItems) {
   });
 }
 
-function _clipboardGetTransferFile(item) {
-  try {
-    return item.getAsFile?.() || null;
-  } catch {
-    // A virtual item may describe a file without granting access to its bytes.
-    return null;
-  }
-}
 
 function _clipboardExtractImageBlobFromDataTransfer(dataTransfer) {
   for (const item of dataTransfer?.items || []) {
