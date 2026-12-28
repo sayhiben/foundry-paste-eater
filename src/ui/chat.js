@@ -3,6 +3,7 @@ const {
   CLIPBOARD_IMAGE_CHAT_ROOT_ATTRIBUTE,
 } = require("../constants");
 const {CLIPBOARD_IMAGE_BOUND_CHAT_ROOTS} = require("../state");
+const {_clipboardTransferChoices, _clipboardChooseFile} = require("../paste/file-choice");
 const {
   _clipboardDescribeDataTransfer,
   _clipboardDescribeImageInput,
@@ -90,12 +91,29 @@ function _clipboardOnChatDragLeave(event) {
   _clipboardToggleChatDropTarget(root, false);
 }
 
+function _clipboardChooseChatFile(target, choices, event) {
+  if (!_clipboardCanUseChatMedia()) return;
+  const {editor} = _clipboardResolveChatComposer(target);
+  const draft = _clipboardGetChatDraft(target);
+  return _clipboardRunChatWorkflow(target, async audience => {
+    const choice = await _clipboardChooseFile(choices, {owner: {target, isChatTarget: true}});
+    if (!choice || !target.isConnected || !_clipboardCanUseChatMedia() ||
+        _clipboardResolveChatComposer(target).editor !== editor || _clipboardGetChatDraft(target) !== draft) return false;
+    if (choice.kind === "pdf") return _clipboardHandleChatPdfInput(choice.input, audience);
+    if (choice.kind === "audio") return _clipboardHandleChatAudioInput(choice.input, audience);
+    return _clipboardHandleChatImageInput(choice.input, audience);
+  }, event);
+}
+
 function _clipboardOnChatDrop(event) {
   if (!_clipboardCanUseChatMedia()) return;
   const root = event.currentTarget;
   _clipboardToggleChatDropTarget(root, false);
 
   if (require("../storage/link-policy").protectedTransferLink(event.dataTransfer)) return;
+  const choices = _clipboardTransferChoices(event.dataTransfer);
+  if (choices) return _clipboardChooseChatFile(root, choices, event);
+
   const pdfInput = _clipboardExtractPdfInputFromDataTransfer(event.dataTransfer);
   if (pdfInput) {
     _clipboardLog("info", "Handling dropped PDF in chat.", {
@@ -302,6 +320,7 @@ async function _clipboardWithChatUrlFallback(imageInput, target, action, audienc
 }
 
 module.exports = {
+  _clipboardChooseChatFile,
   _clipboardToggleChatDropTarget,
   _clipboardOnChatDragOver,
   _clipboardOnChatDragLeave,

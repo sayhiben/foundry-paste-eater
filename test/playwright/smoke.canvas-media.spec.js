@@ -1201,7 +1201,7 @@ test("rejects external SVGs and converts a self-contained SVG once with alpha in
     await paste(portrait);
     const dialog = page.locator(".foundry-paste-eater-svg-dialog");
     await expect(dialog).toBeVisible();
-    await dialog.screenshot({path: testInfo.outputPath("svg-format.png")});
+    await dialog.screenshot({path: testInfo.outputPath("svg-format.png"), animations: "disabled"});
     await dialog.getByRole("button", {name: "Cancel", exact: true}).click();
     await expect(dialog).toHaveCount(0);
     expect((await getStateSnapshot(page)).tiles).toEqual(before.tiles);

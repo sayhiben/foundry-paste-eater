@@ -295,6 +295,7 @@ async function _clipboardHandleImageInputWithTextFallback(imageInput, options = 
 }
 
 module.exports = {
+  _clipboardCanStartCanvasMedia,
   _clipboardApplyPasteResult,
   _clipboardPasteBlob,
   _clipboardPasteMediaPath,

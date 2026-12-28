@@ -51,7 +51,8 @@ const {
 } = require("../workflows");
 const {_clipboardGetMediaKind} = require("../media");
 const {_clipboardHasCoreFileUploadPermissions} = require("../storage");
-const {_clipboardHandleChatImageInputWithTextFallback, _clipboardWithChatUrlFallback} = require("./chat");
+const {_clipboardHandleChatImageInputWithTextFallback, _clipboardWithChatUrlFallback, _clipboardChooseChatFile} = require("./chat");
+const {_clipboardTransferChoices, _clipboardChooseFile} = require("../paste/file-choice");
 
 function _clipboardConsumePasteEvent(event) {
   event.preventDefault();
@@ -335,9 +336,31 @@ function _clipboardOnPaste(event) {
     return;
   }
   const protectedLink = input => !isChatTarget && input?.url && isPrivateLink(input.url);
+  const context = isCanvasTarget ? _clipboardResolvePasteContext() : null;
+  const explicitAudioContext = Boolean(audioFieldTarget || playlistAudioTarget || (isCanvasTarget && canvas?.activeLayer === canvas?.sounds));
+  const choices = _clipboardTransferChoices(event.clipboardData, {explicitAudioContext});
+  if (choices) {
+    if (_clipboardHasPasteConflict({respectCopiedObjects: isCanvasTarget})) return;
+    if (isChatTarget) return _clipboardChooseChatFile(target, choices, event);
+    _clipboardConsumePasteEvent(event);
+    const original = target.value;
+    void _clipboardExecutePasteWorkflow(async () => {
+      const choice = await _clipboardChooseFile(choices, {owner, context});
+      if (!choice || !target.isConnected || target.value !== original) return false;
+      const {kind, input} = choice;
+      if (artFieldTarget) return _clipboardHandleArtFieldImageInput(input, artFieldTarget);
+      if (pdfFieldTarget) return _clipboardHandlePdfFieldInput(input, pdfFieldTarget);
+      if (audioFieldTarget) return _clipboardHandleAudioFieldInput(input, audioFieldTarget);
+      if (playlistAudioTarget) return _clipboardHandlePlaylistAudioInput(input, playlistAudioTarget);
+      if (!isCanvasTarget) return false;
+      if (kind === "pdf") return _clipboardHandleCanvasPdfInput(input, {context});
+      if (kind === "audio") return _clipboardHandleCanvasAudioInput(input, {context});
+      return _clipboardHandleImageInputWithTextFallback(input, {context});
+    }, {respectCopiedObjects: isCanvasTarget});
+    return;
+  }
   const pdfInput = _clipboardExtractPdfInputFromDataTransfer(event.clipboardData);
   if (protectedLink(pdfInput)) return;
-  const context = isCanvasTarget ? _clipboardResolvePasteContext() : null;
   if (pdfInput) {
     if (isCanvasTarget && !_clipboardCanHandleCanvasGesture()) return;
     if (!isCanvasTarget && !isChatTarget && !pdfFieldTarget) return;
@@ -385,7 +408,6 @@ function _clipboardOnPaste(event) {
     return;
   }
 
-  const explicitAudioContext = Boolean(audioFieldTarget || playlistAudioTarget || (isCanvasTarget && canvas?.activeLayer === canvas?.sounds));
   const audioInput = _clipboardExtractAudioInputFromDataTransfer(event.clipboardData, {
     explicitAudioContext,
   });

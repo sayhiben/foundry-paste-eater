@@ -783,6 +783,7 @@ describe("media helpers", () => {
       {"text/uri-list": "# comment\nfile:///secret\nfile:///other"},
       {"text/plain": "copy\nfile:///tmp/x"},
       {"x-special/gnome-copied-files": "cut\nfile:///tmp/x", "text/plain": "filename.pdf"},
+      {Files: "", "text/plain": "filename.pdf"},
       {"text/html": "<p>file:///secret</p>"},
     ])("does not turn local metadata into handouts (WI04 FILE17) %o", async data => {
       const transfer = createDataTransfer({data});
@@ -1081,17 +1082,23 @@ describe("media helpers", () => {
       });
     });
 
-    it("prefers animated-media urls from async clipboard items over rasterized image blobs", async () => {
+    it("prefers an animated-media URL only within the same clipboard item as its raster", async () => {
       const pngBlob = new File(["x"], "copied-image.png", {type: "image/png"});
       await expect(api._clipboardExtractImageInput([
-        createClipboardItem({"image/png": pngBlob}),
-        createClipboardItem({"text/html": '<img src="https://example.com/dancing-cat.gif">'}),
+        createClipboardItem({"image/png": pngBlob, "text/html": '<img src="https://example.com/dancing-cat.gif">'}),
       ])).resolves.toEqual({
         explicitMedia: true,
         url: "https://example.com/dancing-cat.gif",
         text: "https://example.com/dancing-cat.gif",
         fallbackBlob: pngBlob,
       });
+      await expect(api._clipboardExtractImageInput([
+        createClipboardItem({"image/png": pngBlob}),
+        createClipboardItem({"text/html": '<img src="https://example.com/dancing-cat.gif">'}),
+      ])).resolves.toEqual({blob: pngBlob});
+      expect(api._clipboardExtractImageInputFromDataTransfer(createDataTransfer({
+        files: [pngBlob], data: {"text/plain": "https://example.com/other.gif"},
+      }))).toEqual({blob: pngBlob});
     });
 
     it("keeps animation-capable async clipboard blobs ahead of animated-media urls", async () => {

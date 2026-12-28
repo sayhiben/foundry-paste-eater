@@ -5382,7 +5382,6 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardGetFilenameFromUrl,
         _clipboardGetMediaKind,
         _clipboardIsAudioMimeType,
-        _clipboardIsMediaMimeType,
         _clipboardIsMediaFileCandidate,
         _clipboardIsPdfMimeType,
         _clipboardIsSupportedMediaBlob,
@@ -5872,11 +5871,21 @@ var FoundryPasteEaterRuntime = (() => {
         return null;
       }
       function _clipboardHasTypedFile(source) {
-        const supported = (type) => _clipboardIsMediaMimeType(type) || _clipboardIsAudioMimeType(type) || _clipboardIsPdfMimeType(type);
-        if (Array.isArray(source)) return source.some((item) => item.types.some(supported));
+        if (Array.isArray(source)) return source.some((item) => item.types.some((type) => !/^text\//i.test(type)));
         return Boolean(source?.files?.length || Array.from(source?.items || []).some((item) => item.kind === "file"));
       }
+      async function extractSingleItem(items, extract, options) {
+        const typed = items.filter((item) => _clipboardHasTypedFile([item]));
+        let result = null;
+        for (const item of typed.length ? typed : items) {
+          const input = await extract([item], options);
+          if (result && input) return null;
+          if (input) result = input;
+        }
+        return result;
+      }
       async function _clipboardExtractImageInput(clipItems) {
+        if (clipItems?.length > 1) return extractSingleItem(clipItems, _clipboardExtractImageInput);
         const blob = await _clipboardExtractImageBlob(clipItems);
         if (!blob && _clipboardHasTypedFile(clipItems)) return null;
         return _clipboardExtractImageInputFromValues({
@@ -5892,6 +5901,7 @@ var FoundryPasteEaterRuntime = (() => {
         });
       }
       async function _clipboardExtractAudioInput(clipItems, { explicitAudioContext = false } = {}) {
+        if (clipItems?.length > 1) return extractSingleItem(clipItems, _clipboardExtractAudioInput, { explicitAudioContext });
         const blob = await _clipboardExtractAudioBlob(clipItems, { explicitAudioContext });
         if (!blob && _clipboardHasTypedFile(clipItems)) return null;
         return _clipboardExtractAudioInputFromValues({
@@ -5908,6 +5918,7 @@ var FoundryPasteEaterRuntime = (() => {
         });
       }
       async function _clipboardExtractPdfInput(clipItems) {
+        if (clipItems?.length > 1) return extractSingleItem(clipItems, _clipboardExtractPdfInput);
         const blob = await _clipboardExtractPdfBlob(clipItems);
         if (!blob && _clipboardHasTypedFile(clipItems)) return null;
         return _clipboardExtractPdfInputFromValues({
@@ -6016,9 +6027,11 @@ var FoundryPasteEaterRuntime = (() => {
       function _clipboardExtractImageInputFromDataTransfer(dataTransfer) {
         const blob = _clipboardExtractImageBlobFromDataTransfer(dataTransfer);
         if (!blob && _clipboardHasTypedFile(dataTransfer)) return null;
+        const text = _clipboardTransferText(dataTransfer);
+        if (blob && !_clipboardIsTextSelection(text) && !/<(?:img|video|source)\b/i.test(text.html || "")) return { blob };
         return _clipboardExtractImageInputFromValues({
           blob,
-          ..._clipboardTransferText(dataTransfer)
+          ...text
         }, {
           blobMessage: "Resolved media input from paste/drop file data",
           uriListMessage: "Resolved media input from paste/drop uri-list",
@@ -6133,6 +6146,7 @@ var FoundryPasteEaterRuntime = (() => {
         return false;
       }
       module.exports = {
+        _clipboardHasTypedFile,
         _clipboardReadClipboardItems,
         _clipboardExtractImageBlob,
         _clipboardExtractPdfBlob,
@@ -8182,6 +8196,7 @@ var FoundryPasteEaterRuntime = (() => {
         }
       }
       module.exports = {
+        _clipboardCanStartCanvasMedia,
         _clipboardApplyPasteResult,
         _clipboardPasteBlob,
         _clipboardPasteMediaPath,
@@ -9050,6 +9065,107 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/paste/file-choice.js
+  var require_file_choice = __commonJS({
+    "src/paste/file-choice.js"(exports, module) {
+      var { _clipboardGetTransferFile } = require_clipboard();
+      var {
+        _clipboardGetMediaKind,
+        _clipboardGetFilenameFromUrl,
+        _clipboardCoerceAudioFile,
+        _clipboardCoercePdfFile,
+        _clipboardCoerceMediaFile
+      } = require_media();
+      var { _clipboardHasCoreFileUploadPermissions } = require_storage();
+      var { _clipboardCanUseCanvasMedia, _clipboardCanUseCanvasText, _clipboardCanUseChatMedia } = require_settings();
+      var { _clipboardCanStartCanvasMedia } = require_canvas_media();
+      var { _clipboardCanPasteAudioToCanvasContext } = require_audio_workflows();
+      var { _clipboardCanPastePdfToCanvasContext, _clipboardGetControlledSceneNoteDocuments } = require_pdf_workflows();
+      function _clipboardTransferChoices(transfer, { explicitAudioContext = false } = {}) {
+        const items = Array.from(transfer?.items || []).filter((item) => item.kind === "file");
+        const files = Array.from(transfer?.files || []);
+        if (Math.max(items.length, files.length) < 2) return null;
+        if (files.length > items.length) {
+          return files.map((file) => fileChoice(file, file.type, explicitAudioContext));
+        }
+        return items.map((item, index) => {
+          const file = _clipboardGetTransferFile(item) || files.length === items.length && files[index];
+          return fileChoice(file, item.type, explicitAudioContext);
+        });
+      }
+      function fileChoice(file, type, explicitAudioContext) {
+        const unsupported = { name: file?.name, type: file?.type || type };
+        if (!file?.size) return unsupported;
+        const metadata = { filename: file.name, mimeType: type, explicitAudioContext };
+        const pdf = _clipboardCoercePdfFile(file, metadata);
+        if (pdf) return { kind: "pdf", input: { blob: pdf } };
+        const audio = _clipboardCoerceAudioFile(file, metadata);
+        if (audio) return { kind: "audio", input: { blob: audio } };
+        const media = _clipboardCoerceMediaFile(file, metadata);
+        return media ? { kind: "media", input: { blob: media } } : unsupported;
+      }
+      function compatible({ kind, input }, { owner, context }) {
+        if (!input || input.blob && !_clipboardHasCoreFileUploadPermissions()) return false;
+        const mediaKind = kind === "media" && _clipboardGetMediaKind({ blob: input.blob, filename: input.blob?.name, src: input.url });
+        if (owner?.isChatTarget) return _clipboardCanUseChatMedia();
+        if (owner?.artFieldTarget) return owner.artFieldTarget.mediaKinds.includes(mediaKind);
+        if (owner?.pdfFieldTarget) return kind === "pdf";
+        if (owner?.audioFieldTarget || owner?.playlistAudioTarget) return kind === "audio";
+        if (kind === "pdf") return _clipboardCanUseCanvasText() && _clipboardCanPastePdfToCanvasContext(context, _clipboardGetControlledSceneNoteDocuments());
+        if (kind === "audio") return _clipboardCanUseCanvasMedia() && _clipboardCanPasteAudioToCanvasContext(context);
+        try {
+          return _clipboardCanStartCanvasMedia(context, mediaKind);
+        } catch {
+          return false;
+        }
+      }
+      async function _clipboardChooseFile(choices, destination) {
+        const enabled = choices.filter((choice) => compatible(choice, destination));
+        if (!enabled.length) {
+          ui.notifications.warn("No clipboard file fits this target. Choose a compatible file and try again.");
+          return null;
+        }
+        if (enabled.length === 1) return enabled[0];
+        const doc = destination.owner?.target.ownerDocument || document;
+        const dialog = doc.createElement("dialog");
+        dialog.className = "foundry-paste-eater-file-choice";
+        dialog.setAttribute("aria-label", "Choose one file to paste");
+        dialog.innerHTML = "<h2>Choose one file to paste</h2><div></div><button type='button' autofocus>Cancel</button>";
+        const list = dialog.querySelector("div");
+        const cancel = dialog.querySelector("button");
+        return new Promise((resolve) => {
+          const finish = (choice) => {
+            doc.defaultView.removeEventListener("pagehide", dismiss);
+            dialog.removeEventListener("close", dismiss);
+            if (dialog.open) dialog.close();
+            dialog.remove();
+            resolve(choice);
+          };
+          const dismiss = () => finish(null);
+          doc.defaultView.addEventListener("pagehide", dismiss, { once: true });
+          dialog.addEventListener("cancel", dismiss, { once: true });
+          dialog.addEventListener("close", dismiss, { once: true });
+          cancel.addEventListener("click", dismiss);
+          choices.forEach((choice, index) => {
+            const { input, kind } = choice;
+            const name = input?.blob?.name || choice.name || _clipboardGetFilenameFromUrl(input?.url) || "File " + (index + 1);
+            const type = input?.blob?.type || choice.type || kind || "unknown";
+            const button = doc.createElement("button");
+            button.type = "button";
+            button.disabled = !enabled.includes(choice);
+            button.textContent = index + 1 + ". " + name.split(/[\\/]/).pop() + " \xB7 " + type;
+            if (button.disabled) button.textContent += input ? " \xB7 Incompatible target" : " \xB7 Unsupported or empty";
+            else button.addEventListener("click", () => finish(choice));
+            list.append(button);
+          });
+          doc.body.append(dialog);
+          dialog.showModal();
+        });
+      }
+      module.exports = { _clipboardTransferChoices, _clipboardChooseFile };
+    }
+  });
+
   // src/paste/scene-tools.js
   var require_scene_tools = __commonJS({
     "src/paste/scene-tools.js"(exports, module) {
@@ -9059,6 +9175,8 @@ var FoundryPasteEaterRuntime = (() => {
       } = require_constants();
       var { _clipboardDescribeFile, _clipboardLog } = require_diagnostics();
       var {
+        _clipboardHasTypedFile,
+        _clipboardReadClipboardText,
         _clipboardReadClipboardItems,
         _clipboardExtractImageInput,
         _clipboardExtractAudioInput,
@@ -9086,6 +9204,8 @@ var FoundryPasteEaterRuntime = (() => {
       } = require_audio_workflows();
       var { _clipboardExecutePasteWorkflow } = require_workflow_runner();
       var { _clipboardResolvePasteContext } = require_context();
+      var { protectedTransferLink } = require_link_policy();
+      var { _clipboardChooseFile } = require_file_choice();
       async function _clipboardReadSceneInput(options = {}) {
         let stop;
         const timeoutMs = 1e4;
@@ -9112,59 +9232,70 @@ var FoundryPasteEaterRuntime = (() => {
       }
       async function readSceneItems(options) {
         const items = await _clipboardReadClipboardItems();
-        if (!items?.length || options.isExpired?.()) return { items };
-        const pdf = await _clipboardExtractPdfInput(items);
-        if (pdf) return { kind: "pdf", input: pdf };
-        const audio = await _clipboardExtractAudioInput(items, {
-          explicitAudioContext: Boolean(options.explicitAudioContext || canvas?.activeLayer === canvas?.sounds)
-        });
-        if (audio) return { kind: "audio", input: audio };
-        return { kind: "media", input: await _clipboardExtractImageInput(items), items };
+        const choices = [];
+        const explicitAudioContext = Boolean(options.explicitAudioContext || canvas?.activeLayer === canvas?.sounds);
+        const typed = (items || []).filter((item) => _clipboardHasTypedFile([item]));
+        const textItems = [];
+        for (const item of typed.length ? typed : items || []) {
+          if (options.isExpired?.()) return {};
+          const cache = /* @__PURE__ */ new Map();
+          const group = [{ types: item.types, getType(type) {
+            if (!cache.has(type)) cache.set(type, item.getType(type));
+            return cache.get(type);
+          } }];
+          try {
+            const data = {
+              "text/plain": await _clipboardReadClipboardText(group, "text/plain"),
+              "text/uri-list": await _clipboardReadClipboardText(group, "text/uri-list")
+            };
+            if (protectedTransferLink({ getData: (type) => data[type] })) continue;
+            const pdf = await _clipboardExtractPdfInput(group);
+            const audio = !pdf && await _clipboardExtractAudioInput(group, { explicitAudioContext });
+            const input = pdf || audio || await _clipboardExtractImageInput(group);
+            if (input) choices.push({ kind: pdf ? "pdf" : audio ? "audio" : "media", input });
+            else if (!typed.length) textItems.push(...group);
+          } catch {
+            continue;
+          }
+        }
+        const files = choices.filter(({ input }) => input.blob || input.fallbackBlob);
+        const candidates = files.length ? files : choices;
+        if (candidates.length > 1) return { choices: candidates };
+        return candidates[0] || { items, textItems };
       }
-      async function _clipboardReadAndPasteImage(options = {}) {
-        const { kind, input, items } = await _clipboardReadSceneInput(options);
-        if (!input) {
+      function _clipboardReadAndPasteImage(options = {}) {
+        return _clipboardReadAndPasteClipboardContent({ ...options, mediaOnly: true });
+      }
+      async function _clipboardReadAndPasteClipboardContent(options = {}) {
+        const context = options.context || _clipboardResolvePasteContext(options.contextOptions);
+        const result = await _clipboardReadSceneInput(options);
+        const selected = result.choices ? await _clipboardChooseFile(result.choices, { context }) : result;
+        if (!selected) return false;
+        const { kind, input, items } = selected;
+        const captured = { ...options, context };
+        if (kind === "pdf") return options.handlePdfInput ? options.handlePdfInput(input) : _clipboardHandleCanvasPdfInput(input, captured);
+        if (kind === "audio") return options.handleAudioInput ? options.handleAudioInput(input) : _clipboardHandleCanvasAudioInput(input, captured);
+        if (input) {
+          if (options.handleImageInput) return options.handleImageInput(input);
+          if (options.handleImageBlob) {
+            const blob = await require_storage()._clipboardResolveImageInputBlob(input);
+            if (!blob) return false;
+            return options.handleImageBlob(blob);
+          }
+          return options.mediaOnly ? _clipboardHandleImageInput(input, captured) : _clipboardHandleImageInputWithTextFallback(input, captured);
+        }
+        if (options.mediaOnly) {
           if (options.notifyNoImage) ui.notifications.warn(items?.length ? "Foundry Paste Eater: No supported media, PDF, audio, or direct URL was found in the clipboard." : "Foundry Paste Eater: No clipboard media, PDF, or audio was available.");
           return false;
         }
-        if (kind === "pdf") return options.handlePdfInput ? options.handlePdfInput(input) : _clipboardHandleCanvasPdfInput(input, options);
-        if (kind === "audio") return options.handleAudioInput ? options.handleAudioInput(input) : _clipboardHandleCanvasAudioInput(input, options);
-        const imageInput = input;
-        if (options.handleImageInput) return options.handleImageInput(imageInput);
-        if (options.handleImageBlob) {
-          const blob = await require_storage()._clipboardResolveImageInputBlob(imageInput);
-          if (!blob) return false;
-          return options.handleImageBlob(blob);
-        }
-        return _clipboardHandleImageInput(imageInput, options);
-      }
-      async function _clipboardReadAndPasteClipboardContent(options = {}) {
-        const clipItems = await _clipboardReadClipboardItems();
-        if (!clipItems?.length) {
+        if (!items?.length) {
           if (options.notifyNoContent) ui.notifications.warn("Foundry Paste Eater: No clipboard data was available.");
           return false;
         }
-        const pdfInput = await _clipboardExtractPdfInput(clipItems);
-        if (pdfInput) {
-          if (options.handlePdfInput) return options.handlePdfInput(pdfInput);
-          return _clipboardHandleCanvasPdfInput(pdfInput, options);
-        }
-        const audioInput = await _clipboardExtractAudioInput(clipItems, {
-          explicitAudioContext: Boolean(options.explicitAudioContext || canvas?.activeLayer === canvas?.sounds)
-        });
-        if (audioInput) {
-          if (options.handleAudioInput) return options.handleAudioInput(audioInput);
-          return _clipboardHandleCanvasAudioInput(audioInput, options);
-        }
-        const mediaInput = await _clipboardExtractImageInput(clipItems);
-        if (mediaInput) {
-          if (options.handleImageInput) return options.handleImageInput(mediaInput);
-          return _clipboardHandleImageInputWithTextFallback(mediaInput, options);
-        }
-        const textInput = await _clipboardExtractTextInput(clipItems);
+        const textInput = await _clipboardExtractTextInput(result.textItems);
         if (textInput) {
           if (options.handleTextInput) return options.handleTextInput(textInput);
-          return _clipboardHandleTextInput(textInput, options);
+          return _clipboardHandleTextInput(textInput, captured);
         }
         if (options.notifyNoContent) {
           ui.notifications.warn("Foundry Paste Eater: No supported media, PDF, audio, or text was found in the clipboard.");
@@ -9559,6 +9690,7 @@ var FoundryPasteEaterRuntime = (() => {
         CLIPBOARD_IMAGE_CHAT_ROOT_ATTRIBUTE
       } = require_constants();
       var { CLIPBOARD_IMAGE_BOUND_CHAT_ROOTS } = require_state();
+      var { _clipboardTransferChoices, _clipboardChooseFile } = require_file_choice();
       var {
         _clipboardDescribeDataTransfer,
         _clipboardDescribeImageInput,
@@ -9629,11 +9761,25 @@ var FoundryPasteEaterRuntime = (() => {
         if (root.contains(event.relatedTarget)) return;
         _clipboardToggleChatDropTarget(root, false);
       }
+      function _clipboardChooseChatFile(target, choices, event) {
+        if (!_clipboardCanUseChatMedia()) return;
+        const { editor } = _clipboardResolveChatComposer(target);
+        const draft = _clipboardGetChatDraft(target);
+        return _clipboardRunChatWorkflow(target, async (audience) => {
+          const choice = await _clipboardChooseFile(choices, { owner: { target, isChatTarget: true } });
+          if (!choice || !target.isConnected || !_clipboardCanUseChatMedia() || _clipboardResolveChatComposer(target).editor !== editor || _clipboardGetChatDraft(target) !== draft) return false;
+          if (choice.kind === "pdf") return _clipboardHandleChatPdfInput(choice.input, audience);
+          if (choice.kind === "audio") return _clipboardHandleChatAudioInput(choice.input, audience);
+          return _clipboardHandleChatImageInput(choice.input, audience);
+        }, event);
+      }
       function _clipboardOnChatDrop(event) {
         if (!_clipboardCanUseChatMedia()) return;
         const root = event.currentTarget;
         _clipboardToggleChatDropTarget(root, false);
         if (require_link_policy().protectedTransferLink(event.dataTransfer)) return;
+        const choices = _clipboardTransferChoices(event.dataTransfer);
+        if (choices) return _clipboardChooseChatFile(root, choices, event);
         const pdfInput = _clipboardExtractPdfInputFromDataTransfer(event.dataTransfer);
         if (pdfInput) {
           _clipboardLog("info", "Handling dropped PDF in chat.", {
@@ -9825,6 +9971,7 @@ var FoundryPasteEaterRuntime = (() => {
         }
       }
       module.exports = {
+        _clipboardChooseChatFile,
         _clipboardToggleChatDropTarget,
         _clipboardOnChatDragOver,
         _clipboardOnChatDragLeave,
@@ -9894,7 +10041,8 @@ var FoundryPasteEaterRuntime = (() => {
       } = require_workflows();
       var { _clipboardGetMediaKind } = require_media();
       var { _clipboardHasCoreFileUploadPermissions } = require_storage();
-      var { _clipboardHandleChatImageInputWithTextFallback, _clipboardWithChatUrlFallback } = require_chat2();
+      var { _clipboardHandleChatImageInputWithTextFallback, _clipboardWithChatUrlFallback, _clipboardChooseChatFile } = require_chat2();
+      var { _clipboardTransferChoices, _clipboardChooseFile } = require_file_choice();
       function _clipboardConsumePasteEvent(event) {
         event.preventDefault();
         event.stopPropagation();
@@ -10149,9 +10297,31 @@ var FoundryPasteEaterRuntime = (() => {
           return;
         }
         const protectedLink = (input) => !isChatTarget && input?.url && isPrivateLink(input.url);
+        const context = isCanvasTarget ? _clipboardResolvePasteContext() : null;
+        const explicitAudioContext = Boolean(audioFieldTarget || playlistAudioTarget || isCanvasTarget && canvas?.activeLayer === canvas?.sounds);
+        const choices = _clipboardTransferChoices(event.clipboardData, { explicitAudioContext });
+        if (choices) {
+          if (_clipboardHasPasteConflict({ respectCopiedObjects: isCanvasTarget })) return;
+          if (isChatTarget) return _clipboardChooseChatFile(target, choices, event);
+          _clipboardConsumePasteEvent(event);
+          const original = target.value;
+          void _clipboardExecutePasteWorkflow(async () => {
+            const choice = await _clipboardChooseFile(choices, { owner, context });
+            if (!choice || !target.isConnected || target.value !== original) return false;
+            const { kind, input } = choice;
+            if (artFieldTarget) return _clipboardHandleArtFieldImageInput(input, artFieldTarget);
+            if (pdfFieldTarget) return _clipboardHandlePdfFieldInput(input, pdfFieldTarget);
+            if (audioFieldTarget) return _clipboardHandleAudioFieldInput(input, audioFieldTarget);
+            if (playlistAudioTarget) return _clipboardHandlePlaylistAudioInput(input, playlistAudioTarget);
+            if (!isCanvasTarget) return false;
+            if (kind === "pdf") return _clipboardHandleCanvasPdfInput(input, { context });
+            if (kind === "audio") return _clipboardHandleCanvasAudioInput(input, { context });
+            return _clipboardHandleImageInputWithTextFallback(input, { context });
+          }, { respectCopiedObjects: isCanvasTarget });
+          return;
+        }
         const pdfInput = _clipboardExtractPdfInputFromDataTransfer(event.clipboardData);
         if (protectedLink(pdfInput)) return;
-        const context = isCanvasTarget ? _clipboardResolvePasteContext() : null;
         if (pdfInput) {
           if (isCanvasTarget && !_clipboardCanHandleCanvasGesture()) return;
           if (!isCanvasTarget && !isChatTarget && !pdfFieldTarget) return;
@@ -10188,7 +10358,6 @@ var FoundryPasteEaterRuntime = (() => {
           });
           return;
         }
-        const explicitAudioContext = Boolean(audioFieldTarget || playlistAudioTarget || isCanvasTarget && canvas?.activeLayer === canvas?.sounds);
         const audioInput = _clipboardExtractAudioInputFromDataTransfer(event.clipboardData, {
           explicitAudioContext
         });
@@ -10344,6 +10513,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardExtractAudioInputFromDataTransfer,
         _clipboardExtractPdfInputFromDataTransfer
       } = require_clipboard();
+      var { protectedTransferLink } = require_link_policy();
       var { _clipboardLog } = require_diagnostics();
       var { _clipboardResolvePasteContext } = require_context();
       var {
@@ -10361,6 +10531,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardHandleSceneUploadAction
       } = require_workflows();
       var { _clipboardConsumePasteEvent } = require_paste_events();
+      var { _clipboardChooseFile, _clipboardTransferChoices } = require_file_choice();
       var CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_ID = "foundry-paste-eater-scene-paste-prompt";
       var CLIPBOARD_IMAGE_SCENE_PASTE_TARGET_ID = "foundry-paste-eater-scene-paste-target";
       var pendingReads = /* @__PURE__ */ new WeakMap();
@@ -10440,12 +10611,16 @@ var FoundryPasteEaterRuntime = (() => {
         audio: { apply: _clipboardHandleCanvasAudioInput, description: "an ambient sound" },
         media: { apply: _clipboardHandleImageInput, description: "media" }
       };
-      async function applyPromptInput(prompt, { kind, input }, context, source) {
-        const { apply, description } = sceneActions[kind];
+      async function applyPromptInput(prompt, result, context, source) {
+        const description = sceneActions[result.kind]?.description || "media";
         busyPrompts.add(prompt);
         prompt.hidden = true;
         try {
-          const handled = await _clipboardExecutePasteWorkflow(() => apply(input, { context }), { respectCopiedObjects: false });
+          const handled = await _clipboardExecutePasteWorkflow(async () => {
+            const selected = result.choices ? await _clipboardChooseFile(result.choices, { context }) : result;
+            if (!selected || !_clipboardScenePastePromptIsOpen(prompt) || !_clipboardCanUseScenePasteTool()) return false;
+            return sceneActions[selected.kind].apply(selected.input, { context });
+          }, { respectCopiedObjects: false });
           if (handled) _clipboardCloseScenePastePrompt(prompt);
           else if (_clipboardScenePastePromptIsOpen(prompt)) {
             _clipboardSetScenePastePromptMessage(prompt, source + " did not create " + description + ". Try another file or cancel.");
@@ -10467,6 +10642,12 @@ var FoundryPasteEaterRuntime = (() => {
         if (busyPrompts.has(prompt) || !_clipboardCanUseScenePasteTool()) return;
         const context = _clipboardResolvePasteContext(CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS);
         const data = event.clipboardData;
+        if (protectedTransferLink(data)) {
+          _clipboardSetScenePastePromptMessage(prompt, "This link may be private. Paste the original file or cancel.");
+          return;
+        }
+        const choices = _clipboardTransferChoices(data, { explicitAudioContext: canvas?.activeLayer === canvas?.sounds });
+        if (choices) return applyPromptInput(prompt, { choices }, context, "Paste");
         const pdf = _clipboardExtractPdfInputFromDataTransfer(data);
         if (pdf) return applyPromptInput(prompt, { kind: "pdf", input: pdf }, context, "Paste");
         const audio = _clipboardExtractAudioInputFromDataTransfer(data, {
@@ -10580,7 +10761,7 @@ var FoundryPasteEaterRuntime = (() => {
         }
         const expired = result?.expired;
         if (!_clipboardScenePastePromptIsOpen(prompt) || busyPrompts.has(prompt) || !_clipboardCanUseScenePasteTool()) return false;
-        if (expired || !result?.input) {
+        if (expired || !result?.input && !result?.choices) {
           _clipboardSetScenePastePromptMessage(prompt, _clipboardGetScenePastePromptFallbackMessage(result?.items));
           return false;
         }

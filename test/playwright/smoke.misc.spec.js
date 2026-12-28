@@ -529,6 +529,56 @@ test("WI06 FILE18 accepts a manual file once after clipboard denial and ignores 
   }
 });
 
+test("WI04 FILE02 cancels an async choice and pastes exactly one manual file", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  const previousSettings = await setModuleSettings(page, {
+    "enable-scene-paste-tool": true, "scene-paste-prompt-mode": "auto",
+  });
+  try {
+    await clearCanvasMousePosition(page);
+    await page.evaluate(() => canvas.tiles.activate());
+    await stubClipboardRead(page, [
+      {filename: "test-token.png", mimeType: "image/png"},
+      {filename: "test-audio.wav", mimeType: "audio/wav"},
+    ]);
+    const before = await getStateSnapshot(page);
+    await invokeSceneTool(page, "tiles", "foundry-paste-eater-paste");
+    const choice = page.getByRole("dialog", {name: "Choose one file to paste"});
+    await expect(choice.getByRole("button")).toHaveCount(3);
+    await choice.getByRole("button", {name: "Cancel"}).click();
+    await expect(choice).toHaveCount(0);
+    const prompt = page.locator("#foundry-paste-eater-scene-paste-target");
+    await expect(prompt).toBeFocused();
+    expect((await getStateSnapshot(page)).tiles).toHaveLength(before.tiles.length);
+    const bytes = await require("node:fs/promises").readFile(getFixturePath("test-token.png"));
+    await prompt.evaluate((target, bytes) => {
+      const transfer = new DataTransfer();
+      for (const name of ["unused.png", "chosen.png"]) {
+        transfer.items.add(new File([new Uint8Array(bytes)], name, {type: "image/png"}));
+      }
+      transfer.items.add(new File([], "empty.pdf", {type: "application/pdf"}));
+      transfer.setData("text/plain", "https://example.invalid/unrelated.pdf");
+      const event = new Event("paste", {bubbles: true, cancelable: true});
+      Object.defineProperty(event, "clipboardData", {value: transfer});
+      target.dispatchEvent(event);
+    }, Array.from(bytes));
+    await expect(choice.getByRole("button", {name: /empty.pdf/})).toBeDisabled();
+    await choice.screenshot({path: testInfo.outputPath("file-choice.png")});
+    await choice.getByRole("button", {name: /chosen.png/}).click();
+    await expect(prompt).toHaveCount(0);
+    const after = await getStateSnapshot(page);
+    const added = getNewDocuments(before, after, "tiles");
+    expect(added).toHaveLength(1);
+    expect(added[0].textureSrc).toContain("chosen-");
+    expect(after.journals).toHaveLength(before.journals.length);
+    expect(after.sounds).toHaveLength(before.sounds.length);
+  } finally {
+    await restoreModuleSettings(page, previousSettings);
+    await restoreClipboardRead(page).catch(() => {});
+    await cleanupClipboardRun(page, run);
+  }
+});
+
 test("scene paste button supports Finder-copied files on macOS via the prompt fallback", async ({foundryPage: page}, testInfo) => {
   test.skip(process.platform !== "darwin", "Finder clipboard integration is only available on macOS.");
   test.skip(process.env.PW_HEADLESS === "true", "Finder clipboard integration requires a headed macOS browser session.");
