@@ -254,13 +254,20 @@ async function _clipboardWithChatUrlFallback(imageInput, target, action, audienc
     if (decision === "link") throw linkOnly();
     check();
     if (decision === "ask") {
+      // DialogV2 resolves its submit promise before the modal releases focus.
+      let closed;
       const confirmed = await foundry.applications.api.DialogV2.confirm({
+        render: (_event, dialog) => {
+          closed = new Promise(resolve => dialog.addEventListener("close", resolve, {once: true}));
+        },
         window: {title: "Check this public link?"},
         content: `<p>Contact <strong>${new URL(imageInput.url).hostname}</strong> and post the file if it is an image or video?</p>`,
         yes: {label: "Check and post"},
         no: {label: "Keep link", default: true},
         rejectClose: false,
       });
+      await closed;
+      if (owner.activeElement === owner.body && target.isConnected && !edited) target.focus({preventScroll: true});
       if (confirmed !== true) throw linkOnly();
       check();
     }

@@ -90,7 +90,11 @@ describe("chat attachment privacy", () => {
     const listed = ["unlisted", "approved"].includes(decision);
     env.settingsValues.set("foundry-paste-eater.public-link-checks", listed ? "approved" : "ask");
     env.settingsValues.set("foundry-paste-eater.public-link-hosts", decision === "approved" ? "example.org, PUBLIC.EXAMPLE" : "example");
-    confirmSend.mockImplementation(async () => {
+    confirmSend.mockImplementation(async ({render}) => {
+      const dialog = new EventTarget();
+      render(null, dialog);
+      editor.blur();
+      dialog.dispatchEvent(new Event("close"));
       if (decision === "change") env.settingsValues.set("core.messageMode", "gm");
       return decision !== "cancel";
     });
