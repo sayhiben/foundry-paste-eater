@@ -25,7 +25,6 @@ const {
 } = require("../field-targets");
 const {_clipboardResolvePasteContext, _clipboardCanPasteToContext, _clipboardCanHandleCanvasGesture} = require("../context");
 const {
-  _clipboardCanUseCanvasMedia,
   _clipboardCanUseChatMedia,
   _clipboardShouldBypassPaste,
 } = require("../settings");
@@ -52,9 +51,10 @@ const {
   _clipboardExecutePasteWorkflow,
 } = require("../workflows");
 const {_clipboardGetMediaKind} = require("../media");
-const {_clipboardHasCoreFileUploadPermissions} = require("../storage");
 const {_clipboardHandleChatImageInputWithTextFallback, _clipboardWithChatUrlFallback, _clipboardChooseChatFile} = require("./chat");
 const {_clipboardTransferChoices, _clipboardChooseFile} = require("../paste/file-choice");
+
+const {pasteTarget, explainPasteRule} = require("../settings/paste-rules");
 
 function _clipboardConsumePasteEvent(event) {
   event.preventDefault();
@@ -352,8 +352,26 @@ function _clipboardOnPaste(event) {
   const protectedLink = input => !isChatTarget && input?.url && isPrivateLink(input.url);
   const context = isCanvasTarget ? _clipboardResolvePasteContext() : null;
   const explicitAudioContext = Boolean(audioFieldTarget || playlistAudioTarget || (isCanvasTarget && canvas?.activeLayer === canvas?.sounds));
+  const rule = kind => explainPasteRule(pasteTarget(owner, context, kind), kind).action;
+  const visualKind = input => input.video ? "video" : _clipboardGetMediaKind({
+    blob: input.blob, filename: input.blob?.name, src: input.url, mimeType: /^data:([^;,]+)/i.exec(input.url)?.[1],
+  }) || "image";
+  function forPaste(kind) {
+    const action = rule(kind);
+    if (context) context.pasteAction = action;
+    return action !== "native";
+  }
   const choices = _clipboardTransferChoices(event.clipboardData, {explicitAudioContext});
   if (choices) {
+    // Keep all-native transfers untouched. Mixed choices may only use enabled kinds.
+    for (const choice of choices) {
+      if (!choice.input) continue;
+      const kind = ["media", "texture"].includes(choice.kind) ? visualKind(choice.input) : choice.kind;
+      const action = rule(kind);
+      if (action === "native") delete choice.input;
+      else choice.input.pasteAction = action;
+    }
+    if (choices.every(choice => !choice.input && choice.kind)) return;
     if (_clipboardHasPasteConflict({respectCopiedObjects: isCanvasTarget})) return;
     if (isChatTarget) return _clipboardChooseChatFile(target, choices, event);
     _clipboardConsumePasteEvent(event);
@@ -362,6 +380,7 @@ function _clipboardOnPaste(event) {
       const choice = await _clipboardChooseFile(choices, {owner, context});
       if (!choice || !target.isConnected || target.value !== original) return false;
       const {kind, input} = choice;
+      if (context) context.pasteAction = input.pasteAction;
       if (artFieldTarget) return _clipboardHandleArtFieldImageInput(input, artFieldTarget);
       if (pdfFieldTarget) return _clipboardHandlePdfFieldInput(input, pdfFieldTarget);
       if (audioFieldTarget) return _clipboardHandleAudioFieldInput(input, audioFieldTarget);
@@ -376,6 +395,7 @@ function _clipboardOnPaste(event) {
   const pdfInput = _clipboardExtractPdfInputFromDataTransfer(event.clipboardData);
   if (protectedLink(pdfInput)) return;
   if (pdfInput) {
+    if (!forPaste("pdf")) return;
     if (isCanvasTarget && !_clipboardCanHandleCanvasGesture()) return;
     if (!isCanvasTarget && !isChatTarget && !pdfFieldTarget) return;
     const route = _clipboardResolveNativePasteRoute({
@@ -427,6 +447,8 @@ function _clipboardOnPaste(event) {
   });
   if (protectedLink(audioInput)) return;
   if (audioInput) {
+    if (!forPaste("audio")) return;
+    audioInput.pasteAction = rule("audio");
     if (!isCanvasTarget && !isChatTarget && !audioFieldTarget && !playlistAudioTarget) return;
     const route = _clipboardResolveNativePasteRoute({
       hasAudioInput: true,
@@ -494,14 +516,19 @@ function _clipboardOnPaste(event) {
     _clipboardExtractImageInputFromDataTransfer(event.clipboardData);
   if (protectedLink(imageInput)) return;
   if (artFieldTarget?.fieldName === "src" && imageInput && !compatibleFormat(imageInput, "media", artFieldTarget)) return;
-  if (artFieldTarget && imageInput?.url && !imageInput.explicitMedia && !imageInput.fallbackBlob &&
-      /^https?:/i.test(imageInput.url) && !_clipboardGetMediaKind({src: imageInput.url}) && !textureExtension(imageInput)) return;
-  // Without an eligible media route, a plain HTTP link still belongs to
-  // the text workflow. Never reinterpret a recognized asset or file.
-  const plainLink = context && imageInput?.url && /^https?:/i.test(imageInput.url) &&
-    !imageInput.explicitMedia && !imageInput.fallbackBlob && !_clipboardGetMediaKind({src: imageInput.url}) &&
-    (!_clipboardCanUseCanvasMedia() || !_clipboardCanPasteToContext(context) || !_clipboardHasCoreFileUploadPermissions());
+  // A plain page reference on the canvas is text even when uploads are allowed.
+  // Chat may check a public page and discover its media type asynchronously.
+  const pageLink = imageInput?.url && /^https?:/i.test(imageInput.url) &&
+    !imageInput.explicitMedia && !imageInput.fallbackBlob && !_clipboardGetMediaKind({src: imageInput.url});
+  if (artFieldTarget && pageLink && !textureExtension(imageInput)) return;
+  const plainLink = isCanvasTarget && pageLink;
   if (imageInput && !plainLink) {
+    if (isChatTarget && pageLink) {
+      if (["image", "video", "audio"].every(kind => rule(kind) === "native")) return;
+    } else if (!forPaste(visualKind(imageInput))) return;
+    // Only ordinary paste carries these rules. A verified download or a
+    // fallback raster can have a different kind than the original URL.
+    imageInput.actionForBlob = blob => rule(blob.type === "audio/webm" ? "audio" : visualKind({blob}));
     if (!isCanvasTarget && !isChatTarget && !artFieldTarget) return;
     const route = _clipboardResolveNativePasteRoute({
       hasMediaInput: true,
@@ -548,7 +575,7 @@ function _clipboardOnPaste(event) {
 
   if (!isCanvasTarget) return;
   const textInput = plainLink ? {text: imageInput.text || imageInput.url} : _clipboardExtractTextInputFromDataTransfer(event.clipboardData);
-  if (!textInput) return;
+  if (!textInput || !forPaste("text")) return;
   const textContext = _clipboardResolveTextPasteContext(context);
   const route = _clipboardResolveNativePasteRoute({
     hasTextInput: true,

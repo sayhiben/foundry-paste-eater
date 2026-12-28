@@ -76,7 +76,8 @@ async function _clipboardResolveTokenReplacementBehavior(context, mediaKind) {
     return _clipboardGetDefaultTokenReplacementBehavior();
   }
 
-  const configuredMode = _clipboardGetSelectedTokenPasteMode();
+  const configuredMode = context.pasteAction === "local" ? CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_SCENE_ONLY :
+    context.pasteAction === "ask" ? "prompt" : _clipboardGetSelectedTokenPasteMode();
   if (configuredMode === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_SCENE_ONLY) {
     return _clipboardGetDefaultTokenReplacementBehavior();
   }

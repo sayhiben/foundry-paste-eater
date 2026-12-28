@@ -386,6 +386,7 @@ var FoundryPasteEaterRuntime = (() => {
         [CLIPBOARD_IMAGE_LOCK_PASTED_TOKEN_ROTATION_SETTING]: Object.freeze({ scope: "world", config: true, value: true }),
         "public-link-checks": Object.freeze({ scope: "world", config: true, value: "link" }),
         "public-link-hosts": Object.freeze({ scope: "world", config: true, value: "" }),
+        "paste-rules": Object.freeze({ scope: "world", config: false, value: "{}" }),
         "attachment-limits": Object.freeze({ scope: "world", config: true, value: "{}" }),
         "svg-upload-mode": Object.freeze({ scope: "world", config: true, value: "svg" }),
         [CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_SETTING]: Object.freeze({ scope: "world", config: true, value: CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_THUMBNAIL }),
@@ -452,6 +453,14 @@ var FoundryPasteEaterRuntime = (() => {
           key: "image-location-bucket",
           name: "Pasted media bucket",
           hint: "Bucket used when pasted media is saved to an S3-compatible provider configured in Foundry.",
+          scope: "world",
+          config: false,
+          type: String
+        },
+        {
+          key: "paste-rules",
+          name: "Paste defaults",
+          hint: "World rules for ordinary paste.",
           scope: "world",
           config: false,
           type: String
@@ -792,6 +801,179 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardGetStoredSettingValue,
         _clipboardGetSetting
       };
+    }
+  });
+
+  // src/settings/paste-rules.js
+  var require_paste_rules = __commonJS({
+    "src/settings/paste-rules.js"(exports, module) {
+      var { CLIPBOARD_IMAGE_MODULE_ID, CLIPBOARD_IMAGE_FORM_APPLICATION } = require_constants();
+      var { _clipboardGetSetting } = require_schema();
+      var targets = {
+        canvas: ["Empty canvas", ["image", "video", "text", "pdf", "audio"], "Map image, Journal pin or new sound"],
+        Token: ["Selected Token", ["image", "video", "text", "pdf"], "Scene texture or associated handout"],
+        Tile: ["Selected Tile", ["image", "video", "text", "pdf"], "Tile texture or associated handout"],
+        Note: ["Selected Note", ["image", "text", "pdf"], "Icon or linked Journal page"],
+        chat: ["Chat composer", ["image", "video", "pdf", "audio"], "Media card with draft and whisper checks"],
+        field: ["Focused media field", ["image", "video", "pdf", "audio"], "Compatible editable source only"],
+        playlist: ["Playlist", ["audio"], "Track changes still need confirmation"]
+      };
+      var labels = {
+        inherit: "Inherit",
+        native: "Use native paste",
+        recommended: "Recommended",
+        ask: "Ask",
+        loop: "Ambient loop",
+        once: "Non-looping sound",
+        quiet: "Quiet audio card",
+        local: "Scene Token only",
+        normal: "Standard routing"
+      };
+      function optionsFor(target, kind) {
+        const options = ["inherit", "native", "recommended", "normal"];
+        if (kind === "audio" && target === "canvas") options.push("ask", "once", "loop");
+        if (kind === "audio" && target === "chat") options.push("ask", "quiet");
+        if (kind === "image" && target === "Token") options.push("ask", "local");
+        return options;
+      }
+      function readPasteRules() {
+        try {
+          const saved = JSON.parse(_clipboardGetSetting("paste-rules") || "{}");
+          if (saved && typeof saved === "object" && !Array.isArray(saved)) return saved;
+        } catch {
+        }
+        return {};
+      }
+      function explainPasteRule(target, kind, rules = readPasteRules()) {
+        if (!Object.hasOwn(targets, target) || !targets[target][1].includes(kind)) {
+          return { action: "normal", source: "Standard compatibility checks" };
+        }
+        const key = target + "." + kind;
+        const valid = (key2, kind2) => rules[key2] !== "inherit" && optionsFor(target, kind2).includes(rules[key2]);
+        const specific = valid(key, kind);
+        const general = valid(target);
+        const source = specific ? "Media override" : general ? "Target default" : "World settings";
+        let action = specific ? rules[key] : general ? rules[target] : "normal";
+        const recommended = action === "recommended";
+        if (action === "normal" || recommended) {
+          action = "normal";
+          if (kind === "audio" && target === "canvas") action = recommended ? "once" : "ask";
+          if (kind === "audio" && target === "chat") action = recommended ? "quiet" : "ask";
+          if (kind === "image" && target === "Token") {
+            const mode = _clipboardGetSetting("selected-token-paste-mode");
+            if (recommended || mode === "scene-only") action = "local";
+            else action = mode === "actor-art" ? "normal" : "ask";
+          }
+        }
+        return { action, source };
+      }
+      function pasteTarget(owner, context, kind) {
+        if (owner.isChatTarget) return "chat";
+        if (owner.playlistAudioTarget) return "playlist";
+        if (!owner.isCanvasTarget) return "field";
+        return kind === "audio" ? "canvas" : context?.replacementTarget?.documentName || "canvas";
+      }
+      function renderRules() {
+        if (!game.user.isGM) return;
+        const original = readPasteRules();
+        const draft = { ...original };
+        const dialog = document.createElement("dialog");
+        dialog.className = "pe-paste-rules";
+        dialog.setAttribute("aria-label", "Paste defaults");
+        dialog.innerHTML = `<h2>Paste defaults</h2>
+    <p>For ordinary paste. Native editing, permissions, draft privacy and confirmation before replacing recordings still apply. Explicit tools keep their own behavior.</p>
+    <input type="search" aria-label="Filter rules" placeholder="Find a target or media type">
+    <div class="pe-rule-list"></div>
+    <output aria-live="polite"></output>
+    <footer><button type="button" data-action="recommend">Preview recommended</button>
+    <button type="button" data-action="cancel">Cancel</button>
+    <button type="button" data-action="save">Save changes</button></footer>`;
+        const list = dialog.querySelector(".pe-rule-list");
+        const filter = dialog.querySelector("input");
+        const button = (action) => (
+          /** @type {HTMLButtonElement} */
+          dialog.querySelector('[data-action="' + action + '"]')
+        );
+        const rows = [];
+        const set = (key, value) => {
+          if (value === "inherit") delete draft[key];
+          else draft[key] = value;
+        };
+        function refresh() {
+          const query = filter.value.trim().toLowerCase();
+          let changes = 0;
+          for (const { key, target, kind, row, select, result, search } of rows) {
+            row.hidden = !search.includes(query) && (kind || !targets[target][1].some((k) => k.includes(query)));
+            select.value = optionsFor(target, kind).includes(draft[key]) ? draft[key] : "inherit";
+            const changed = original[key] !== draft[key];
+            changes += Number(changed);
+            row.classList.toggle("changed", changed);
+            const { action, source } = explainPasteRule(target, kind, draft);
+            const before = explainPasteRule(target, kind, original);
+            const previous = before.action !== action ? labels[before.action] + " \u2192 " : "";
+            result.textContent = kind ? previous + labels[action] + " \xB7 " + source : changed ? (labels[original[key]] || "Inherit") + " \u2192 " + labels[select.value] : targets[target][2];
+          }
+          dialog.querySelector("output").textContent = changes + (changes === 1 ? " pending change" : " pending changes") + " across all targets";
+          button("save").disabled = !changes;
+        }
+        for (const [target, [name, kinds, example]] of Object.entries(targets)) {
+          for (const kind of [null, ...kinds]) {
+            const key = kind ? target + "." + kind : target;
+            const row = document.createElement("div");
+            row.innerHTML = "<label></label><select></select><span></span><button type='button'>Reset</button>";
+            const label = row.querySelector("label");
+            const select = row.querySelector("select");
+            const result = row.querySelector("span");
+            const reset = row.querySelector("button");
+            label.textContent = kind || name;
+            label.htmlFor = select.id = "pe-rule-" + key;
+            select.setAttribute("aria-label", name + " " + (kind || "default"));
+            for (const value of optionsFor(target, kind)) select.add(new Option(labels[value], value));
+            if (!kind) row.classList.add("target");
+            select.onchange = () => {
+              set(key, select.value);
+              refresh();
+            };
+            reset.onclick = () => {
+              delete draft[key];
+              refresh();
+            };
+            rows.push({ key, target, kind, row, select, result, search: [name, kind, example].join(" ").toLowerCase() });
+            list.append(row);
+          }
+        }
+        filter.oninput = refresh;
+        button("recommend").onclick = () => {
+          for (const { key, kind } of rows) set(key, kind ? "inherit" : "recommended");
+          refresh();
+        };
+        button("cancel").onclick = () => dialog.close();
+        button("save").onclick = async () => {
+          if (!game.user.isGM || JSON.stringify(readPasteRules()) !== JSON.stringify(original)) {
+            ui.notifications.warn("Paste defaults changed. Reopen this panel before saving.");
+            return;
+          }
+          button("save").disabled = true;
+          try {
+            await game.settings.set(CLIPBOARD_IMAGE_MODULE_ID, "paste-rules", JSON.stringify(draft));
+            dialog.close();
+          } catch {
+            ui.notifications.warn("Unable to save paste defaults.");
+            refresh();
+          }
+        };
+        dialog.onclose = () => dialog.remove();
+        refresh();
+        document.body.append(dialog);
+        dialog.showModal();
+        return dialog;
+      }
+      var PasteRulesConfig = class extends CLIPBOARD_IMAGE_FORM_APPLICATION {
+        render() {
+          return renderRules();
+        }
+      };
+      module.exports = { PasteRulesConfig, explainPasteRule, pasteTarget, readPasteRules };
     }
   });
 
@@ -4443,6 +4625,14 @@ var FoundryPasteEaterRuntime = (() => {
           type: FoundryPasteEaterUploadedMediaAuditConfig,
           restricted: true
         });
+        game.settings.registerMenu(CLIPBOARD_IMAGE_MODULE_ID, "paste-defaults", {
+          name: "Paste defaults",
+          label: "Review rules",
+          restricted: true,
+          hint: "Choose what happens when pasting into a target, with exceptions by media type.",
+          icon: "fa-solid fa-paste",
+          type: require_paste_rules().PasteRulesConfig
+        });
         for (const setting of CLIPBOARD_IMAGE_SETTINGS_SCHEMA) {
           const choices = typeof setting.choices === "function" ? setting.choices() : setting.choices;
           const refreshTargets = Array.isArray(setting.refreshTargets) ? setting.refreshTargets : [];
@@ -4473,6 +4663,7 @@ var FoundryPasteEaterRuntime = (() => {
     "src/settings.js"(exports, module) {
       module.exports = {
         ...require_schema(),
+        ...require_paste_rules(),
         ...require_recommended_defaults(),
         ...require_policy(),
         ...require_migrations(),
@@ -6168,13 +6359,20 @@ var FoundryPasteEaterRuntime = (() => {
         const url = _clipboardParseSupportedUrl(candidate);
         return url && _clipboardLooksLikeAudioUrl(url, { explicitAudioContext }) ? url : null;
       }
-      function _clipboardExtractImageUrlFromHtml(html) {
+      function visualSourceFromHtml(html) {
         if (!html?.trim()) return null;
         const documentFragment = _clipboardParseClipboardHtml(html);
-        const mediaElement = documentFragment.querySelector("video[src], video source[src]") || !documentFragment.querySelector("video, audio") && documentFragment.querySelector("img[src]");
-        if (mediaElement) return _clipboardParseSupportedUrl(mediaElement.getAttribute("src")?.trim());
+        const video = documentFragment.querySelector("video[src], video source[src]");
+        const mediaElement = video || !documentFragment.querySelector("video, audio") && documentFragment.querySelector("img[src]");
+        if (mediaElement) {
+          const url = _clipboardParseSupportedUrl(mediaElement.getAttribute("src")?.trim());
+          return video ? { url, video: true } : { url };
+        }
         const link = _clipboardParseSupportedUrl(documentFragment.querySelector("a[href]")?.getAttribute("href"));
-        return link && _clipboardGetMediaKind({ src: link }) ? link : null;
+        return link && _clipboardGetMediaKind({ src: link }) ? { url: link } : null;
+      }
+      function _clipboardExtractImageUrlFromHtml(html) {
+        return visualSourceFromHtml(html)?.url || null;
       }
       function _clipboardExtractPdfUrlFromHtml(html) {
         if (!html?.trim()) return null;
@@ -6205,7 +6403,8 @@ var FoundryPasteEaterRuntime = (() => {
       } = {}) {
         const fallbackText = plainText || "";
         const trimmedPlainText = fallbackText.trim();
-        const htmlUrl = _clipboardExtractImageUrlFromHtml(html);
+        const htmlSource = visualSourceFromHtml(html);
+        const htmlUrl = htmlSource?.url;
         const uriListUrl = !htmlUrl && _clipboardExtractImageUrlFromUriList(uriList);
         if (uriListUrl) {
           return {
@@ -6219,7 +6418,7 @@ var FoundryPasteEaterRuntime = (() => {
         if (htmlUrl) {
           return {
             imageInput: {
-              url: htmlUrl,
+              ...htmlSource,
               explicitMedia: true,
               text: fallbackText || htmlUrl
             },
@@ -8358,7 +8557,7 @@ var FoundryPasteEaterRuntime = (() => {
         if (mediaKind !== "image") {
           return _clipboardGetDefaultTokenReplacementBehavior();
         }
-        const configuredMode = _clipboardGetSelectedTokenPasteMode();
+        const configuredMode = context.pasteAction === "local" ? CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_SCENE_ONLY : context.pasteAction === "ask" ? "prompt" : _clipboardGetSelectedTokenPasteMode();
         if (configuredMode === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_SCENE_ONLY) {
           return _clipboardGetDefaultTokenReplacementBehavior();
         }
@@ -8738,7 +8937,7 @@ var FoundryPasteEaterRuntime = (() => {
           )) {
             throw new Error(`A selected ${documentName} is missing, locked or no longer editable. Check the selection and try again.`);
           }
-          if (beforeDecision && documentName === "Token" && mediaKind === "image" && _clipboardGetSelectedTokenPasteMode() === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART) {
+          if (beforeDecision && !["local", "ask"].includes(context.pasteAction) && documentName === "Token" && mediaKind === "image" && _clipboardGetSelectedTokenPasteMode() === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART) {
             const eligibility = _clipboardGetTokenActorArtEligibility(target, { mediaKind });
             if (!eligibility.eligible) throw new Error(eligibility.reason);
           }
@@ -8900,14 +9099,14 @@ var FoundryPasteEaterRuntime = (() => {
           blob = await _clipboardResolveImageInputBlob(imageInput);
         } catch (error) {
           const directMediaUrlFailure = _clipboardGetBlockedDirectMediaUrlError(imageInput, error);
-          if (directMediaUrlFailure) {
-            if (imageInput?.fallbackBlob) {
-              _clipboardLog("warn", "Direct media URL download failed; falling back to the pasted media blob for canvas handling", {
-                imageInput: _clipboardDescribeImageInput(imageInput),
-                error: _clipboardSerializeError(error)
-              });
-              return _clipboardHandleImageBlob(imageInput.fallbackBlob, { ...options, context });
-            }
+          if (!directMediaUrlFailure) throw error;
+          if (imageInput?.fallbackBlob) {
+            _clipboardLog("warn", "Direct media URL download failed; falling back to the pasted media blob for canvas handling", {
+              imageInput: _clipboardDescribeImageInput(imageInput),
+              error: _clipboardSerializeError(error)
+            });
+            blob = imageInput.fallbackBlob;
+          } else {
             _clipboardLog("warn", "Direct media URL cannot be used on the canvas after download failed", {
               imageInput: _clipboardDescribeImageInput(imageInput),
               error: _clipboardSerializeError(error)
@@ -8916,9 +9115,12 @@ var FoundryPasteEaterRuntime = (() => {
               clipboardContentSummary: _clipboardDescribeAttemptedMediaContent({ imageInput })
             });
           }
-          throw error;
         }
         if (!blob) return false;
+        if (imageInput.actionForBlob) {
+          context.pasteAction = imageInput.actionForBlob(blob);
+          if (context.pasteAction === "native") return false;
+        }
         return _clipboardHandleImageBlob(blob, { ...options, context });
       }
       async function _clipboardHandleImageInputWithTextFallback(imageInput, options = {}) {
@@ -8932,6 +9134,11 @@ var FoundryPasteEaterRuntime = (() => {
             imageInput: _clipboardDescribeImageInput(imageInput),
             error: _clipboardSerializeError(error)
           });
+          if (options.context?.pasteAction) {
+            const { pasteTarget, explainPasteRule } = require_paste_rules();
+            const target = pasteTarget({ isCanvasTarget: true }, options.context, "text");
+            if (explainPasteRule(target, "text").action === "native") return false;
+          }
           return _clipboardHandleTextInput({ text: fallbackText }, options);
         }
       }
@@ -9551,7 +9758,7 @@ var FoundryPasteEaterRuntime = (() => {
       async function _clipboardHandleChatAudioInput(audioInput, audience) {
         if (!_clipboardCanUseChatMedia()) return false;
         try {
-          const behavior = await _clipboardPromptChatAudioBehavior();
+          const behavior = audioInput?.pasteAction === "quiet" ? { playOnceNow: false } : await _clipboardPromptChatAudioBehavior();
           if (!behavior) return false;
           audioInput.check?.();
           const audioData = await _clipboardResolveAudioResource(audioInput, { beforeUpload: audioInput.check });
@@ -9699,7 +9906,7 @@ var FoundryPasteEaterRuntime = (() => {
           const sounds = selectedSounds();
           const target = sounds.length === 1 ? sounds[0] : null;
           const { path, x, y, name } = target || {};
-          const behavior = await _clipboardPromptCanvasAudioBehavior(sounds, canPlaceSound(context));
+          const behavior = !sounds.length && ["once", "loop"].includes(context.pasteAction) ? { repeat: context.pasteAction === "loop" } : await _clipboardPromptCanvasAudioBehavior(sounds, canPlaceSound(context));
           if (!behavior) return false;
           const checkScene = () => {
             const current = selectedSounds();
@@ -10365,14 +10572,14 @@ var FoundryPasteEaterRuntime = (() => {
           blob = await _clipboardResolveImageInputBlob(imageInput, { allowWebmAudio: true });
         } catch (error) {
           const directMediaUrlFailure = _clipboardGetBlockedDirectMediaUrlError(imageInput, error);
-          if (directMediaUrlFailure) {
-            if (imageInput?.fallbackBlob) {
-              _clipboardLog("warn", "Direct media URL download failed; falling back to the pasted media blob for chat handling", {
-                imageInput: _clipboardDescribeImageInput(imageInput),
-                error: _clipboardSerializeError(error)
-              });
-              return _clipboardHandleChatImageBlob(imageInput.fallbackBlob, audience, imageInput.check);
-            }
+          if (!directMediaUrlFailure) throw error;
+          if (imageInput?.fallbackBlob) {
+            _clipboardLog("warn", "Direct media URL download failed; falling back to the pasted media blob for chat handling", {
+              imageInput: _clipboardDescribeImageInput(imageInput),
+              error: _clipboardSerializeError(error)
+            });
+            blob = imageInput.fallbackBlob;
+          } else {
             _clipboardLog("warn", "Direct media URL cannot be posted as chat media after download failed", {
               imageInput: _clipboardDescribeImageInput(imageInput),
               error: _clipboardSerializeError(error)
@@ -10381,11 +10588,15 @@ var FoundryPasteEaterRuntime = (() => {
               clipboardContentSummary: _clipboardDescribeAttemptedMediaContent({ imageInput })
             });
           }
-          throw error;
         }
         if (!blob) return false;
         imageInput.check?.();
-        if (blob.type === "audio/webm") return require_audio_workflows()._clipboardHandleChatAudioInput({ blob, check: imageInput.check }, audience);
+        const pasteAction = imageInput.actionForBlob?.(blob);
+        if (pasteAction === "native") {
+          if (/^https?:/i.test(imageInput.url)) throw Object.assign(new Error("Keep this link editable."), { clipboardDownloadFailure: true });
+          return false;
+        }
+        if (blob.type === "audio/webm") return require_audio_workflows()._clipboardHandleChatAudioInput({ blob, pasteAction, check: imageInput.check }, audience);
         return _clipboardHandleChatImageBlob(blob, audience, imageInput.check);
       }
       function _clipboardHandleChatUploadAction(target) {
@@ -10478,6 +10689,7 @@ var FoundryPasteEaterRuntime = (() => {
           }
           let blob = await _clipboardResolveImageInputBlob(imageInput, { texture });
           if (!blob) return false;
+          if (imageInput.actionForBlob?.(blob) === "native") return false;
           mediaKind = _clipboardGetMediaKind({ blob, filename: blob.name });
           _clipboardCheckArtField(artFieldTarget, mediaKind, blob);
           blob = texture ? await verifyLocalFile(blob, "texture") : await prepareVisualFile(blob);
@@ -10506,7 +10718,7 @@ var FoundryPasteEaterRuntime = (() => {
               imageInput: _clipboardDescribeImageInput(imageInput),
               error: _clipboardSerializeError(error)
             });
-            return _clipboardHandleArtFieldImageInput({ blob: imageInput.fallbackBlob }, artFieldTarget);
+            return _clipboardHandleArtFieldImageInput({ blob: imageInput.fallbackBlob, actionForBlob: imageInput.actionForBlob }, artFieldTarget);
           }
           if (artFieldTarget.fieldName === "src" || _clipboardGetFilenameExtension(_clipboardGetFilenameFromUrl(imageInput.url)) === "svg") {
             throw directMediaUrlFailure;
@@ -11316,7 +11528,6 @@ var FoundryPasteEaterRuntime = (() => {
       } = require_field_targets();
       var { _clipboardResolvePasteContext, _clipboardCanPasteToContext, _clipboardCanHandleCanvasGesture } = require_context();
       var {
-        _clipboardCanUseCanvasMedia,
         _clipboardCanUseChatMedia,
         _clipboardShouldBypassPaste
       } = require_settings();
@@ -11343,9 +11554,9 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardExecutePasteWorkflow
       } = require_workflows();
       var { _clipboardGetMediaKind } = require_media();
-      var { _clipboardHasCoreFileUploadPermissions } = require_storage();
       var { _clipboardHandleChatImageInputWithTextFallback, _clipboardWithChatUrlFallback, _clipboardChooseChatFile } = require_chat2();
       var { _clipboardTransferChoices, _clipboardChooseFile } = require_file_choice();
+      var { pasteTarget, explainPasteRule } = require_paste_rules();
       function _clipboardConsumePasteEvent(event) {
         event.preventDefault();
         event.stopPropagation();
@@ -11613,8 +11824,28 @@ var FoundryPasteEaterRuntime = (() => {
         const protectedLink = (input) => !isChatTarget && input?.url && isPrivateLink(input.url);
         const context = isCanvasTarget ? _clipboardResolvePasteContext() : null;
         const explicitAudioContext = Boolean(audioFieldTarget || playlistAudioTarget || isCanvasTarget && canvas?.activeLayer === canvas?.sounds);
+        const rule = (kind) => explainPasteRule(pasteTarget(owner, context, kind), kind).action;
+        const visualKind = (input) => input.video ? "video" : _clipboardGetMediaKind({
+          blob: input.blob,
+          filename: input.blob?.name,
+          src: input.url,
+          mimeType: /^data:([^;,]+)/i.exec(input.url)?.[1]
+        }) || "image";
+        function forPaste(kind) {
+          const action = rule(kind);
+          if (context) context.pasteAction = action;
+          return action !== "native";
+        }
         const choices = _clipboardTransferChoices(event.clipboardData, { explicitAudioContext });
         if (choices) {
+          for (const choice of choices) {
+            if (!choice.input) continue;
+            const kind = ["media", "texture"].includes(choice.kind) ? visualKind(choice.input) : choice.kind;
+            const action = rule(kind);
+            if (action === "native") delete choice.input;
+            else choice.input.pasteAction = action;
+          }
+          if (choices.every((choice) => !choice.input && choice.kind)) return;
           if (_clipboardHasPasteConflict({ respectCopiedObjects: isCanvasTarget })) return;
           if (isChatTarget) return _clipboardChooseChatFile(target, choices, event);
           _clipboardConsumePasteEvent(event);
@@ -11623,6 +11854,7 @@ var FoundryPasteEaterRuntime = (() => {
             const choice = await _clipboardChooseFile(choices, { owner, context });
             if (!choice || !target.isConnected || target.value !== original) return false;
             const { kind, input } = choice;
+            if (context) context.pasteAction = input.pasteAction;
             if (artFieldTarget) return _clipboardHandleArtFieldImageInput(input, artFieldTarget);
             if (pdfFieldTarget) return _clipboardHandlePdfFieldInput(input, pdfFieldTarget);
             if (audioFieldTarget) return _clipboardHandleAudioFieldInput(input, audioFieldTarget);
@@ -11637,6 +11869,7 @@ var FoundryPasteEaterRuntime = (() => {
         const pdfInput = _clipboardExtractPdfInputFromDataTransfer(event.clipboardData);
         if (protectedLink(pdfInput)) return;
         if (pdfInput) {
+          if (!forPaste("pdf")) return;
           if (isCanvasTarget && !_clipboardCanHandleCanvasGesture()) return;
           if (!isCanvasTarget && !isChatTarget && !pdfFieldTarget) return;
           const route2 = _clipboardResolveNativePasteRoute({
@@ -11677,6 +11910,8 @@ var FoundryPasteEaterRuntime = (() => {
         });
         if (protectedLink(audioInput)) return;
         if (audioInput) {
+          if (!forPaste("audio")) return;
+          audioInput.pasteAction = rule("audio");
           if (!isCanvasTarget && !isChatTarget && !audioFieldTarget && !playlistAudioTarget) return;
           const route2 = _clipboardResolveNativePasteRoute({
             hasAudioInput: true,
@@ -11729,9 +11964,14 @@ var FoundryPasteEaterRuntime = (() => {
         const imageInput = file && textureExtension({ blob: file }) ? { blob: file } : _clipboardExtractImageInputFromDataTransfer(event.clipboardData);
         if (protectedLink(imageInput)) return;
         if (artFieldTarget?.fieldName === "src" && imageInput && !compatibleFormat(imageInput, "media", artFieldTarget)) return;
-        if (artFieldTarget && imageInput?.url && !imageInput.explicitMedia && !imageInput.fallbackBlob && /^https?:/i.test(imageInput.url) && !_clipboardGetMediaKind({ src: imageInput.url }) && !textureExtension(imageInput)) return;
-        const plainLink = context && imageInput?.url && /^https?:/i.test(imageInput.url) && !imageInput.explicitMedia && !imageInput.fallbackBlob && !_clipboardGetMediaKind({ src: imageInput.url }) && (!_clipboardCanUseCanvasMedia() || !_clipboardCanPasteToContext(context) || !_clipboardHasCoreFileUploadPermissions());
+        const pageLink = imageInput?.url && /^https?:/i.test(imageInput.url) && !imageInput.explicitMedia && !imageInput.fallbackBlob && !_clipboardGetMediaKind({ src: imageInput.url });
+        if (artFieldTarget && pageLink && !textureExtension(imageInput)) return;
+        const plainLink = isCanvasTarget && pageLink;
         if (imageInput && !plainLink) {
+          if (isChatTarget && pageLink) {
+            if (["image", "video", "audio"].every((kind) => rule(kind) === "native")) return;
+          } else if (!forPaste(visualKind(imageInput))) return;
+          imageInput.actionForBlob = (blob) => rule(blob.type === "audio/webm" ? "audio" : visualKind({ blob }));
           if (!isCanvasTarget && !isChatTarget && !artFieldTarget) return;
           const route2 = _clipboardResolveNativePasteRoute({
             hasMediaInput: true,
@@ -11768,7 +12008,7 @@ var FoundryPasteEaterRuntime = (() => {
         }
         if (!isCanvasTarget) return;
         const textInput = plainLink ? { text: imageInput.text || imageInput.url } : _clipboardExtractTextInputFromDataTransfer(event.clipboardData);
-        if (!textInput) return;
+        if (!textInput || !forPaste("text")) return;
         const textContext = _clipboardResolveTextPasteContext(context);
         const route = _clipboardResolveNativePasteRoute({
           hasTextInput: true,

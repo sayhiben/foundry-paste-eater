@@ -2910,7 +2910,8 @@ describe("ui and hook integration helpers", () => {
     it("registers every module setting with the expected defaults and scopes", () => {
       api._clipboardRegisterSettings();
 
-      expect(env.registeredMenus).toHaveLength(4);
+      expect(env.registeredMenus).toHaveLength(5);
+      expect(env.registeredMenus[4]).toMatchObject({key: "paste-defaults", config: {restricted: true}});
       expect(env.registeredMenus[0]).toMatchObject({
         moduleId: "foundry-paste-eater",
         key: "upload-destination",
@@ -2949,6 +2950,7 @@ describe("ui and hook integration helpers", () => {
         "image-location": {scope: "world", config: false, default: "pasted_images", type: String},
         "image-location-source": {scope: "world", config: false, default: "data", type: String},
         "image-location-bucket": {scope: "world", config: false, default: "", type: String},
+        "paste-rules": {scope: "world", config: false, default: "{}", type: String},
         "known-upload-roots": {scope: "world", config: false, default: "[]", type: String},
         "verbose-logging": {scope: "client", config: true, default: false, type: Boolean},
         "paste-bypass-modifier": {
