@@ -34,7 +34,7 @@ Use **Ctrl+V** on Windows or Linux and **Cmd+V** on macOS. Click the field or ch
 | Selected Note | An image | Change its map icon. |
 | Canvas or selected object | A sentence or ordinary web link | Create a Journal-backed Note or append to an existing one. |
 | Canvas, Token, Tile or Note | A PDF | Pin a handout or add a page to the linked Journal. |
-| Canvas or Playlists | An audio clip | Place an Ambient Sound or add music to a Playlist. |
+| Canvas or Playlists | An audio clip | Place an Ambient Sound, replace its recording or add music to a Playlist. |
 | Empty chat editor | An image, video, PDF or sound | Post a preview, a Journal link or an audio card. |
 | Supported file field | A compatible file | Fill the field for review before saving. |
 
@@ -104,6 +104,8 @@ A WebM file’s media type takes priority over the canvas layer and competing au
 Paste Eater checks local file signatures and browser decoding, audio or video tracks, or PDF and MIDI structure before upload. A blank or generic file type can work with a recognized extension and matching bytes. Empty files, archives, scripts, shortcuts, templates and unsupported packages stay out of these workflows. Export the content as a supported image, video, PDF or recording and choose that file. Renaming an archive will not convert it.
 
 Paste a clip on the canvas to place a new sound at the pointer. Choose **Ambient sound** for a non-repeating clip or **Ambient loop** for continuous ambience. Foundry's current sound palette supplies defaults when available.
+
+**Changing a sound zone?** On the Sounds layer, select one editable Ambient Sound, paste a recording and check the name and coordinates. **Replace recording** changes only its audio path. **New sound** and **New loop** create a separate zone. With several sounds selected, only separate creation is offered. On clients without sound selection, paste into the sound sheet's **Path** field and save the form.
 
 ![Create Ambient Sound dialog with Ambient sound and Ambient loop choices](docs/screenshots/ambient-sound.png)
 
