@@ -22,9 +22,18 @@ function permittedSource(url) {
   return !username && !password && (protocol !== "data:" || /^data:(?:image|video|audio|application\/pdf)/i.test(parsed));
 }
 
-async function download(url, expected, {allowWebmAudio = false} = {}) {
+async function download(url, expected, options) {
+  try {
+    return await downloadFile(url, expected, options);
+  } catch (error) {
+    // Only retrieval failures can be handled by returning the URL to chat.
+    throw Object.assign(error, {clipboardDownloadFailure: true});
+  }
+}
+
+async function downloadFile(url, expected, {allowWebmAudio = false, explicitMedia = false} = {}) {
   if (!permittedSource(url)) throw new Error("Use a direct file link without embedded credentials.");
-  const ambiguous = expected === "media" && !_clipboardGetMediaKind({src: url}) && /^https?:/i.test(url);
+  const ambiguous = !explicitMedia && expected === "media" && !_clipboardGetMediaKind({src: url}) && /^https?:/i.test(url);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30000);
   let blob;
@@ -82,7 +91,8 @@ function _clipboardFetchAudioUrl(url) {
 }
 
 async function _clipboardResolveImageInputBlob(input, options) {
-  return input?.blob || (input?.url ? _clipboardFetchImageUrl(input.url, options) : null);
+  if (input?.blob || !input?.url) return input?.blob || null;
+  return _clipboardFetchImageUrl(input.url, {...options, explicitMedia: Boolean(input.explicitMedia || input.fallbackBlob)});
 }
 
 async function _clipboardResolvePdfInputBlob(input) {

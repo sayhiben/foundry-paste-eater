@@ -80,8 +80,44 @@ async function checkPlayback(url, type) {
   }
 }
 
+// PDF and MIDI have no media-element decode step. Check the file structure
+// before storage without rendering pages or playing tracks.
+async function hasPdfIndex(blob, prefix) {
+  if (!/^%PDF-\d\.\d[\r\n]/.test(String.fromCharCode(...prefix))) return false;
+  const tail = String.fromCharCode(...await readBytes(blob.slice(-1024)));
+  const match = /\bstartxref\s+(\d+)\s+%%EOF\s*$/.exec(tail);
+  if (!match) return false;
+  const offset = Number(match[1]);
+  if (offset < 9 || offset >= blob.size - match[0].length) return false;
+  // startxref points at a classic table or a cross-reference stream object.
+  const index = String.fromCharCode(...await readBytes(blob.slice(offset, offset + 4096)));
+  return /^xref\s+\d+\s+[1-9]\d*\s+\d{10}\s+\d{5}\s+[nf]\b/.test(index) ||
+    (/^\d+\s+\d+\s+obj\s*<</.test(index) && /\/Type\s*\/XRef\b/.test(index.split("stream", 1)[0]));
+}
+
+function hasMidiTracks(bytes) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (bytes.length < 14 || view.getUint32(4) < 6 || view.getUint16(8) > 2 || !view.getUint16(12)) return false;
+  const count = view.getUint16(10);
+  if (!count || (view.getUint16(8) === 0 && count !== 1)) return false;
+  let offset = 8 + view.getUint32(4);
+  let tracks = 0;
+  while (offset + 8 <= bytes.length) {
+    const track = view.getUint32(offset) === 0x4d54726b; // MTrk
+    const length = view.getUint32(offset + 4);
+    offset += 8 + length;
+    if (offset > bytes.length) return false;
+    if (!track) continue;
+    // Each complete track ends in an End of Track meta event.
+    if (length < 4 || bytes[offset - 3] !== 0xff || bytes[offset - 2] !== 0x2f || bytes[offset - 1] !== 0) return false;
+    tracks++;
+  }
+  return tracks === count && offset === bytes.length;
+}
+
 async function validateDownload(blob, declared, expected) {
-  const types = identifyContainer(await readBytes(blob.slice(0, 4096)));
+  const prefix = await readBytes(blob.slice(0, 4096));
+  const types = identifyContainer(prefix);
   const header = canonicalType(declared);
   const body = canonicalType(blob.type);
   const type = header || body || types.find(t => expected === "audio" && _clipboardIsAudioMimeType(t)) || types[0];
@@ -89,11 +125,15 @@ async function validateDownload(blob, declared, expected) {
     throw new Error("The download is not supported media or its contents disagree with its type. Check the direct file link.");
   }
   if (_clipboardIsPdfMimeType(type)) {
-    const tail = await readBytes(blob.slice(-1024));
-    if (!String.fromCharCode(...tail).includes("%%EOF")) throw new Error("The downloaded PDF is incomplete.");
+    if (!await hasPdfIndex(blob, prefix)) throw new Error("The downloaded PDF is incomplete.");
     return type;
   }
-  if (type === "audio/midi") return type;
+  if (type === "audio/midi") {
+    if (!hasMidiTracks(blob.size > prefix.length ? await readBytes(blob) : prefix)) {
+      throw new Error("The downloaded MIDI file is incomplete.");
+    }
+    return type;
+  }
   const url = URL.createObjectURL(blob.slice(0, blob.size, type));
   try {
     if (type.startsWith("image/")) {

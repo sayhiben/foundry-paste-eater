@@ -23,6 +23,7 @@ const {
   _clipboardCanUseChatUploadButton,
 } = require("../settings");
 const {
+  _clipboardResolveChatComposer,
   _clipboardRunChatWorkflow,
   _clipboardDescribePdfInput,
   _clipboardDescribeAudioInput,
@@ -193,18 +194,58 @@ function _clipboardHandleChatImageInputWithTextFallback(imageInput, target, audi
   return _clipboardWithChatUrlFallback(imageInput, target, () => _clipboardHandleChatImageInput(imageInput, audience));
 }
 
+// Keep a failed link local. An open, nonmodal dialog leaves the selection
+// and focus alone and does not put a signed URL in a notification or log.
+function offerChatLink(owner, url) {
+  const dialog = owner.createElement("dialog");
+  dialog.className = "foundry-paste-eater-chat-link";
+  dialog.setAttribute("aria-label", "Unsent chat link");
+  const details = owner.createElement("details");
+  const summary = owner.createElement("summary");
+  summary.textContent = "Unsent link · Show original URL";
+  const link = owner.createElement("input");
+  link.readOnly = true;
+  link.setAttribute("aria-label", "Original chat link");
+  link.value = url;
+  link.addEventListener("click", () => link.select());
+  const dismiss = owner.createElement("button");
+  dismiss.type = "button";
+  dismiss.textContent = "Dismiss";
+  dismiss.addEventListener("click", () => dialog.remove());
+  details.append(summary, link);
+  dialog.append(details, dismiss);
+  dialog.open = true;
+  owner.body.append(dialog);
+}
+
 async function _clipboardWithChatUrlFallback(imageInput, target, action) {
+  if (!imageInput?.url) return action();
+  const owner = target.ownerDocument;
+  const composer = _clipboardResolveChatComposer(target);
+  const original = target.value ?? target.innerHTML;
+  let edited = false;
+  const onInput = () => { edited = true; };
+  target.addEventListener("input", onInput);
   try {
     return await action();
   } catch (error) {
-    if (imageInput?.url && _clipboardInsertTextAtTarget(target, imageInput.text || imageInput.url)) {
+    const current = _clipboardResolveChatComposer(target);
+    const unchanged = !edited && target.isConnected && target.ownerDocument === owner &&
+      current.container === composer.container && current.editor === composer.editor &&
+      owner.activeElement === target && owner.hasFocus() && (target.value ?? target.innerHTML) === original &&
+      !target.closest("[readonly], :disabled, [hidden], [inert], [contenteditable=false]");
+    if (unchanged && _clipboardInsertTextAtTarget(target, imageInput.text || imageInput.url)) {
       _clipboardLog("info", "Inserted the original URL into chat after media handling failed", {
         imageInput: _clipboardDescribeImageInput(imageInput),
         error: _clipboardSerializeError(error),
       });
-      return false;
+    } else {
+      offerChatLink(owner.defaultView?.closed ? document : owner, imageInput.url);
     }
-    throw error;
+    if (!error?.clipboardDownloadFailure && !error?.clipboardBlockedDirectMediaUrl) throw error;
+    return false;
+  } finally {
+    target.removeEventListener("input", onInput);
   }
 }
 

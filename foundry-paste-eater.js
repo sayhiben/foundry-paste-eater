@@ -2249,8 +2249,37 @@ var FoundryPasteEaterRuntime = (() => {
           element.load();
         }
       }
+      async function hasPdfIndex(blob, prefix) {
+        if (!/^%PDF-\d\.\d[\r\n]/.test(String.fromCharCode(...prefix))) return false;
+        const tail = String.fromCharCode(...await readBytes(blob.slice(-1024)));
+        const match = /\bstartxref\s+(\d+)\s+%%EOF\s*$/.exec(tail);
+        if (!match) return false;
+        const offset = Number(match[1]);
+        if (offset < 9 || offset >= blob.size - match[0].length) return false;
+        const index = String.fromCharCode(...await readBytes(blob.slice(offset, offset + 4096)));
+        return /^xref\s+\d+\s+[1-9]\d*\s+\d{10}\s+\d{5}\s+[nf]\b/.test(index) || /^\d+\s+\d+\s+obj\s*<</.test(index) && /\/Type\s*\/XRef\b/.test(index.split("stream", 1)[0]);
+      }
+      function hasMidiTracks(bytes) {
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        if (bytes.length < 14 || view.getUint32(4) < 6 || view.getUint16(8) > 2 || !view.getUint16(12)) return false;
+        const count = view.getUint16(10);
+        if (!count || view.getUint16(8) === 0 && count !== 1) return false;
+        let offset = 8 + view.getUint32(4);
+        let tracks = 0;
+        while (offset + 8 <= bytes.length) {
+          const track = view.getUint32(offset) === 1297379947;
+          const length = view.getUint32(offset + 4);
+          offset += 8 + length;
+          if (offset > bytes.length) return false;
+          if (!track) continue;
+          if (length < 4 || bytes[offset - 3] !== 255 || bytes[offset - 2] !== 47 || bytes[offset - 1] !== 0) return false;
+          tracks++;
+        }
+        return tracks === count && offset === bytes.length;
+      }
       async function validateDownload(blob, declared, expected) {
-        const types = identifyContainer(await readBytes(blob.slice(0, 4096)));
+        const prefix = await readBytes(blob.slice(0, 4096));
+        const types = identifyContainer(prefix);
         const header = canonicalType(declared);
         const body = canonicalType(blob.type);
         const type = header || body || types.find((t) => expected === "audio" && _clipboardIsAudioMimeType(t)) || types[0];
@@ -2258,11 +2287,15 @@ var FoundryPasteEaterRuntime = (() => {
           throw new Error("The download is not supported media or its contents disagree with its type. Check the direct file link.");
         }
         if (_clipboardIsPdfMimeType(type)) {
-          const tail = await readBytes(blob.slice(-1024));
-          if (!String.fromCharCode(...tail).includes("%%EOF")) throw new Error("The downloaded PDF is incomplete.");
+          if (!await hasPdfIndex(blob, prefix)) throw new Error("The downloaded PDF is incomplete.");
           return type;
         }
-        if (type === "audio/midi") return type;
+        if (type === "audio/midi") {
+          if (!hasMidiTracks(blob.size > prefix.length ? await readBytes(blob) : prefix)) {
+            throw new Error("The downloaded MIDI file is incomplete.");
+          }
+          return type;
+        }
         const url = URL.createObjectURL(blob.slice(0, blob.size, type));
         try {
           if (type.startsWith("image/")) {
@@ -2307,9 +2340,16 @@ var FoundryPasteEaterRuntime = (() => {
         const { protocol, username, password } = new URL(parsed);
         return !username && !password && (protocol !== "data:" || /^data:(?:image|video|audio|application\/pdf)/i.test(parsed));
       }
-      async function download(url, expected, { allowWebmAudio = false } = {}) {
+      async function download(url, expected, options) {
+        try {
+          return await downloadFile(url, expected, options);
+        } catch (error) {
+          throw Object.assign(error, { clipboardDownloadFailure: true });
+        }
+      }
+      async function downloadFile(url, expected, { allowWebmAudio = false, explicitMedia = false } = {}) {
         if (!permittedSource(url)) throw new Error("Use a direct file link without embedded credentials.");
-        const ambiguous = expected === "media" && !_clipboardGetMediaKind({ src: url }) && /^https?:/i.test(url);
+        const ambiguous = !explicitMedia && expected === "media" && !_clipboardGetMediaKind({ src: url }) && /^https?:/i.test(url);
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 3e4);
         let blob;
@@ -2363,7 +2403,8 @@ var FoundryPasteEaterRuntime = (() => {
         return download(url, "audio");
       }
       async function _clipboardResolveImageInputBlob(input, options) {
-        return input?.blob || (input?.url ? _clipboardFetchImageUrl(input.url, options) : null);
+        if (input?.blob || !input?.url) return input?.blob || null;
+        return _clipboardFetchImageUrl(input.url, { ...options, explicitMedia: Boolean(input.explicitMedia || input.fallbackBlob) });
       }
       async function _clipboardResolvePdfInputBlob(input) {
         return input?.blob || (input?.url ? _clipboardFetchPdfUrl(input.url) : null);
@@ -9015,6 +9056,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardCanUseChatUploadButton
       } = require_settings();
       var {
+        _clipboardResolveChatComposer,
         _clipboardRunChatWorkflow,
         _clipboardDescribePdfInput,
         _clipboardDescribeAudioInput,
@@ -9153,18 +9195,54 @@ var FoundryPasteEaterRuntime = (() => {
       function _clipboardHandleChatImageInputWithTextFallback(imageInput, target, audience) {
         return _clipboardWithChatUrlFallback(imageInput, target, () => _clipboardHandleChatImageInput(imageInput, audience));
       }
+      function offerChatLink(owner, url) {
+        const dialog = owner.createElement("dialog");
+        dialog.className = "foundry-paste-eater-chat-link";
+        dialog.setAttribute("aria-label", "Unsent chat link");
+        const details = owner.createElement("details");
+        const summary = owner.createElement("summary");
+        summary.textContent = "Unsent link \xB7 Show original URL";
+        const link = owner.createElement("input");
+        link.readOnly = true;
+        link.setAttribute("aria-label", "Original chat link");
+        link.value = url;
+        link.addEventListener("click", () => link.select());
+        const dismiss = owner.createElement("button");
+        dismiss.type = "button";
+        dismiss.textContent = "Dismiss";
+        dismiss.addEventListener("click", () => dialog.remove());
+        details.append(summary, link);
+        dialog.append(details, dismiss);
+        dialog.open = true;
+        owner.body.append(dialog);
+      }
       async function _clipboardWithChatUrlFallback(imageInput, target, action) {
+        if (!imageInput?.url) return action();
+        const owner = target.ownerDocument;
+        const composer = _clipboardResolveChatComposer(target);
+        const original = target.value ?? target.innerHTML;
+        let edited = false;
+        const onInput = () => {
+          edited = true;
+        };
+        target.addEventListener("input", onInput);
         try {
           return await action();
         } catch (error) {
-          if (imageInput?.url && _clipboardInsertTextAtTarget(target, imageInput.text || imageInput.url)) {
+          const current = _clipboardResolveChatComposer(target);
+          const unchanged = !edited && target.isConnected && target.ownerDocument === owner && current.container === composer.container && current.editor === composer.editor && owner.activeElement === target && owner.hasFocus() && (target.value ?? target.innerHTML) === original && !target.closest("[readonly], :disabled, [hidden], [inert], [contenteditable=false]");
+          if (unchanged && _clipboardInsertTextAtTarget(target, imageInput.text || imageInput.url)) {
             _clipboardLog("info", "Inserted the original URL into chat after media handling failed", {
               imageInput: _clipboardDescribeImageInput(imageInput),
               error: _clipboardSerializeError(error)
             });
-            return false;
+          } else {
+            offerChatLink(owner.defaultView?.closed ? document : owner, imageInput.url);
           }
-          throw error;
+          if (!error?.clipboardDownloadFailure && !error?.clipboardBlockedDirectMediaUrl) throw error;
+          return false;
+        } finally {
+          target.removeEventListener("input", onInput);
         }
       }
       module.exports = {

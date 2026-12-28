@@ -1,3 +1,29 @@
+.foundry-paste-eater-chat-link[open] {
+  display: block;
+  position: fixed;
+  inset: 1rem 0 auto;
+  z-index: calc(var(--z-index-app, 100) + 1);
+  pointer-events: auto;
+  width: min(24rem, 94vw);
+  margin: 0 auto;
+  padding: 1rem;
+  color: var(--color-text-primary, CanvasText);
+  background: var(--dialog-background, Canvas);
+  border: 1px solid var(--dialog-border, currentColor);
+  border-radius: 6px;
+  box-shadow: 0 3px 12px #0006;
+}
+
+.foundry-paste-eater-chat-link summary {
+  cursor: pointer;
+}
+
+.foundry-paste-eater-chat-link input,
+.foundry-paste-eater-chat-link button {
+  width: 100%;
+  margin-top: 0.6rem;
+}
+
 .foundry-paste-eater-chat-message {
   display: flex;
   flex-direction: column;

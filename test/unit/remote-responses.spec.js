@@ -134,6 +134,60 @@ describe("URL02, URL10, URL11 • direct downloads on CA05, CA07, CH01 and JO07"
     expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
   });
 
+  it("does not turn an explicit extensionless image into a Journal after a login redirect", async () => {
+    const input = api._clipboardExtractImageInputFromValues({html: `<img src="${host}/download?id=123">`});
+    globalThis.fetch.mockResolvedValueOnce(response("text/html", "<p>login</p>", {url: `${host}/login`}));
+    await expect(api._clipboardHandleImageInputWithTextFallback(input)).rejects.toThrow("returned text");
+    expectNoWrites();
+  });
+
+  it.each(["draft", "focus", "replacement"])("preserves a changed chat %s on a late PDF download failure", async change => {
+    const editor = document.createElement("textarea");
+    editor.id = "chat-message";
+    document.body.append(editor);
+    editor.focus();
+    const input = {url: signedUrl.replace(".png", ".pdf")};
+    const pending = Promise.withResolvers();
+    globalThis.fetch.mockReturnValueOnce(pending.promise);
+    const handled = api._clipboardWithChatUrlFallback(input, editor, () => api._clipboardHandleChatPdfInput(input));
+    if (change === "draft") {
+      editor.value = "new draft";
+      editor.select();
+    } else {
+      const other = document.createElement("textarea");
+      if (change === "replacement") editor.replaceWith(other);
+      else document.body.append(other);
+      other.focus();
+    }
+    const active = document.activeElement;
+    pending.resolve(response("application/pdf", "", {ok: false, status: 404}));
+    await expect(handled).resolves.toBe(false);
+    expect(editor.value).toBe(change === "draft" ? "new draft" : "");
+    expect(document.activeElement).toBe(active);
+    expect(editor.selectionEnd).toBe(editor.value.length);
+    const recovery = document.querySelector("dialog.foundry-paste-eater-chat-link");
+    expect(recovery.querySelector('input[aria-label="Original chat link"]').value).toBe(input.url);
+    recovery.querySelector("input").click();
+    expect(recovery.querySelector("input").selectionEnd).toBe(input.url.length);
+    recovery.querySelector("button").click();
+    expect(recovery.isConnected).toBe(false);
+    expect(JSON.stringify(api._clipboardGetLogHistory())).not.toContain("private-query");
+    expectNoWrites();
+  });
+
+  it.each(["upload", "post"])("surfaces %s failures even when the chat URL can be restored", async stage => {
+    onTestFinished(withMockImage());
+    const editor = document.createElement("textarea");
+    document.body.append(editor);
+    editor.focus();
+    globalThis.fetch.mockResolvedValueOnce(downloadFixture("test-token.png", "image/png"));
+    const write = stage === "upload" ? env.MockFilePicker.upload : foundry.documents.ChatMessage.create;
+    write.mockRejectedValueOnce(new Error(`${stage} failed`));
+    await expect(api._clipboardHandleChatImageInputWithTextFallback({url: signedUrl}, editor)).rejects.toThrow(stage);
+    expect(editor.value).toBe(signedUrl);
+    expect(write).toHaveBeenCalledOnce();
+  });
+
   it("never converts a denied upload into a text append on the selected Note", async () => {
     onTestFinished(withMockImage());
     const entry = env.createJournalEntry({pages: [{id: "page"}]});
@@ -172,6 +226,8 @@ describe("URL02, URL10, URL11 • direct downloads on CA05, CA07, CH01 and JO07"
   });
 
   it.each([
+    ["marker-only", response("application/pdf", "%PDF-%%EOF")],
+    ["bad cross-reference", response("application/pdf", "%PDF-1.7\n1 0 obj\nendobj\nstartxref\n999\n%%EOF")],
     ["truncated", response("application/pdf", "%PDF-1.7 partial")],
     ["missing", response("application/pdf", "", {ok: false, status: 404})],
     ["disguised", response("application/pdf", "<html>login</html>")],
@@ -179,6 +235,28 @@ describe("URL02, URL10, URL11 • direct downloads on CA05, CA07, CH01 and JO07"
     globalThis.fetch.mockResolvedValueOnce(result);
     await expect(api._clipboardHandleCanvasPdfInput({url: `${host}/page.pdf`})).rejects.toThrow();
     expectNoWrites();
+  });
+
+  // One empty track ending immediately. No notes or playback.
+  const midi = new Uint8Array([77, 84, 104, 100, 0, 0, 0, 6, 0, 0, 0, 1, 0, 96,
+    77, 84, 114, 107, 0, 0, 0, 4, 0, 255, 47, 0]);
+  it.each([4, 14, 25])("rejects a truncated MIDI file of %i bytes before storage", async length => {
+    globalThis.fetch.mockResolvedValueOnce(response("audio/midi", midi.slice(0, length)));
+    await expect(api._clipboardResolveAudioResource({url: `${host}/sample.mid`})).rejects.toThrow("MIDI");
+    expectNoWrites();
+  });
+
+  it("accepts a complete empty MIDI track and both PDF index formats", async () => {
+    const first = "%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n";
+    const stream = `${first}2 0 obj\n<< /Type /XRef /Root 1 0 R /Size 3 /W [1 2 1] /Length 12 >>\n` +
+      `stream\n\x00\x00\x00\xff\x01\x00\x09\x00\x01\x00${String.fromCharCode(first.length)}\x00\nendstream\n` +
+      `endobj\nstartxref\n${first.length}\n%%EOF\n`;
+    globalThis.fetch.mockResolvedValueOnce(response("audio/midi", midi))
+      .mockResolvedValueOnce(downloadFixture("test-document.pdf", "application/pdf"))
+      .mockResolvedValueOnce(response("application/pdf", Uint8Array.from(stream, c => c.charCodeAt(0))));
+    await expect(api._clipboardFetchAudioUrl(`${host}/sample.mid`)).resolves.toMatchObject({type: "audio/midi"});
+    await expect(api._clipboardFetchPdfUrl(`${host}/sample.pdf`)).resolves.toMatchObject({type: "application/pdf"});
+    await expect(api._clipboardFetchPdfUrl(`${host}/stream.pdf`)).resolves.toMatchObject({type: "application/pdf"});
   });
 
   it("routes an audio-only WebM to a single quiet chat card even under a video header", async () => {

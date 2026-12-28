@@ -141,7 +141,9 @@ Direct clipboard access can require HTTPS or localhost and browser permission. T
 
 Foundry, the browser and the clipboard source determine what can actually be decoded. A paste handles a single result. Copy one file at a time, especially when a web page supplies both an image and a link.
 
-Ordinary page links follow text handling. Direct file downloads are checked before upload. A login page at a file URL, partial response or failed upload stops the import without creating a text Note. Chat keeps the link available for editing. If the host blocks the browser, chat can keep an image or video URL as text. A compatible art field, PDF page or sound may reference the remote URL directly. For reliable canvas artwork, save the file locally and upload it.
+Ordinary page links follow text handling. Direct downloads are checked before upload, including the structure of PDF and MIDI files. A login page at a file URL, partial response or failed upload stops the import without creating a text Note. An image copied from a page stays an image request even when its address has no extension.
+
+If a chat import fails, the original link returns to the unchanged editor. If you started typing or moved focus, use **Show original URL** to recover it without replacing your draft. Upload and posting failures still show an error. If the host blocks the browser, a compatible art field, PDF page or sound may reference the remote URL directly. For reliable canvas artwork, save the file locally and upload it.
 
 </details>
 

@@ -1570,6 +1570,8 @@ describe("ui and hook integration helpers", () => {
   describe("paste event helpers", () => {
     it("falls back to raw text when chat media handling fails", async () => {
       const input = document.createElement("textarea");
+      document.body.append(input);
+      input.focus();
       input.value = "";
       globalThis.fetch.mockRejectedValueOnce(new Error("bad"));
 
@@ -1583,6 +1585,8 @@ describe("ui and hook integration helpers", () => {
 
     it("falls back to the original url text when a direct media url download is blocked in chat", async () => {
       const input = document.createElement("textarea");
+      document.body.append(input);
+      input.focus();
       input.value = "";
       globalThis.fetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
 
