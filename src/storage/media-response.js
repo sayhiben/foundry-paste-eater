@@ -231,4 +231,4 @@ async function verifyLocalFile(file, expected = "media") {
   return rememberVerified(typed);
 }
 
-module.exports = {validateDownload, acceptsType, rememberVerified, verifyLocalFile, rejectedAttachment};
+module.exports = {validateDownload, acceptsType, rememberVerified, verifyLocalFile, rejectedAttachment, readBytes};

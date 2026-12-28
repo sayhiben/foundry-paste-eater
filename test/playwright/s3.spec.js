@@ -334,6 +334,63 @@ test.describe("S3-compatible storage integration", () => {
     await restoreClipboardRead(page).catch(() => {});
   });
 
+  test("FS01 FS04 uploads one file into the focused S3 picker bucket and prefix", async ({foundryPage: page}, testInfo) => {
+    // Leave the module's default destination in User Data to detect any misrouting.
+    const run = await beginClipboardRun(page, testInfo, {cleanScenePlaceables: false});
+    const prefix = run.uploadFolder + "/picker/";
+    let isolated = false;
+    try {
+      expect(_clipboardListS3Keys(S3_BUCKET, prefix)).toHaveLength(0);
+      isolated = true;
+      const ready = await page.evaluate(async ({bucket, folder}) => {
+        const Picker = foundry.applications.apps.FilePicker.implementation;
+        const picker = new Picker({type: "image", callback: () => { window.__pickerSubmitted = true; }});
+        window.__s3Picker = picker;
+        picker.activeSource = "s3";
+        picker.sources.s3.bucket = bucket;
+        await picker.browse(folder);
+        picker.element.dataset.peS3 = "true";
+        return picker.activeSource === "s3" && picker.source.bucket === bucket && picker.canUpload &&
+          picker.element.elements.target.value.replace(/\/$/, "") === folder;
+      }, {bucket: S3_BUCKET, folder: prefix.slice(0, -1)});
+      expect(ready).toBe(true);
+      const targetSelector = "[data-pe-s3] [data-files]";
+      const grid = page.locator(targetSelector);
+      await expect(grid).toHaveAttribute("tabindex", "0");
+      await grid.focus();
+      await dispatchFilePaste(page, {targetSelector, filename: "test-token.png", mimeType: "image/png"});
+      await expect(grid.locator(".picked")).toHaveCount(1);
+      const name = await page.evaluate(() => {
+        const form = window.__s3Picker.element;
+        const selected = form.querySelector("[data-file].picked");
+        if (window.__pickerSubmitted || selected.dataset.path !== form.elements.file.value) return null;
+        return selected.dataset.name;
+      });
+      expect(name).toMatch(/^paste-[a-f0-9]{24}\.png$/);
+      await expect.poll(() => _clipboardListS3Keys(S3_BUCKET, prefix), {timeout: 30_000}).toEqual([prefix + name]);
+      const object = _clipboardHeadS3Object(S3_BUCKET, prefix + name);
+      expect(object.ContentLength).toBe(fs.statSync(path.join(__dirname, "../assets/test-token.png")).size);
+      expect(object.ContentType?.toLowerCase()).toBe("image/png");
+    } finally {
+      try {
+        await page.evaluate(async () => {
+          if (window.__s3Picker?.rendered) await window.__s3Picker.close();
+          delete window.__s3Picker;
+          delete window.__pickerSubmitted;
+        });
+      } finally {
+        try {
+          await cleanupClipboardRun(page, run);
+        } finally {
+          if (isolated) {
+            _clipboardDeleteS3Prefix(S3_BUCKET, prefix);
+            expect(_clipboardListS3Keys(S3_BUCKET, prefix)).toHaveLength(0);
+          }
+        }
+      }
+    }
+  });
+
   test("uploads pasted media into the configured storage bucket", async ({foundryPage: page}, testInfo) => {
     const run = await beginClipboardRun(page, testInfo, {
       source: "s3",

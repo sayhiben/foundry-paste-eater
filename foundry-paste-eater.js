@@ -816,6 +816,7 @@ var FoundryPasteEaterRuntime = (() => {
         Note: ["Selected Note", ["image", "text", "pdf"], "Icon or linked Journal page"],
         chat: ["Chat composer", ["image", "video", "pdf", "audio"], "Media card with draft and whisper checks"],
         field: ["Focused media field", ["image", "video", "pdf", "audio"], "Compatible editable source only"],
+        picker: ["File Picker", ["image", "video", "audio", "pdf", "text", "font", "graphics", "texture"], "Upload to the focused grid"],
         playlist: ["Playlist", ["audio"], "Track changes still need confirmation"]
       };
       var labels = {
@@ -2960,7 +2961,7 @@ var FoundryPasteEaterRuntime = (() => {
         const typed = canonicalType(file.type) ? file : new File([file], file.name, { type });
         return rememberVerified(typed);
       }
-      module.exports = { validateDownload, acceptsType, rememberVerified, verifyLocalFile, rejectedAttachment };
+      module.exports = { validateDownload, acceptsType, rememberVerified, verifyLocalFile, rejectedAttachment, readBytes };
     }
   });
 
@@ -10483,12 +10484,14 @@ var FoundryPasteEaterRuntime = (() => {
       }
       async function _clipboardChooseFile(choices, destination) {
         const enabled = choices.filter((choice) => compatible(choice, destination));
+        return chooseOneFile(choices, enabled, destination.owner?.target?.ownerDocument || document);
+      }
+      function chooseOneFile(choices, enabled, doc) {
         if (!enabled.length) {
           ui.notifications.warn("No clipboard file fits this target. Choose a compatible file and try again.");
           return null;
         }
         if (enabled.length === 1) return enabled[0];
-        const doc = destination.owner?.target.ownerDocument || document;
         const dialog = doc.createElement("dialog");
         dialog.className = "foundry-paste-eater-file-choice";
         dialog.setAttribute("aria-label", "Choose one file to paste");
@@ -10524,7 +10527,7 @@ var FoundryPasteEaterRuntime = (() => {
           dialog.showModal();
         });
       }
-      module.exports = { _clipboardTransferChoices, _clipboardChooseFile, fileChoice, compatible };
+      module.exports = { _clipboardTransferChoices, _clipboardChooseFile, fileChoice, compatible, chooseOneFile };
     }
   });
 
@@ -11731,6 +11734,197 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/storage/picker-files.js
+  var require_picker_files = __commonJS({
+    "src/storage/picker-files.js"(exports, module) {
+      var {
+        _clipboardGetFilenameExtension,
+        _clipboardGetFileExtension,
+        _clipboardNormalizeMimeType,
+        _clipboardNormalizeSvgBlobForUpload
+      } = require_media();
+      var { readBytes, rejectedAttachment, verifyLocalFile } = require_media_response();
+      var { bounded, check, checkBatch, checkOutput, limits } = require_budgets();
+      var { prepareVisualFile } = require_svg2();
+      function pickerKind(file, picker) {
+        if (!file?.size || /[\\/:?#\p{Cc}]/u.test(file.name || "")) return null;
+        const ext = _clipboardGetFilenameExtension(file.name) || _clipboardGetFileExtension(file);
+        const categories = CONST.FILE_CATEGORIES;
+        if (!categories || !Object.hasOwn(CONST.UPLOADABLE_FILE_EXTENSIONS || {}, ext) || !picker.extensions.includes("." + ext)) return null;
+        const has = (key) => Object.hasOwn(categories[key] || {}, ext);
+        const type = picker.type;
+        if (has("IMAGE") && ["any", "image", "imagevideo", "texture"].includes(type)) return "media";
+        if (has("AUDIO") && (type === "audio" || type === "any" && (!has("VIDEO") || file.type.startsWith("audio/")))) return "audio";
+        if (has("VIDEO") && ["any", "video", "imagevideo", "texture"].includes(type)) return "media";
+        if (has("TEXT") && ext === "pdf" && ["text", "any"].includes(type)) return "PDF";
+        if (type === "texture" && has("TEXTURE") && ["basis", "ktx2"].includes(ext)) return "texture";
+        if (type === "text" && has("TEXT") && ["csv", "tsv", "txt", "md", "json", "xml"].includes(ext)) return "text";
+        if (type === "graphics" && has("GRAPHICS") && ["glb", "obj"].includes(ext)) return "graphics";
+        if (type === "font" && has("FONT") && ["otf", "ttf", "woff", "woff2"].includes(ext)) return "font";
+        return null;
+      }
+      function checkGlb(bytes) {
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+        const uint = (offset) => view.getUint32(offset, true);
+        const end = 20 + uint(12);
+        if (uint(0) !== 1179937895 || uint(4) !== 2 || uint(8) !== bytes.length || uint(16) !== 1313821514 || end > bytes.length || end % 4) throw rejectedAttachment();
+        const model = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(20, end)));
+        const bin = end < bytes.length ? uint(end) : 0;
+        if (model.asset?.version !== "2.0" || model.extensionsUsed?.length || end !== bytes.length && (end + 8 + bin !== bytes.length || uint(end + 4) !== 5130562 || bin % 4) || (model.buffers || []).length > 1 || (model.buffers || []).some((buffer) => buffer.uri != null || !(buffer.byteLength > 0 && buffer.byteLength <= bin)) || (model.images || []).some((image) => image.uri != null || !model.bufferViews?.[image.bufferView])) {
+          throw rejectedAttachment();
+        }
+      }
+      async function validateSpecialist(file, kind, ext) {
+        const mime = _clipboardNormalizeMimeType(file.type);
+        const expected = CONST.FILE_CATEGORIES[kind.toUpperCase()][ext];
+        const aliases = kind === "text" ? ["text/plain", ...ext === "xml" ? ["text/xml"] : []] : [];
+        if (!["", "application/octet-stream", expected, ...aliases].includes(mime)) throw rejectedAttachment();
+        const cap = Math.min(32 * 1024 * 1024, limits().memory);
+        check(file.size * (kind === "font" ? 2 : 4), cap, "picker validation memory");
+        const bytes = await readBytes(file);
+        if (kind === "font") {
+          const magic = { otf: "OTTO", ttf: "\0\0\0", woff: "wOFF", woff2: "wOF2" };
+          if (String.fromCharCode(...bytes.subarray(0, 4)) !== magic[ext]) throw rejectedAttachment();
+          if (ext.startsWith("woff")) {
+            const view = new DataView(bytes.buffer);
+            if (view.getUint32(8) !== bytes.length) throw rejectedAttachment();
+            check(view.getUint32(16), cap, "expanded font bytes");
+          }
+          await new FontFace("PasteEaterValidation", bytes).load();
+        } else if (ext === "glb") checkGlb(bytes);
+        else {
+          const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+          if (!text.trim() || /[\p{Cc}]/u.test(text.replace(/[\t\r\n]/g, "")) || /<\s*(?:!doctype|html|script|svg|iframe|\?xml-stylesheet)\b/i.test(text)) throw rejectedAttachment();
+          if (ext === "json") JSON.parse(text);
+          if (ext === "xml" && new DOMParser().parseFromString(text, "application/xml").querySelector("parsererror")) {
+            throw rejectedAttachment();
+          }
+          if (ext === "obj" && (!/^v\s+[-+.\d]/m.test(text) || !/^f\s+\d/m.test(text) || /^\s*(?:mtllib|call|csh|maplib)\b/im.test(text))) throw rejectedAttachment();
+        }
+        return new File([file], file.name, { type: expected });
+      }
+      async function preparePickerFile(file, kind) {
+        checkBatch([file]);
+        let output;
+        if (kind === "media") {
+          const visual = await prepareVisualFile(file);
+          if (!visual) return null;
+          output = await _clipboardNormalizeSvgBlobForUpload(visual);
+        } else if (["texture", "audio", "PDF"].includes(kind)) output = await verifyLocalFile(file, kind);
+        else output = await bounded(() => validateSpecialist(file, kind, _clipboardGetFilenameExtension(file.name)));
+        checkOutput(output);
+        const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (n) => n.toString(16).padStart(2, "0")).join("");
+        return new File([output], "paste-" + id + "." + _clipboardGetFileExtension(output), { type: output.type });
+      }
+      module.exports = { pickerKind, preparePickerFile };
+    }
+  });
+
+  // src/ui/file-picker.js
+  var require_file_picker = __commonJS({
+    "src/ui/file-picker.js"(exports, module) {
+      var { CLIPBOARD_IMAGE_FILE_PICKER: Picker } = require_constants();
+      var { _clipboardGetTransferFile } = require_transfer_text();
+      var { _clipboardHasCoreFileUploadPermissions } = require_permissions();
+      var { pickerKind, preparePickerFile } = require_picker_files();
+      var { chooseOneFile } = require_file_choice();
+      var { _clipboardHasPasteConflict, _clipboardExecutePasteWorkflow } = require_workflow_runner();
+      var { explainPasteRule } = require_paste_rules();
+      var { _clipboardGetMediaKind } = require_media();
+      var grids = /* @__PURE__ */ new WeakMap();
+      function directory(app) {
+        if (!app?.rendered || !app.canUpload || app.options?.allowUpload === false || app.type === "folder" || !_clipboardHasCoreFileUploadPermissions() || !Array.isArray(app.extensions)) return null;
+        const form = app.element?.elements;
+        const source = app.activeSource;
+        const bucket = app.source?.bucket || "";
+        if (!["data", "s3"].includes(source) || typeof app.target !== "string" || source === "s3" && (!bucket || form?.bucket?.value !== bucket) || !form?.upload || form.upload.disabled || !form.file || app.result?.target !== app.target) return null;
+        let target;
+        try {
+          target = decodeURIComponent(app.target);
+        } catch {
+          return null;
+        }
+        if (target !== form.target?.value || !target && source === "data" || /(^|\/)\.{1,2}(\/|$)|[\\:\p{Cc}]|%[0-9a-f]{2}/iu.test(target)) return null;
+        return { source, bucket, target };
+      }
+      function bindFilePicker(app) {
+        if (!(app instanceof Picker)) return;
+        const grid = app.element?.querySelector?.("[data-files]");
+        if (!grid || !directory(app)) return;
+        grids.set(grid, app);
+        grid.tabIndex = 0;
+        grid.setAttribute("aria-label", "Files. Paste a file here to upload to this folder.");
+        grid.title = "Paste a file here to upload to this folder";
+      }
+      function resolveFilePicker(grid) {
+        const app = grids.get(grid);
+        const location = directory(app);
+        if (!location || !app.element.contains(grid)) return null;
+        const selection = app.element.elements.file.value;
+        const { type, result } = app;
+        const current = () => {
+          const next = directory(app);
+          return grid.isConnected && app.element.contains(grid) && app.result === result && app.type === type && next?.source === location.source && next.target === location.target && next.bucket === location.bucket && app.element.elements.file.value === selection;
+        };
+        return { app, grid, location, current };
+      }
+      function pastePickerFile(event, { app, grid, location, current }) {
+        const options = { respectCopiedObjects: false };
+        if (_clipboardHasPasteConflict(options)) return;
+        const transfer = event.clipboardData;
+        const files = Array.from(transfer?.files || []);
+        const items = Array.from(transfer?.items || []).filter((item) => item.kind === "file");
+        for (const item of items.slice(files.length)) files.push(_clipboardGetTransferFile(item));
+        if (!files.length) return;
+        const choices = files.map((blob) => {
+          const kind = pickerKind(blob, app);
+          const media = kind === "media" ? _clipboardGetMediaKind({ blob, filename: blob.name }) : kind?.toLowerCase();
+          return { input: { blob }, kind, native: explainPasteRule("picker", media).action === "native" };
+        });
+        if (choices.every((choice) => choice.native)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        return _clipboardExecutePasteWorkflow(async () => {
+          let moved = false;
+          const invalidate = () => {
+            moved = true;
+          };
+          const form = app.element;
+          form.addEventListener("click", invalidate, true);
+          form.addEventListener("input", invalidate, true);
+          let uploaded = false;
+          try {
+            const choice = await chooseOneFile(choices, choices.filter((c) => c.kind && !c.native), grid.ownerDocument);
+            if (!choice || moved || !current()) return false;
+            const file = await preparePickerFile(choice.input.blob, choice.kind);
+            if (!file || moved || !current() || pickerKind(file, app) !== choice.kind) return false;
+            const { source, target, bucket } = location;
+            const response = await Picker.upload(source, target, file, bucket ? { bucket } : {}, { notify: false });
+            if (!response?.path || response.error) throw new Error();
+            uploaded = true;
+            if (moved || !current()) {
+              ui.notifications.warn("File uploaded to the original folder. Reopen that folder to select it.");
+              return false;
+            }
+            app.request = response.path;
+            await app.browse(target);
+            const row = Array.from(app.element.querySelectorAll("[data-file]")).find((node) => node.dataset.path === response.path);
+            row?.classList.add("picked");
+            return true;
+          } catch (error) {
+            if (error?.clipboardBudget) throw error;
+            ui.notifications.warn(uploaded ? "File uploaded. Reopen the original folder to select it." : "Could not upload this file. Check the folder, file contents, picker type and permissions.");
+            return false;
+          } finally {
+            form.removeEventListener("click", invalidate, true);
+            form.removeEventListener("input", invalidate, true);
+          }
+        }, options);
+      }
+      module.exports = { bindFilePicker, resolveFilePicker, pastePickerFile };
+    }
+  });
+
   // src/canvas/drawing-text.js
   var require_drawing_text = __commonJS({
     "src/canvas/drawing-text.js"(exports, module) {
@@ -11925,6 +12119,7 @@ var FoundryPasteEaterRuntime = (() => {
       var { _clipboardHasCoreFileUploadPermissions } = require_storage();
       var { _clipboardHandleChatImageInputWithTextFallback, _clipboardWithChatUrlFallback, _clipboardChooseChatFile } = require_chat2();
       var { _clipboardTransferChoices, _clipboardChooseFile } = require_file_choice();
+      var { resolveFilePicker, pastePickerFile } = require_file_picker();
       var { pasteTarget, explainPasteRule } = require_paste_rules();
       function _clipboardConsumePasteEvent(event) {
         event.preventDefault();
@@ -12016,6 +12211,8 @@ var FoundryPasteEaterRuntime = (() => {
           }
           return null;
         }
+        const picker = resolveFilePicker(target);
+        if (picker) return { target, picker };
         if (!target.closest(".ProseMirror, .editor-menu, #chat, [data-keybinding], .macro-command") && target !== _clipboardGetGameRoot() && require_target_registry().candidates(target).length) {
           return { target, registered: true };
         }
@@ -12194,6 +12391,7 @@ var FoundryPasteEaterRuntime = (() => {
           void _clipboardRunChatWorkflow(target, (audience) => _clipboardHandleChatImageInputWithTextFallback({ url: protectedUrl }, target, audience), event);
           return;
         }
+        if (owner.picker) return pastePickerFile(event, owner.picker);
         const protectedLink = (input) => !isChatTarget && input?.url && isPrivateLink(input.url);
         const context = isCanvasTarget ? _clipboardResolvePasteContext() : null;
         const explicitAudioContext = Boolean(audioFieldTarget || playlistAudioTarget || isCanvasTarget && canvas?.activeLayer === canvas?.sounds);
@@ -12758,6 +12956,7 @@ var FoundryPasteEaterRuntime = (() => {
       uiHandlers._clipboardBindEventDocument(document);
       Hooks.once("init", function() {
         settings._clipboardRegisterSettings();
+        Hooks.on("renderFilePicker", require_file_picker().bindFilePicker);
         Hooks.on("getSceneControlButtons", uiHandlers._clipboardAddSceneControlButtons);
         Hooks.on("renderDrawingPalette", fieldTargets._clipboardOnRenderDrawingPalette);
         Hooks.on("renderDocumentSheetV2", fieldTargets._clipboardOnRenderPortrait);

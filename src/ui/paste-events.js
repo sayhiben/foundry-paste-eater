@@ -55,6 +55,7 @@ const {_clipboardGetMediaKind} = require("../media");
 const {_clipboardHasCoreFileUploadPermissions} = require("../storage");
 const {_clipboardHandleChatImageInputWithTextFallback, _clipboardWithChatUrlFallback, _clipboardChooseChatFile} = require("./chat");
 const {_clipboardTransferChoices, _clipboardChooseFile} = require("../paste/file-choice");
+const {resolveFilePicker, pastePickerFile} = require("./file-picker");
 
 const {pasteTarget, explainPasteRule} = require("../settings/paste-rules");
 
@@ -158,6 +159,8 @@ function _clipboardResolvePasteTarget(event) {
     return null;
   }
 
+  const picker = resolveFilePicker(target);
+  if (picker) return {target, picker};
   if (!target.closest(".ProseMirror, .editor-menu, #chat, [data-keybinding], .macro-command") &&
       target !== _clipboardGetGameRoot() && require("./target-registry").candidates(target).length) {
     return {target, registered: true};
@@ -356,6 +359,7 @@ function _clipboardOnPaste(event) {
       _clipboardHandleChatImageInputWithTextFallback({url: protectedUrl}, target, audience), event);
     return;
   }
+  if (owner.picker) return pastePickerFile(event, owner.picker);
   const protectedLink = input => !isChatTarget && input?.url && isPrivateLink(input.url);
   const context = isCanvasTarget ? _clipboardResolvePasteContext() : null;
   const explicitAudioContext = Boolean(audioFieldTarget || playlistAudioTarget || (isCanvasTarget && canvas?.activeLayer === canvas?.sounds));
