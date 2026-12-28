@@ -147,7 +147,7 @@ describe("ui and hook integration helpers", () => {
       tokenRoot.dataset.appid = "token-config";
       tokenRoot.innerHTML = '<input type="text" name="texture.src"><input type="text" name="prototypeToken.texture.src">';
       document.body.append(tokenRoot);
-      globalThis.ui.windows["token-config"] = {object: {documentName: "Token"}};
+      globalThis.ui.windows["token-config"] = {object: {documentName: "Token", actor: {documentName: "Actor"}}};
 
       expect(api._clipboardGetFocusedArtFieldTarget(actorRoot.querySelector('input[name="img"]'))).toMatchObject({
         fieldName: "img",
