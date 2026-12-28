@@ -12,10 +12,10 @@ describe("CA05, CA10, CA13 • FILE01 canvas text permissions", () => {
     Object.assign(game.user, {isGM: false, role: 1, hasPermission: vi.fn(() => true)});
   });
 
-  function paste() {
+  function paste(text = "A field note") {
     const event = {
       target: document.querySelector(".game"),
-      clipboardData: createDataTransfer({data: {"text/plain": "A field note"}}),
+      clipboardData: createDataTransfer({data: {"text/plain": text}}),
       preventDefault: vi.fn(),
       stopPropagation: vi.fn(),
     };
@@ -42,6 +42,31 @@ describe("CA05, CA10, CA13 • FILE01 canvas text permissions", () => {
     expect(canvas.scene.createEmbeddedDocuments).toHaveBeenCalledExactlyOnceWith("Note", expect.any(Array));
     if (placeable) expect(placeable.document.setFlag).toHaveBeenCalledOnce();
     expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+  });
+
+  it.each(["stats.csv", "data.json", "article"])("CA05 URL01 keeps %s as one Note without a download", async path => {
+    const url = "https://example.org/" + path;
+    expect(paste(url).preventDefault).toHaveBeenCalledOnce();
+    await flush();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+    expect(foundry.documents.JournalEntry.create).toHaveBeenCalledOnce();
+    expect(canvas.scene.createEmbeddedDocuments).toHaveBeenCalledExactlyOnceWith("Note", expect.any(Array));
+    expect(game.journal.contents[0].pages.contents[0].text.content).toContain(url);
+  });
+
+  it("limits the Note fallback to ordinary links with canvas text enabled", async () => {
+    const url = "https://example.org/stats.csv";
+    await expect(api._clipboardHandleImageInputWithTextFallback({url, explicitMedia: true}))
+      .rejects.toMatchObject({clipboardFileRejected: true});
+    expect(paste(url + "?token=private").preventDefault).not.toHaveBeenCalled();
+    env.settingsValues.set("foundry-paste-eater.canvas-text-paste-mode", "disabled");
+    paste(url);
+    await flush();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+    expect(foundry.documents.JournalEntry.create).not.toHaveBeenCalled();
+    expect(canvas.scene.createEmbeddedDocuments).not.toHaveBeenCalled();
   });
 
   it("keeps ordinary URLs as text when media is unavailable without fetching an asset", async () => {
