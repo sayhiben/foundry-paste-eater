@@ -23,7 +23,7 @@ Add **Uploads** to the [GM policy panel](https://github.com/sayhiben/foundry-pas
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `files` | 32 | Number of offered files or clipboard items, including unselected items |
-| `source` / `input` | 67108864 / 134217728 | Bytes per source and combined input, including alternative file representations read by the module |
+| `source` / `input` | 67108864 / 134217728 | Bytes per source and combined input, including each representation read by the scene tool and any linked file it downloads |
 | `network` | 67108864 | Downloaded bytes. Inline data and optional page checks also have fixed ceilings of 16 and 8 MiB respectively. |
 | `output` / `stored` | 67108864 / 83886080 | Bytes per stored artifact and in total, including an optional PDF preview |
 | `edge` / `pixels` / `framePixels` | 16384 / 64000000 / 256000000 | Longer side, pixels per decoded image and cumulative animation canvas pixels |

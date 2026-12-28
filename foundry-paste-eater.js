@@ -3129,11 +3129,11 @@ var FoundryPasteEaterRuntime = (() => {
       var { bounded, check, limits, refuse } = require_budgets();
       var { _clipboardHasCoreFileUploadPermissions } = require_permissions();
       var { isPrivateLink } = require_link_policy();
-      async function readLimited(response, controller, limit, declared) {
+      async function readLimited(response, controller, limit, declared, limitName) {
         function check2(size) {
           if (size > limit) {
             controller.abort();
-            refuse("The linked file exceeds the download limit (" + limit + " bytes). Choose a smaller file.");
+            refuse("The linked file exceeds the " + limitName + " limit (" + limit + " bytes available). Choose a smaller file.");
           }
         }
         check2(Number(response.headers.get("content-length")));
@@ -3175,20 +3175,22 @@ var FoundryPasteEaterRuntime = (() => {
         const inline = /^data:/i.test(url);
         const rules = limits();
         check(companionBytes, rules.input, "combined input bytes");
+        const remainingInput = rules.input - companionBytes;
         const limit = Math.min(
           (inline ? 16 : checkPage ? 8 : 64) * 1024 * 1024,
           rules.source,
           Math.floor(rules.memory / 2),
-          rules.input - companionBytes,
+          remainingInput,
           inline ? Infinity : rules.network
         );
-        if (inline && url.length > limit * 4 / 3 + 128) throw new Error("The inline file exceeds the download limit.");
+        const limitName = limit === remainingInput ? "combined input" : "download";
+        if (inline && url.length > limit * 4 / 3 + 128) refuse("The inline file exceeds the " + limitName + " limit.");
         if (!permittedSource(url)) throw new Error("Use a public HTTPS file link without private credentials or an invitation.");
-        checkFormat({ url }, expected);
         const ambiguous = !explicitMedia && expected === "media" && !_clipboardGetMediaKind({ src: url }) && /^https?:/i.test(url);
         if (ambiguous && !checkPage) {
           throw invalidResponse(expected, new Error("Keep this link as text or choose a direct link to supported media."), true);
         }
+        checkFormat({ url }, expected);
         const controller = new AbortController();
         const abort = () => controller.abort();
         if (signal?.aborted) throw new Error("Paste canceled.");
@@ -3226,7 +3228,7 @@ var FoundryPasteEaterRuntime = (() => {
           if (declared.startsWith("text/") || declared === "application/xhtml+xml") {
             throw invalidResponse(expected, new Error("The link returned text instead of supported media. Copy a direct file URL."), ambiguous);
           }
-          blob = await readLimited(response, controller, limit, declared);
+          blob = await readLimited(response, controller, limit, declared, limitName);
         } finally {
           if (!blob) controller.abort();
           signal?.removeEventListener("abort", abort);
@@ -3262,14 +3264,21 @@ var FoundryPasteEaterRuntime = (() => {
       }
       async function _clipboardResolveImageInputBlob(input, options) {
         if (input?.blob || !input?.url) return input?.blob || null;
-        if (options?.texture) return download(input.url, "texture", { signal: input.signal });
-        return _clipboardFetchImageUrl(input.url, { ...options, companionBytes: input.fallbackBlob?.size, checkPage: input.checkPage, signal: input.signal, explicitMedia: Boolean(input.explicitMedia || input.fallbackBlob) });
+        const companionBytes = input.companionBytes ?? input.fallbackBlob?.size;
+        if (options?.texture) return download(input.url, "texture", { signal: input.signal, companionBytes });
+        return _clipboardFetchImageUrl(input.url, {
+          ...options,
+          companionBytes,
+          checkPage: input.checkPage,
+          signal: input.signal,
+          explicitMedia: Boolean(input.explicitMedia || input.fallbackBlob)
+        });
       }
       async function _clipboardResolvePdfInputBlob(input) {
-        return input?.blob || (input?.url ? _clipboardFetchPdfUrl(input.url, { signal: input.signal }) : null);
+        return input?.blob || (input?.url ? _clipboardFetchPdfUrl(input.url, { signal: input.signal, companionBytes: input.companionBytes }) : null);
       }
       async function _clipboardResolveAudioInputBlob(input) {
-        return input?.blob || (input?.url ? _clipboardFetchAudioUrl(input.url, { signal: input.signal }) : null);
+        return input?.blob || (input?.url ? _clipboardFetchAudioUrl(input.url, { signal: input.signal, companionBytes: input.companionBytes }) : null);
       }
       module.exports = {
         _clipboardFetchImageUrl,
@@ -9982,7 +9991,7 @@ var FoundryPasteEaterRuntime = (() => {
         const items = await _clipboardReadClipboardItems();
         const { checkBatch } = require_budgets();
         const representations = [];
-        checkBatch(representations, items?.length || 0);
+        let clipboardBytes = checkBatch(representations, items?.length || 0);
         const choices = [];
         const explicitAudioContext = Boolean(options.explicitAudioContext || canvas?.activeLayer === canvas?.sounds);
         const typed = (items || []).filter((item) => _clipboardHasTypedFile([item]));
@@ -9993,7 +10002,7 @@ var FoundryPasteEaterRuntime = (() => {
           const group = [{ types: item.types, getType(type) {
             if (!cache.has(type)) cache.set(type, Promise.resolve(item.getType(type)).then((blob) => {
               if (blob?.size != null) representations.push(blob);
-              checkBatch(representations, items.length);
+              clipboardBytes = checkBatch(representations, items.length);
               return blob;
             }));
             return cache.get(type);
@@ -10017,6 +10026,9 @@ var FoundryPasteEaterRuntime = (() => {
         }
         const files = choices.filter(({ input }) => input.blob || input.fallbackBlob);
         const candidates = files.length ? files : choices;
+        for (const { input } of candidates) {
+          if (input.url && clipboardBytes) input.companionBytes = clipboardBytes;
+        }
         if (candidates.length > 1) return { choices: candidates };
         return candidates[0] || { items, textItems };
       }
