@@ -4793,7 +4793,9 @@ var FoundryPasteEaterRuntime = (() => {
         return false;
       }
       function selectedDocuments() {
-        return [canvas.tokens, canvas.tiles, canvas.notes].flatMap((layer) => _clipboardGetControlledPlaceables(layer).map((object) => object.document).filter(Boolean));
+        const layers = [canvas.tokens, canvas.tiles, canvas.notes];
+        if (canvas.activeLayer === canvas.sounds) layers.push(canvas.sounds);
+        return layers.flatMap((layer) => _clipboardGetControlledPlaceables(layer).map((object) => object.document).filter(Boolean));
       }
       function _clipboardCaptureCanvasOwner() {
         return {
@@ -9285,6 +9287,7 @@ var FoundryPasteEaterRuntime = (() => {
       var { _clipboardLooksLikeAudioUrl } = require_clipboard();
       var {
         _clipboardGetUploadDestination,
+        _clipboardHasCoreFileUploadPermissions,
         _clipboardCreateFolderIfMissing,
         _clipboardResolveAudioInputBlob,
         _clipboardUploadAudioBlob,
@@ -9292,6 +9295,7 @@ var FoundryPasteEaterRuntime = (() => {
       } = require_storage();
       var {
         _clipboardCanUserModifyDocument,
+        _clipboardGetControlledPlaceables,
         _clipboardIsCurrentCanvasContext,
         _clipboardCanCreateOnScene,
         _clipboardLevelData,
@@ -9462,12 +9466,23 @@ var FoundryPasteEaterRuntime = (() => {
           });
         }
       }
-      function _clipboardCanPasteAudioToCanvasContext(context) {
-        if (!_clipboardIsCurrentCanvasContext(context, { kind: "audio" }) || !_clipboardCanCreateOnScene("AmbientSound")) return false;
-        if (context?.requireCanvasFocus && !_clipboardHasCanvasFocus()) return false;
-        return _clipboardIsMouseWithinCanvas(context?.mousePos);
+      function selectedSounds() {
+        if (!canvas.sounds || canvas.activeLayer !== canvas.sounds) return [];
+        return _clipboardGetControlledPlaceables(canvas.sounds).map((sound) => sound.controlled === false ? null : sound.document);
       }
-      function _clipboardPromptCanvasAudioBehavior() {
+      function editableSound(sound) {
+        return Boolean(sound?.id && sound.documentName === "AmbientSound" && !sound.locked && canvas.scene.sounds.get(sound.id) === sound && _clipboardCanUserModifyDocument(sound));
+      }
+      function canPlaceSound(context) {
+        return _clipboardIsMouseWithinCanvas(context?.mousePos) && _clipboardCanCreateOnScene("AmbientSound");
+      }
+      function _clipboardCanPasteAudioToCanvasContext(context) {
+        if (!_clipboardIsCurrentCanvasContext(context, { kind: "audio" }) || !_clipboardHasCoreFileUploadPermissions()) return false;
+        if (context?.requireCanvasFocus && !_clipboardHasCanvasFocus()) return false;
+        const sounds = selectedSounds();
+        return sounds.every(editableSound) && (sounds.length === 1 || canPlaceSound(context));
+      }
+      function _clipboardPromptCanvasAudioBehavior(sounds = [], canCreate = true) {
         return new Promise((resolve) => {
           let settled = false;
           const settle = (behavior) => {
@@ -9478,26 +9493,37 @@ var FoundryPasteEaterRuntime = (() => {
           const defaultBehavior = { repeat: false };
           const DialogConstructor = globalThis.Dialog;
           if (typeof DialogConstructor !== "function") {
-            settle(defaultBehavior);
+            settle(sounds.length ? null : defaultBehavior);
             return;
           }
+          const target = sounds.length === 1 ? sounds[0] : null;
+          let content = "<p>Choose how this pasted audio should be added to the scene.</p>";
+          if (target) {
+            const name = _clipboardEscapeHtml(target.name || "Ambient Sound");
+            content = "<p>Replace the recording for <strong>" + name + "</strong> at (" + target.x + ", " + target.y + ")? Its placement and playback settings stay the same.</p>";
+          } else if (sounds.length) {
+            content = "<p>Several sounds are selected. Select just one to replace its recording, or create a separate sound.</p>";
+          }
           new DialogConstructor({
-            title: "Create Ambient Sound",
-            content: "<p>Choose how this pasted audio should be added to the scene.</p>",
+            title: sounds.length ? "Paste into Ambient Sounds" : "Create Ambient Sound",
+            content,
             buttons: {
-              sound: {
-                label: "Ambient sound",
-                callback: () => settle(defaultBehavior)
-              },
-              loop: {
-                label: "Ambient loop",
-                callback: () => settle({ repeat: true })
+              ...target && { replace: { label: "Replace recording", callback: () => settle({ replace: true }) } },
+              ...canCreate && {
+                sound: {
+                  label: sounds.length ? "New sound" : "Ambient sound",
+                  callback: () => settle(defaultBehavior)
+                },
+                loop: {
+                  label: sounds.length ? "New loop" : "Ambient loop",
+                  callback: () => settle({ repeat: true })
+                }
               },
               cancel: { label: "Cancel", callback: () => settle(null) }
             },
-            default: "sound",
+            default: sounds.length ? "cancel" : "sound",
             close: () => settle(null)
-          }).render(true);
+          }, sounds.length ? { width: 540 } : {}).render(true);
         });
       }
       function _clipboardGetAmbientSoundFallbackRadius() {
@@ -9568,17 +9594,25 @@ var FoundryPasteEaterRuntime = (() => {
             });
             return false;
           }
-          const behavior = await _clipboardPromptCanvasAudioBehavior();
+          const sounds = selectedSounds();
+          const target = sounds.length === 1 ? sounds[0] : null;
+          const { path, x, y, name } = target || {};
+          const behavior = await _clipboardPromptCanvasAudioBehavior(sounds, canPlaceSound(context));
           if (!behavior) return false;
           const checkScene = () => {
-            if (!_clipboardIsCurrentCanvasContext(context, { kind: "audio" }) || !_clipboardCanUseCanvasMedia() || !_clipboardCanCreateOnScene("AmbientSound")) {
-              throw new Error("The active Scene, Level or permissions changed. Paste the sound again.");
+            const current = selectedSounds();
+            if (!_clipboardIsCurrentCanvasContext(context, { kind: "audio" }) || !_clipboardCanUseCanvasMedia() || !_clipboardHasCoreFileUploadPermissions() || current.length !== sounds.length || current.some((sound) => !sounds.includes(sound) || !editableSound(sound)) || (behavior.replace ? target.path !== path || target.x !== x || target.y !== y || target.name !== name : !canPlaceSound(context))) {
+              throw new Error("The active Scene, Level, sound or permissions changed. Paste the sound again.");
             }
           };
           checkScene();
           const audioData = await _clipboardResolveAudioResource(audioInput, { beforeUpload: checkScene });
           checkScene();
           if (!audioData?.src) return false;
+          if (behavior.replace) {
+            await target.update({ path: audioData.src });
+            return true;
+          }
           return _clipboardCreateAmbientSound(audioData, behavior, context);
         } catch (error) {
           throw _clipboardAnnotateWorkflowError(error, {

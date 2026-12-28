@@ -31,7 +31,9 @@ function _clipboardCanHandleCanvasGesture(kind = "media") {
 }
 
 function selectedDocuments() {
-  return [canvas.tokens, canvas.tiles, canvas.notes].flatMap(layer =>
+  const layers = [canvas.tokens, canvas.tiles, canvas.notes];
+  if (canvas.activeLayer === canvas.sounds) layers.push(canvas.sounds);
+  return layers.flatMap(layer =>
     _clipboardGetControlledPlaceables(layer).map(object => object.document).filter(Boolean));
 }
 
