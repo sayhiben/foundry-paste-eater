@@ -319,6 +319,10 @@ function _clipboardOnPaste(event) {
   if (!owner) return;
   const {target, isChatTarget = false, isCanvasTarget = false, artFieldTarget,
     audioFieldTarget, pdfFieldTarget, playlistAudioTarget} = owner;
+  if (isCanvasTarget && canvas?.drawings && canvas.activeLayer === canvas.drawings) {
+    if (!_clipboardHasPasteConflict()) require("../canvas/drawing-text").drawingTextPaste(event);
+    return;
+  }
   if (isCanvasTarget && !_clipboardCanHandleCanvasGesture("unknown")) return;
   if (!require("../storage/budgets").allowTransfer(event.clipboardData)) return;
   const isEditableTarget = _clipboardIsEditableTarget(target);

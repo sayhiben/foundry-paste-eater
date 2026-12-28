@@ -67,6 +67,8 @@ The GM can enable text notes independently of Token and Tile art settings. You n
 2. Keep it selected and paste another clue. Open the Note on the map to see both entries on one page.
 3. Select the Note itself to append more text. Clear the selection to start a standalone Note at the pointer.
 
+**Typing a Drawing label?** Paste plain text while editing one unlocked Drawing with scene notes enabled. Review the combined label in the text box. **Cancel** leaves your typing alone. Choose **Use label** to continue editing, then finish in Foundry to save. If the canvas editor isn't recognized, paste into the Drawing sheet's **Text** tab. Selecting or hovering over a Drawing alone won't change it.
+
 ![A Note on Ashwing opens the Ashwing Notes Journal with three separate pasted clues on one page](docs/screenshots/linked-notes.png)
 
 **For a PDF handout**, paste the file on the canvas. Paste Eater creates a Journal with a PDF page and pins a Note. A selected Token or Tile keeps its art and gets a separate handout. To add a page to an existing Journal, select its **Note** first. Each selected pin opens the new page and the Journal keeps its existing permissions. Pins sharing one Journal add a single PDF page per paste. Text appends once per distinct destination page. A read-only target blocks the group.

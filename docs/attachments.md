@@ -35,7 +35,7 @@ Run `node scripts/check-paste-targets.js --html` and open `docs/attachments.html
 
 | ID | Input or representation | Example targets | Proposed default | Verify | Issues |
 | --- | --- | --- | --- | --- | --- |
-| FILE01 | Plain text, RTF, styled HTML, copied tables, Markdown, code, clipboard fragment, emoji, RTL and Unicode · text/plain, text/html, text/rtf, application/rtf, text/markdown | ED01 ED07 CH02 CA05 CA10 CA13 | Use the focused editor. Preserve formatting and Unicode where supported. Keep code literal. | Try RTL and a linked paragraph. Disable media, then compare shared and distinct text pages. | [#4][4] [#10][10] [#11][11] [#19][19] [#20][20] [#23][23] [#33][33] |
+| FILE01 | Plain text, RTF, styled HTML, copied tables, Markdown, code, clipboard fragment, emoji, RTL and Unicode · text/plain, text/html, text/rtf, application/rtf, text/markdown | ED01 ED07 CH02 CA05 CA10 CA13 CA15 SC13 | Use the focused editor. Preserve formatting and Unicode where supported. Keep code literal. | Try RTL and a linked paragraph. Compare inline Drawing review with native sheet paste. Disable media, then compare shared and distinct text pages. | [#4][4] [#10][10] [#11][11] [#19][19] [#20][20] [#23][23] [#30][30] [#33][33] |
 | FILE02 | URI lists, inline base64, data URLs, blob URLs, pasted web selections, mixed clipboard flavors, multiple files and directories · text/uri-list, Files | WI04 ED01 CH02 FS01 | Keep clipboard formats together per item. Count each file once across items and files. Only ask when several compatible files remain. | Compare one linked PNG, a captioned selection in several flavors, two files and a path. | [#4][4] [#5][5] [#20][20] |
 | FILE03 | Screenshot, PNG, JPEG, WebP, AVIF, BMP, TIFF, ICO, clipboard bitmap and empty MIME · image/png, image/jpeg, image/webp, image/avif, image/bmp, image/tiff, image/vnd.microsoft.icon | AR10 CA03 CA04 CA07 CA12 CH01 WI03 CA01 SC01 SC02 SC03 SC04 AR07 | Check Foundry upload and picker categories against the decoded file. Retain transparency and account for orientation before resizing. | Compare named JPEG, unnamed PNG, ICO and missing MIME. Compare two Levels. Cancel a Token choice. Check scope, native copy and focus. | [#1][1] [#2][2] [#9][9] [#17][17] [#19][19] [#21][21] [#27][27] [#38][38] [#45][45] [#57][57] |
 | FILE04 | HEIC/HEIF, JPEG XL, DNG/RAW, PSD, layered or HDR art and Live Photos · image/heic, image/heif, image/jxl, image/vnd.adobe.photoshop | AR01 CH01 FS02 | Offer an approved local still conversion if available. Otherwise explain export options. | Try rotated HEIC, layered file and unsupported decoder. Never upload by renaming. | [#57][57] |
@@ -90,6 +90,7 @@ Run `node scripts/check-paste-targets.js --html` and open `docs/attachments.html
 [23]: https://github.com/sayhiben/foundry-paste-eater/issues/23
 [24]: https://github.com/sayhiben/foundry-paste-eater/issues/24
 [27]: https://github.com/sayhiben/foundry-paste-eater/issues/27
+[30]: https://github.com/sayhiben/foundry-paste-eater/issues/30
 [31]: https://github.com/sayhiben/foundry-paste-eater/issues/31
 [33]: https://github.com/sayhiben/foundry-paste-eater/issues/33
 [35]: https://github.com/sayhiben/foundry-paste-eater/issues/35
