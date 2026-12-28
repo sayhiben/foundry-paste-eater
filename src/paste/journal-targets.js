@@ -16,7 +16,7 @@ function _clipboardRequireNoteCreation() {
 }
 
 function _clipboardCheckTextDestination(document) {
-  if (!_clipboardCanUserModifyDocument(document)) {
+  if (document.locked || !_clipboardCanUserModifyDocument(document)) {
     throw new Error("Every selected Token, Tile or Note must be editable to receive pasted text.");
   }
 
@@ -37,8 +37,8 @@ function _clipboardCheckTextDestination(document) {
   if (!isNote) {
     const pin = link?.noteId && canvas.scene.notes.get(link.noteId);
     if (!pin) _clipboardRequireNoteCreation();
-    else if (!_clipboardCanUserModifyDocument(pin)) {
-      throw new Error("You need permission to update every associated scene Note.");
+    else if (pin.locked || !_clipboardCanUserModifyDocument(pin)) {
+      throw new Error("Every associated scene Note must be unlocked and editable to receive pasted text.");
     }
   }
 }
