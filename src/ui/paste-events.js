@@ -54,6 +54,7 @@ const {_clipboardGetMediaKind} = require("../media");
 const {_clipboardHandleChatImageInputWithTextFallback, _clipboardWithChatUrlFallback, _clipboardChooseChatFile} = require("./chat");
 const {_clipboardTransferChoices, _clipboardChooseFile} = require("../paste/file-choice");
 const {resolveFilePicker, pastePickerFile} = require("./file-picker");
+const {documentSelector, pasteDocumentReference} = require("./document-references");
 
 const {pasteTarget, explainPasteRule} = require("../settings/paste-rules");
 
@@ -131,8 +132,11 @@ function _clipboardResolvePasteTarget(event) {
     target = active;
   } else if (active === owner.body || active === owner.documentElement || !active?.contains(target)) return null;
 
-  if (!_clipboardIsAvailableTarget(target) || COMPOSING_CONTROLS.has(target) ||
-      target.closest(NATIVE_CONTROLS) || path.some(node => node?.matches?.(NATIVE_CONTROLS))) return null;
+  if (!_clipboardIsAvailableTarget(target) || COMPOSING_CONTROLS.has(target)) return null;
+  const selector = documentSelector(target);
+  const typedSelect = selector && target.matches("select") ? target : null;
+  if ((typedSelect ? target.parentElement : target)?.closest(NATIVE_CONTROLS) ||
+      path.some(node => node !== typedSelect && node?.matches?.(NATIVE_CONTROLS))) return null;
   const modals = Array.from(owner.querySelectorAll('dialog[open], [aria-modal="true"]:not(dialog)'))
     .filter(_clipboardIsAvailableTarget);
   // Native top-layer dialogs take precedence over ordinary app overlays.
@@ -140,6 +144,7 @@ function _clipboardResolvePasteTarget(event) {
   const top = (hasModalSelector && modals.findLast(dialog => dialog.matches(":modal"))) ||
     modals.findLast(dialog => dialog.getAttribute("aria-modal") === "true");
   if (top && !top.contains(target) && !path.includes(top)) return null;
+  if (selector) return {target, selector};
 
   const artFieldTarget = _clipboardGetFocusedArtFieldTarget(target);
   const pdfFieldTarget = _clipboardGetFocusedPdfFieldTarget(target);
@@ -328,6 +333,7 @@ function _clipboardOnPaste(event) {
 
   const owner = _clipboardResolvePasteTarget(event);
   if (!owner) return;
+  if (owner.selector) return pasteDocumentReference(event, owner.selector);
   const {target, isChatTarget = false, isCanvasTarget = false, artFieldTarget,
     audioFieldTarget, pdfFieldTarget, playlistAudioTarget} = owner;
   if (isCanvasTarget && canvas?.drawings && canvas.activeLayer === canvas.drawings) {

@@ -11941,6 +11941,177 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/ui/document-references.js
+  var require_document_references = __commonJS({
+    "src/ui/document-references.js"(exports, module) {
+      var { _clipboardReadDataTransferText: read, _clipboardParseClipboardHtml } = require_transfer_text();
+      var { _clipboardHasPasteConflict, _clipboardExecutePasteWorkflow } = require_workflow_runner();
+      var fields = {
+        Scene: {
+          journal: { type: "JournalEntry" },
+          journalEntryPage: { type: "JournalEntryPage", parent: "journal" },
+          playlist: { type: "Playlist" },
+          playlistSound: { type: "PlaylistSound", parent: "playlist" }
+        },
+        Note: {
+          entryId: { type: "JournalEntry" },
+          pageId: { type: "JournalEntryPage", parent: "entryId" }
+        },
+        User: { character: { type: "Actor" } },
+        TableResult: { documentUuid: { single: true } },
+        RegionBehavior: {
+          "system.destinations": { type: "Region", behavior: "teleportToken", single: false },
+          "system.effects": { type: "ActiveEffect", behavior: "applyActiveEffect", single: false },
+          "system.uuid": { type: "Macro", behavior: "executeMacro", single: true }
+        }
+      };
+      var selectors = /* @__PURE__ */ new WeakMap();
+      function registerDocumentSelectors() {
+        for (const type of Object.keys(fields)) Hooks.on("render" + type + "Config", bindSelectors);
+      }
+      function writable(app, doc) {
+        const sheet = foundry.applications.sheets?.[doc?.documentName + "Config"];
+        return sheet && app instanceof sheet && app.rendered && !app.options?.form?.submitOnChange && doc === app.document && doc.id && (!doc.pack || game.packs.get(doc.pack)?.locked === false) && app.isEditable && (!doc.collection?.get || doc.collection.get(doc.id) === doc) && doc.canUserModify?.(game.user, "update", {});
+      }
+      function bindSelectors(app) {
+        const doc = app.document;
+        if (!writable(app, doc)) return;
+        for (const [name, rule] of Object.entries(fields[doc.documentName])) {
+          const tagged = rule.single !== void 0;
+          const tag = tagged ? "document-tags" : "select";
+          const field = app.element.querySelector(tag + '[name="' + name + '"]');
+          if (!field || field.disabled || rule.behavior && rule.behavior !== doc.type) continue;
+          const binding = { app, doc, field, rule, name };
+          if (tagged) {
+            const input = field.querySelector("input[type=text]");
+            if (input) selectors.set(input, binding);
+            continue;
+          }
+          if (selectors.has(field)) continue;
+          const owner = field.ownerDocument;
+          const button = owner.createElement("button");
+          button.type = "button";
+          button.className = "icon fa-solid fa-clipboard";
+          button.title = "Paste reference for " + rule.type.replace(/([a-z])([A-Z])/g, "$1 $2");
+          button.setAttribute("aria-label", button.title);
+          button.dataset.pasteReference = name;
+          const box = owner.createElement("input");
+          box.type = "text";
+          box.hidden = true;
+          box.placeholder = "Paste a UUID or document link";
+          box.setAttribute("aria-label", button.title);
+          const close = () => {
+            box.hidden = true;
+            box.value = "";
+            field.focus();
+          };
+          button.addEventListener("click", () => {
+            if (!box.hidden) return close();
+            box.hidden = false;
+            box.focus();
+          });
+          box.addEventListener("keydown", (event) => {
+            if (!["Escape", "Enter"].includes(event.key)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            close();
+          });
+          field.after(button, box);
+          selectors.set(field, binding);
+          selectors.set(box, { ...binding, close });
+        }
+      }
+      function documentSelector(target) {
+        const binding = selectors.get(target);
+        if (!binding) return null;
+        const { app, doc, field, rule, name } = binding;
+        if (!writable(app, doc) || !app.element.contains(field) || !app.element.contains(target) || name !== field.getAttribute("name") || field.disabled || field.closest("[hidden], [inert], :disabled, [readonly]") || field.checkVisibility?.({ visibilityProperty: true }) === false) return null;
+        if (doc.documentName === "TableResult" && app.form?.elements.type?.value !== "document") return null;
+        if (rule.single !== void 0 && (!field.contains(target) || target.value || field.editable === false || field.single !== rule.single || field.type && field.type !== rule.type || rule.behavior && rule.behavior !== doc.type)) return null;
+        const key = rule.parent && app.form.elements[rule.parent]?.value;
+        const parent = key && (rule.parent === "playlist" ? game.playlists : game.journal).get(key);
+        if (rule.parent && !parent) return null;
+        return { ...binding, target, parent, before: JSON.stringify([field.value, target.value]) };
+      }
+      function readReference(transfer) {
+        if (transfer?.files?.length || Array.from(transfer?.items || []).some((item) => item.kind === "file")) return null;
+        const text = read(transfer, "text/plain").trim();
+        const html = read(transfer, "text/html");
+        if (text.length > 2048 || html.length > 16384 || read(transfer, "text/uri-list")) return null;
+        const link = /^@UUID\[([^\]]+)\](?:\{[^{}\r\n]*\})?$/.exec(text);
+        let uuid = link?.[1] || text;
+        let type;
+        if (text.startsWith("{")) {
+          try {
+            const data = JSON.parse(text);
+            if (typeof data.type !== "string" || typeof data.uuid !== "string" || Object.keys(data).length !== 2) return null;
+            ({ uuid, type } = data);
+          } catch {
+            return null;
+          }
+        }
+        if (html) {
+          const fragment = _clipboardParseClipboardHtml(html);
+          const links = fragment.querySelectorAll("a[data-uuid]");
+          if (links.length !== 1 || fragment.textContent.trim() !== links[0].textContent.trim() || fragment.querySelector("img, video, audio, iframe, a:not([data-uuid])")) return null;
+          const id = links[0].dataset.uuid;
+          if (uuid && uuid !== id && (link || type || /^(?:\.|[A-Z]\w*\.)/.test(text) || text !== fragment.textContent.trim())) return null;
+          uuid = id;
+        }
+        if (!/^(?:\.{1,6}[\w-]+|[A-Z]\w*\.[\w-]+)(?:\.[\w-]+)*$/.test(uuid)) return null;
+        return { uuid, type };
+      }
+      function readable(doc) {
+        return Boolean(doc?.id && doc.visible !== false && doc.testUserPermission?.(game.user, "OBSERVER") && (!doc.collection?.get || doc.collection.get(doc.id) === doc));
+      }
+      async function stageReference(state, { uuid, type }) {
+        const { field, doc, target, rule, parent } = state;
+        const relative = parent || doc;
+        if (parent && !readable(parent)) return false;
+        if (uuid.startsWith("Compendium.")) {
+          if (rule.single === void 0) return false;
+          const pack = game.packs.get(uuid.split(".").slice(1, 3).join("."));
+          if (!pack?.visible || !pack.testUserPermission(game.user, "OBSERVER")) return false;
+        }
+        const ref = await foundry.utils.fromUuid(uuid, { relative });
+        if (!readable(ref) || type && ref.documentName !== type || ref.parent && !readable(ref.parent) || rule.type && ref.documentName !== rule.type || parent && (ref.parent !== parent || !readable(parent)) || !uuid.startsWith(".") && ref.uuid !== uuid) return false;
+        const current = documentSelector(target);
+        if (!current || current.field !== field || current.doc !== doc || current.parent !== parent || current.before !== state.before || target.ownerDocument.activeElement !== target) return false;
+        if (rule.single === void 0) {
+          if (ref.pack || !Array.from(field.options).some((option) => option.value === ref.id && !option.matches(":disabled") && !option.closest("optgroup[disabled]"))) return false;
+          field.value = ref.id;
+          const InputEvent = field.ownerDocument.defaultView.Event;
+          field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+          field.dispatchEvent(new InputEvent("change", { bubbles: true }));
+          state.close?.();
+        } else if (rule.single) field.value = ref.uuid;
+        else {
+          const values = field.value;
+          if (!Array.isArray(values) || values.includes(ref.uuid) || values.length >= field.max) return false;
+          field.value = [...values, ref.uuid];
+        }
+        return true;
+      }
+      function pasteDocumentReference(event, state) {
+        const options = { respectCopiedObjects: false };
+        if (_clipboardHasPasteConflict(options)) return;
+        const reference = readReference(event.clipboardData);
+        if (!reference) return;
+        event.preventDefault();
+        event.stopPropagation();
+        return _clipboardExecutePasteWorkflow(async () => {
+          try {
+            if (await stageReference(state, reference)) return true;
+          } catch {
+          }
+          ui.notifications.warn("Choose one readable reference matching this field and its selected parent.");
+          return false;
+        }, options);
+      }
+      module.exports = { registerDocumentSelectors, documentSelector, pasteDocumentReference };
+    }
+  });
+
   // src/canvas/drawing-text.js
   var require_drawing_text = __commonJS({
     "src/canvas/drawing-text.js"(exports, module) {
@@ -12134,6 +12305,7 @@ var FoundryPasteEaterRuntime = (() => {
       var { _clipboardHandleChatImageInputWithTextFallback, _clipboardWithChatUrlFallback, _clipboardChooseChatFile } = require_chat2();
       var { _clipboardTransferChoices, _clipboardChooseFile } = require_file_choice();
       var { resolveFilePicker, pastePickerFile } = require_file_picker();
+      var { documentSelector, pasteDocumentReference } = require_document_references();
       var { pasteTarget, explainPasteRule } = require_paste_rules();
       function _clipboardConsumePasteEvent(event) {
         event.preventDefault();
@@ -12206,11 +12378,15 @@ var FoundryPasteEaterRuntime = (() => {
         if (target === owner.body || target === owner.documentElement || target.contains(active)) {
           target = active;
         } else if (active === owner.body || active === owner.documentElement || !active?.contains(target)) return null;
-        if (!_clipboardIsAvailableTarget(target) || COMPOSING_CONTROLS.has(target) || target.closest(NATIVE_CONTROLS) || path.some((node) => node?.matches?.(NATIVE_CONTROLS))) return null;
+        if (!_clipboardIsAvailableTarget(target) || COMPOSING_CONTROLS.has(target)) return null;
+        const selector = documentSelector(target);
+        const typedSelect = selector && target.matches("select") ? target : null;
+        if ((typedSelect ? target.parentElement : target)?.closest(NATIVE_CONTROLS) || path.some((node) => node !== typedSelect && node?.matches?.(NATIVE_CONTROLS))) return null;
         const modals = Array.from(owner.querySelectorAll('dialog[open], [aria-modal="true"]:not(dialog)')).filter(_clipboardIsAvailableTarget);
         const hasModalSelector = owner.defaultView?.CSS?.supports?.("selector(:modal)");
         const top = hasModalSelector && modals.findLast((dialog) => dialog.matches(":modal")) || modals.findLast((dialog) => dialog.getAttribute("aria-modal") === "true");
         if (top && !top.contains(target) && !path.includes(top)) return null;
+        if (selector) return { target, selector };
         const artFieldTarget = _clipboardGetFocusedArtFieldTarget(target);
         const pdfFieldTarget = _clipboardGetFocusedPdfFieldTarget(target);
         const audioFieldTarget = _clipboardGetFocusedAudioFieldTarget(target);
@@ -12373,6 +12549,7 @@ var FoundryPasteEaterRuntime = (() => {
         }
         const owner = _clipboardResolvePasteTarget(event);
         if (!owner) return;
+        if (owner.selector) return pasteDocumentReference(event, owner.selector);
         const {
           target,
           isChatTarget = false,
@@ -12980,6 +13157,7 @@ var FoundryPasteEaterRuntime = (() => {
       Hooks.once("init", function() {
         settings._clipboardRegisterSettings();
         Hooks.on("renderFilePicker", require_file_picker().bindFilePicker);
+        require_document_references().registerDocumentSelectors();
         Hooks.on("getSceneControlButtons", uiHandlers._clipboardAddSceneControlButtons);
         Hooks.on("renderDrawingPalette", fieldTargets._clipboardOnRenderDrawingPalette);
         Hooks.on("renderDocumentSheetV2", fieldTargets._clipboardOnRenderPortrait);
