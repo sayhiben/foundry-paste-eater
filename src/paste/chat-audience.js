@@ -1,15 +1,32 @@
 const {_clipboardEscapeHtml, _clipboardLog} = require("../diagnostics");
+const {_clipboardGetChatRootFromTarget} = require("../clipboard");
 const {_clipboardExecutePasteWorkflow} = require("./workflow-runner");
 
-// Read the live editor, including pop-outs. ProseMirror's hidden value may lag behind typing.
-function _clipboardGetChatDraft(target) {
+// Paste routing and draft protection must agree on one composer. ProseMirror's
+// hidden value may lag behind typing, and the form can contain other controls.
+function _clipboardResolveChatComposer(target) {
+  const form = target?.closest?.("form, .chat-form, #chat-form");
   const container = target?.closest?.("#chat-message")
-    || (target?.ownerDocument || document).getElementById("chat-message")
-    || target;
-  const editor = container?.querySelector?.('[contenteditable="true"], textarea')
-    || container?.closest?.('textarea, input, [contenteditable="true"]');
+    || form?.querySelector("#chat-message")
+    || form?.querySelector("prose-mirror")
+    || (target?.ownerDocument || document).getElementById("chat-message");
+  if (container) {
+    const editable = '[contenteditable="true"], [contenteditable="plaintext-only"]';
+    const editor = container.matches(`textarea, ${editable}`) ? container
+      : container.querySelector('.ProseMirror[contenteditable="true"]') || container.querySelector(editable);
+    return {container, editor};
+  }
+  // Legacy chat forms can have a single textarea without an editor ID.
+  const root = _clipboardGetChatRootFromTarget(target);
+  const fields = root?.querySelectorAll("textarea");
+  if (root?.matches("textarea")) return {container: root, editor: root};
+  return {container: root, editor: fields?.length === 1 ? fields[0] : null};
+}
+
+function _clipboardGetChatDraft(target) {
+  const {container, editor} = _clipboardResolveChatComposer(target);
   // A detached/rebuilding ProseMirror element is not evidence of an empty draft.
-  if (!editor) return container?.id === "chat-message" ? null : "";
+  if (!editor) return container?.matches?.("#chat-message, prose-mirror") ? null : "";
   const text = editor.value ?? editor.innerText ?? editor.textContent;
   const draft = text.replaceAll("\u00a0", " ").trim();
   if (draft) return draft;
@@ -130,6 +147,7 @@ function _clipboardRunChatWorkflow(target, action, event) {
 }
 
 module.exports = {
+  _clipboardResolveChatComposer,
   _clipboardGetChatDraft,
   _clipboardGetChatAudience,
   _clipboardIsPrivateChatAudience,
