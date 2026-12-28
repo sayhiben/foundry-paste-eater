@@ -8280,10 +8280,11 @@ var FoundryPasteEaterRuntime = (() => {
           }, { classes: ["foundry-paste-eater-svg-dialog"], width: 520 }).render(true);
         }).finally(() => focus?.isConnected && focus.focus({ preventScroll: true }));
       }
-      async function prepareVisualFile(file) {
+      async function prepareVisualFile(file, { allowPrompt = true } = {}) {
         const blob = await verifyLocalFile(file);
         if (_clipboardNormalizeMimeType(blob.type) !== "image/svg+xml") return blob;
         const mode = svgMode();
+        if (mode === "ask" && !allowPrompt) return null;
         const output = mode === "ask" ? await chooseSvgOutput() : mode;
         if (output === null) return null;
         if (!["svg", "png"].includes(output) || !allowsOutput(output) || mode !== svgMode()) {
@@ -13169,7 +13170,7 @@ var FoundryPasteEaterRuntime = (() => {
           return canUpload() && current() && ["source", "target", "bucket"].every((key) => destination[key] === now[key]);
         };
         if (!valid()) return null;
-        const file = uploadContext === "document-art" ? await prepareVisualFile(blob) : await verifyLocalFile(blob, kind === "pdf" ? "PDF" : "audio");
+        const file = uploadContext === "document-art" ? await prepareVisualFile(blob, { allowPrompt: false }) : await verifyLocalFile(blob, kind === "pdf" ? "PDF" : "audio");
         if (!file || !valid()) return null;
         checkOutput(file);
         await _clipboardCreateFolderIfMissing(destination);
@@ -13245,6 +13246,8 @@ var FoundryPasteEaterRuntime = (() => {
   var require_document_draft = __commonJS({
     "src/ui/document-draft.js"(exports, module) {
       var { allowTransfer } = require_budgets();
+      var { svgMode } = require_svg();
+      var { _clipboardGetFileExtension } = require_media();
       var { documentFile, canUpload } = require_document_files();
       var { _clipboardHasPasteConflict } = require_workflow_runner();
       var { _clipboardReadDataTransferText } = require_transfer_text();
@@ -13280,6 +13283,13 @@ var FoundryPasteEaterRuntime = (() => {
         create.textContent = action;
         input.placeholder = kinds.includes("text") ? "Paste text, a link or one local file" : "Paste one local file";
         let file;
+        const declineSvgChoice = () => {
+          if (!file || _clipboardGetFileExtension(file.blob) !== "svg" || svgMode() !== "ask") return false;
+          file = null;
+          create.disabled = true;
+          status.textContent = "Export a PNG or ask the GM to set SVG upload format to Keep SVG or Transparent PNG, then paste again.";
+          return true;
+        };
         const update = () => {
           const text = kinds.includes("text") && input.value.trim();
           status.textContent = file ? file.kind + " \xB7 " + file.blob.name : text ? "Text page" : "";
@@ -13310,6 +13320,7 @@ var FoundryPasteEaterRuntime = (() => {
               return;
             }
             file = candidate;
+            if (declineSvgChoice()) return;
           } else if (kinds.includes("text")) {
             input.value = plain || _clipboardExtractTextFromHtml(_clipboardReadDataTransferText(data, "text/html"));
           }
@@ -13318,7 +13329,7 @@ var FoundryPasteEaterRuntime = (() => {
         dialog.addEventListener("close", () => dialog.remove(), { once: true });
         cancel.addEventListener("click", () => dialog.close());
         create.addEventListener("click", async () => {
-          if (create.disabled || _clipboardHasPasteConflict({ respectCopiedObjects: false })) return;
+          if (create.disabled || declineSvgChoice() || _clipboardHasPasteConflict({ respectCopiedObjects: false })) return;
           const valid = () => dialog.open && button.isConnected && current();
           const draft = { name: field.value.trim(), text: input.value, file };
           create.disabled = cancel.disabled = input.disabled = field.disabled = true;

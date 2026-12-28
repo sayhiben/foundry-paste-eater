@@ -1,4 +1,6 @@
 const {allowTransfer} = require("../storage/budgets");
+const {svgMode} = require("../storage/svg");
+const {_clipboardGetFileExtension} = require("../media");
 const {documentFile, canUpload} = require("../paste/document-files");
 const {_clipboardHasPasteConflict} = require("../paste/workflow-runner");
 const {_clipboardReadDataTransferText} = require("../transfer-text");
@@ -40,6 +42,14 @@ function openDraft(button, {title, destination, action, name, current, kinds, sa
   create.textContent = action;
   input.placeholder = kinds.includes("text") ? "Paste text, a link or one local file" : "Paste one local file";
   let file;
+  // A legacy format dialog cannot take focus above this native modal.
+  const declineSvgChoice = () => {
+    if (!file || _clipboardGetFileExtension(file.blob) !== "svg" || svgMode() !== "ask") return false;
+    file = null;
+    create.disabled = true;
+    status.textContent = "Export a PNG or ask the GM to set SVG upload format to Keep SVG or Transparent PNG, then paste again.";
+    return true;
+  };
   const update = () => {
     const text = kinds.includes("text") && input.value.trim();
     status.textContent = file ? file.kind + " · " + file.blob.name : text ? "Text page" : "";
@@ -70,6 +80,7 @@ function openDraft(button, {title, destination, action, name, current, kinds, sa
         return;
       }
       file = candidate;
+      if (declineSvgChoice()) return;
     } else if (kinds.includes("text")) {
       input.value = plain || _clipboardExtractTextFromHtml(_clipboardReadDataTransferText(data, "text/html"));
     }
@@ -78,7 +89,7 @@ function openDraft(button, {title, destination, action, name, current, kinds, sa
   dialog.addEventListener("close", () => dialog.remove(), {once: true});
   cancel.addEventListener("click", () => dialog.close());
   create.addEventListener("click", async () => {
-    if (create.disabled || _clipboardHasPasteConflict({respectCopiedObjects: false})) return;
+    if (create.disabled || declineSvgChoice() || _clipboardHasPasteConflict({respectCopiedObjects: false})) return;
     const valid = () => dialog.open && button.isConnected && current();
     const draft = {name: field.value.trim(), text: input.value, file};
     create.disabled = cancel.disabled = input.disabled = field.disabled = true;

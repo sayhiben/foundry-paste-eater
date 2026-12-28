@@ -19,10 +19,12 @@ function chooseSvgOutput() {
   }).finally(() => focus?.isConnected && focus.focus({preventScroll: true}));
 }
 
-async function prepareVisualFile(file) {
+async function prepareVisualFile(file, {allowPrompt = true} = {}) {
   const blob = await verifyLocalFile(file);
   if (_clipboardNormalizeMimeType(blob.type) !== "image/svg+xml") return blob;
   const mode = svgMode();
+  // Settings can change while the file is being verified.
+  if (mode === "ask" && !allowPrompt) return null;
   const output = mode === "ask" ? await chooseSvgOutput() : mode;
   if (output === null) return null;
   if (!["svg", "png"].includes(output) || !allowsOutput(output) || mode !== svgMode()) {

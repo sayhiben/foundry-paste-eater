@@ -1,3 +1,4 @@
+import {readFileSync} from "node:fs";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {loadRuntime} from "./runtime-env.js";
 import {createDataTransfer, flush} from "./spec-helpers.js";
@@ -42,6 +43,68 @@ describe("JO01 JO02 JO03 DI07 FILE01 FILE07 FILE08 FILE10 explicit Journal creat
   afterEach(() => {
     delete window.HTMLDialogElement.prototype.showModal;
     delete window.HTMLDialogElement.prototype.close;
+  });
+
+  const svg = () => new File([readFileSync("test/assets/test-token.svg")], "test-token.svg", {type: "image/svg+xml"});
+  const setMode = mode => game.settings.set("foundry-paste-eater", "svg-upload-mode", mode);
+
+  it.each([".category", ".directory-header"])("FILE06 keeps SVG cancellation and retry available in %s", async selector => {
+    render();
+    env.onHandlers.renderDocumentDirectory(directory, root);
+    await setMode("ask");
+    action(selector);
+    paste([svg()]);
+    expect(create().disabled).toBe(true);
+    expect(dialog().querySelector('[role="status"]').textContent).toContain("Export a PNG");
+    expect(dialog().dispatchEvent(new Event("cancel", {cancelable: true}))).toBe(true);
+    dialog().querySelector("button").click();
+    expect(dialog()).toBeNull();
+    expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+    expect(directory.documentClass.create).not.toHaveBeenCalled();
+    expect(entry.createEmbeddedDocuments).not.toHaveBeenCalled();
+
+    await setMode("svg");
+    action(selector);
+    paste([svg()]);
+    create().click();
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(env.dialogInstances).toHaveLength(0);
+    expect(env.MockFilePicker.upload).toHaveBeenCalledTimes(1);
+    expect(directory.documentClass.create).toHaveBeenCalledTimes(selector === ".directory-header" ? 1 : 0);
+    expect(entry.createEmbeddedDocuments).toHaveBeenCalledTimes(selector === ".category" ? 1 : 0);
+  });
+
+  it("rechecks SVG choice before submission and allows a replacement in the same draft", async () => {
+    render();
+    action("footer");
+    paste([svg()]);
+    expect(create().disabled).toBe(false);
+    await setMode("ask");
+    create().click();
+    await flush();
+    expect(env.dialogInstances).toHaveLength(0);
+    expect(dialog().querySelector("button").disabled).toBe(false);
+    expect(dialog().textContent).toContain("Export a PNG");
+    expect(create().disabled).toBe(true);
+    expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+    paste([file("art.png", "image/png")]);
+    create().click();
+    await flush();
+    expect(env.MockFilePicker.upload).toHaveBeenCalledTimes(1);
+    expect(entry.createEmbeddedDocuments).toHaveBeenCalledTimes(1);
+  });
+
+  it("never opens a nested SVG prompt if the mode changes during validation", async () => {
+    render();
+    action("footer");
+    paste([svg()]);
+    create().click();
+    await setMode("ask");
+    await flush();
+    expect(env.dialogInstances).toHaveLength(0);
+    expect(dialog()).toBeNull();
+    expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+    expect(entry.createEmbeddedDocuments).not.toHaveBeenCalled();
   });
 
   it.each([["intro.pdf", "application/pdf", "pdf"], ["still.gif", "image/gif", "image"],
