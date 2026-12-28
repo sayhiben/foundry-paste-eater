@@ -198,16 +198,23 @@ function _clipboardExtractAudioUrlFromText(text, {explicitAudioContext = false} 
   return url && _clipboardLooksLikeAudioUrl(url, {explicitAudioContext}) ? url : null;
 }
 
-function _clipboardExtractImageUrlFromHtml(html) {
+function visualSourceFromHtml(html) {
   if (!html?.trim()) return null;
 
   const documentFragment = _clipboardParseClipboardHtml(html);
   // A video poster or page thumbnail is not the supplied recording.
-  const mediaElement = documentFragment.querySelector("video[src], video source[src]") ||
-    (!documentFragment.querySelector("video, audio") && documentFragment.querySelector("img[src]"));
-  if (mediaElement) return _clipboardParseSupportedUrl(mediaElement.getAttribute("src")?.trim());
+  const video = documentFragment.querySelector("video[src], video source[src]");
+  const mediaElement = video || (!documentFragment.querySelector("video, audio") && documentFragment.querySelector("img[src]"));
+  if (mediaElement) {
+    const url = _clipboardParseSupportedUrl(mediaElement.getAttribute("src")?.trim());
+    return video ? {url, video: true} : {url};
+  }
   const link = _clipboardParseSupportedUrl(documentFragment.querySelector("a[href]")?.getAttribute("href"));
-  return link && _clipboardGetMediaKind({src: link}) ? link : null;
+  return link && _clipboardGetMediaKind({src: link}) ? {url: link} : null;
+}
+
+function _clipboardExtractImageUrlFromHtml(html) {
+  return visualSourceFromHtml(html)?.url || null;
 }
 
 function _clipboardExtractPdfUrlFromHtml(html) {
@@ -253,7 +260,8 @@ function _clipboardGetUrlBackedImageInputCandidate(
 ) {
   const fallbackText = plainText || "";
   const trimmedPlainText = fallbackText.trim();
-  const htmlUrl = _clipboardExtractImageUrlFromHtml(html);
+  const htmlSource = visualSourceFromHtml(html);
+  const htmlUrl = htmlSource?.url;
   const uriListUrl = !htmlUrl && _clipboardExtractImageUrlFromUriList(uriList);
   if (uriListUrl) {
     return {
@@ -268,7 +276,7 @@ function _clipboardGetUrlBackedImageInputCandidate(
   if (htmlUrl) {
     return {
       imageInput: {
-        url: htmlUrl,
+        ...htmlSource,
         explicitMedia: true,
         text: fallbackText || htmlUrl,
       },
