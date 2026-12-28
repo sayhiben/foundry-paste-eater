@@ -1,6 +1,26 @@
-const {_clipboardReadDataTransferText} = require("../transfer-text");
+const {_clipboardParseClipboardHtml, _clipboardReadDataTransferText} = require("../transfer-text");
 const {_clipboardGetSetting} = require("../settings/schema");
 const {_clipboardGetMediaKind} = require("../media");
+
+// A discussion or shared post can carry an unrelated thumbnail, a hosted
+// video rendition, or a link to another site. None is consent to import it.
+const SOCIAL_HOSTS = [
+  "reddit.com", "redd.it", "redditmedia.com", "redditstatic.com",
+  "x.com", "twitter.com", "twimg.com", "bsky.app", "bsky.social", "bsky.network",
+  "mastodon.social", "threads.net", "threads.com", "facebook.com", "fb.com", "fb.watch",
+  "fbcdn.net", "instagram.com", "cdninstagram.com", "tiktok.com", "tiktokcdn.com",
+  "pinterest.com", "pin.it", "pinimg.com", "linkedin.com", "lnkd.in", "licdn.com",
+  "discord.com", "discordapp.com", "discordapp.net", "slack.com", "slack-files.com", "slack-edge.com",
+];
+
+function matchesHost(host, domains) {
+  return domains.some(domain => host === domain || host.endsWith("." + domain));
+}
+
+function isPost(host, path) {
+  return matchesHost(host, SOCIAL_HOSTS) ||
+    /^\/(?:@[^/]+(?:\/|$)|users\/[^/]+\/statuses\/|(?:notice|notes|objects|statuses)\/[^/]+)/i.test(path);
+}
 
 const PRIVATE_HOST = /(?:^|\.)(?:localhost|local|internal|lan|home|onion|arpa|drive\.google\.com|docs\.google\.com|calendar\.google\.com|dropbox\.com|sharepoint\.com|onedrive\.live\.com|1drv\.ms|icloud\.com|box\.com|discord\.gg|meet\.google\.com|zoom\.us|teams\.microsoft\.com|mega\.nz|bit\.ly|t\.co|tinyurl\.com)$/i;
 const PRIVATE_PATH = /(?:^|\/)(?:invite|invites|invitation|join|share|shared|private|calendar|login|oauth|authorize|reset|s|scl|wopi)(?:\/|$)/i;
@@ -25,7 +45,7 @@ function isPrivateLink(value) {
   if (url.origin === globalThis.location?.origin && /^\/(?:modules|systems|icons|sounds)\//.test(path)) return false;
   const host = url.hostname.replace(/\.$/, "");
   return url.protocol !== "https:" || Boolean(url.port) || !host.includes(".") ||
-    host.startsWith("[") || /^[0-9.]+$/.test(host) || PRIVATE_HOST.test(host);
+    host.startsWith("[") || /^[0-9.]+$/.test(host) || PRIVATE_HOST.test(host) || isPost(host, path);
 }
 
 // Page checks only apply to blank public chat. Direct files have an explicit
@@ -45,13 +65,29 @@ function publicLinkAction(input) {
 // rasterized image. Decide on the original link before choosing a flavor.
 function protectedTransferLink(transfer) {
   const plain = _clipboardReadDataTransferText(transfer, "text/plain").trim();
-  if (plain && !/^https?:\/\/\S+$/i.test(plain)) return null;
-  const uris = _clipboardReadDataTransferText(transfer, "text/uri-list").split(/\r?\n/).filter(line => line && !line.startsWith("#"));
-  if (uris.length > 1) return null;
-  for (const value of [plain, ...uris]) {
-    if (/^https?:\/\/\S+$/i.test(value) && isPrivateLink(value)) return value;
+  const urls = plain.match(/https?:\/\/[^\s<>"']+/gi) || [];
+  const uris = _clipboardReadDataTransferText(transfer, "text/uri-list").split(/\r?\n/)
+    .map(line => line.trim()).filter(line => line && !line.startsWith("#"));
+  const candidates = [...urls, ...uris];
+  const html = _clipboardReadDataTransferText(transfer, "text/html");
+  let visible;
+  if (html && /<(?:a|iframe|video|audio|img|source)\b/i.test(html)) {
+    const fragment = _clipboardParseClipboardHtml(html);
+    visible = fragment.textContent.trim();
+    for (const tag of fragment.querySelectorAll("a[href], iframe[src], video[src], audio[src], img[src], source[src]")) {
+      candidates.push((tag.getAttribute("href") ?? tag.getAttribute("src")).trim());
+    }
   }
-  return null;
+  const link = candidates.find(value => /^https?:\/\/\S+$/i.test(value) && isPrivateLink(value));
+  if (!link) return null;
+  // Leave prose, selections and ambiguous lists with the editor. Never
+  // replace the visible text with a different URL from a hidden anchor.
+  if ((plain && plain !== link) || uris.length > 1 || (visible && visible !== link)) {
+    // A fragment on an otherwise public citation keeps its ordinary prose
+    // behavior. A standalone fragment URL still never triggers a lookup.
+    return isPrivateLink(link.split("#", 1)[0]) || null;
+  }
+  return link;
 }
 
 module.exports = {isPrivateLink, publicLinkAction, protectedTransferLink};

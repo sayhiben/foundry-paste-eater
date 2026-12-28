@@ -2546,16 +2546,63 @@ var FoundryPasteEaterRuntime = (() => {
           return deniedValue;
         }
       }
-      module.exports = { _clipboardReadDataTransferText };
+      function _clipboardParseClipboardHtml(html) {
+        const template = document.createElement("template");
+        template.innerHTML = html;
+        for (const node of template.content.querySelectorAll("script, style, noscript, title")) node.remove();
+        return template.content;
+      }
+      module.exports = { _clipboardParseClipboardHtml, _clipboardReadDataTransferText };
     }
   });
 
   // src/storage/link-policy.js
   var require_link_policy = __commonJS({
     "src/storage/link-policy.js"(exports, module) {
-      var { _clipboardReadDataTransferText } = require_transfer_text();
+      var { _clipboardParseClipboardHtml, _clipboardReadDataTransferText } = require_transfer_text();
       var { _clipboardGetSetting } = require_schema();
       var { _clipboardGetMediaKind } = require_media();
+      var SOCIAL_HOSTS = [
+        "reddit.com",
+        "redd.it",
+        "redditmedia.com",
+        "redditstatic.com",
+        "x.com",
+        "twitter.com",
+        "twimg.com",
+        "bsky.app",
+        "bsky.social",
+        "bsky.network",
+        "mastodon.social",
+        "threads.net",
+        "threads.com",
+        "facebook.com",
+        "fb.com",
+        "fb.watch",
+        "fbcdn.net",
+        "instagram.com",
+        "cdninstagram.com",
+        "tiktok.com",
+        "tiktokcdn.com",
+        "pinterest.com",
+        "pin.it",
+        "pinimg.com",
+        "linkedin.com",
+        "lnkd.in",
+        "licdn.com",
+        "discord.com",
+        "discordapp.com",
+        "discordapp.net",
+        "slack.com",
+        "slack-files.com",
+        "slack-edge.com"
+      ];
+      function matchesHost(host, domains) {
+        return domains.some((domain) => host === domain || host.endsWith("." + domain));
+      }
+      function isPost(host, path) {
+        return matchesHost(host, SOCIAL_HOSTS) || /^\/(?:@[^/]+(?:\/|$)|users\/[^/]+\/statuses\/|(?:notice|notes|objects|statuses)\/[^/]+)/i.test(path);
+      }
       var PRIVATE_HOST = /(?:^|\.)(?:localhost|local|internal|lan|home|onion|arpa|drive\.google\.com|docs\.google\.com|calendar\.google\.com|dropbox\.com|sharepoint\.com|onedrive\.live\.com|1drv\.ms|icloud\.com|box\.com|discord\.gg|meet\.google\.com|zoom\.us|teams\.microsoft\.com|mega\.nz|bit\.ly|t\.co|tinyurl\.com)$/i;
       var PRIVATE_PATH = /(?:^|\/)(?:invite|invites|invitation|join|share|shared|private|calendar|login|oauth|authorize|reset|s|scl|wopi)(?:\/|$)/i;
       function isPrivateLink(value) {
@@ -2574,7 +2621,7 @@ var FoundryPasteEaterRuntime = (() => {
         }
         if (url.origin === globalThis.location?.origin && /^\/(?:modules|systems|icons|sounds)\//.test(path)) return false;
         const host = url.hostname.replace(/\.$/, "");
-        return url.protocol !== "https:" || Boolean(url.port) || !host.includes(".") || host.startsWith("[") || /^[0-9.]+$/.test(host) || PRIVATE_HOST.test(host);
+        return url.protocol !== "https:" || Boolean(url.port) || !host.includes(".") || host.startsWith("[") || /^[0-9.]+$/.test(host) || PRIVATE_HOST.test(host) || isPost(host, path);
       }
       function publicLinkAction(input) {
         if (!input?.url || input.blob) return "file";
@@ -2587,13 +2634,24 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function protectedTransferLink(transfer) {
         const plain = _clipboardReadDataTransferText(transfer, "text/plain").trim();
-        if (plain && !/^https?:\/\/\S+$/i.test(plain)) return null;
-        const uris = _clipboardReadDataTransferText(transfer, "text/uri-list").split(/\r?\n/).filter((line) => line && !line.startsWith("#"));
-        if (uris.length > 1) return null;
-        for (const value of [plain, ...uris]) {
-          if (/^https?:\/\/\S+$/i.test(value) && isPrivateLink(value)) return value;
+        const urls = plain.match(/https?:\/\/[^\s<>"']+/gi) || [];
+        const uris = _clipboardReadDataTransferText(transfer, "text/uri-list").split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith("#"));
+        const candidates = [...urls, ...uris];
+        const html = _clipboardReadDataTransferText(transfer, "text/html");
+        let visible;
+        if (html && /<(?:a|iframe|video|audio|img|source)\b/i.test(html)) {
+          const fragment = _clipboardParseClipboardHtml(html);
+          visible = fragment.textContent.trim();
+          for (const tag of fragment.querySelectorAll("a[href], iframe[src], video[src], audio[src], img[src], source[src]")) {
+            candidates.push((tag.getAttribute("href") ?? tag.getAttribute("src")).trim());
+          }
         }
-        return null;
+        const link = candidates.find((value) => /^https?:\/\/\S+$/i.test(value) && isPrivateLink(value));
+        if (!link) return null;
+        if (plain && plain !== link || uris.length > 1 || visible && visible !== link) {
+          return isPrivateLink(link.split("#", 1)[0]) || null;
+        }
+        return link;
       }
       module.exports = { isPrivateLink, publicLinkAction, protectedTransferLink };
     }
@@ -5207,12 +5265,7 @@ var FoundryPasteEaterRuntime = (() => {
       function _clipboardEscapeHtml(text) {
         return foundry.utils.escapeHTML(text || "");
       }
-      function _clipboardParseClipboardHtml(html) {
-        const template = document.createElement("template");
-        template.innerHTML = html;
-        for (const node of template.content.querySelectorAll("script, style, noscript, title")) node.remove();
-        return template.content;
-      }
+      var { _clipboardParseClipboardHtml } = require_transfer_text();
       function _clipboardExtractTextFromHtml(html) {
         if (!html?.trim()) return "";
         const body = _clipboardParseClipboardHtml(html);
@@ -9245,6 +9298,7 @@ var FoundryPasteEaterRuntime = (() => {
           } }];
           try {
             const data = {
+              "text/html": await _clipboardReadClipboardText(group, "text/html"),
               "text/plain": await _clipboardReadClipboardText(group, "text/plain"),
               "text/uri-list": await _clipboardReadClipboardText(group, "text/uri-list")
             };
@@ -10291,7 +10345,7 @@ var FoundryPasteEaterRuntime = (() => {
         const { isPrivateLink, protectedTransferLink } = require_link_policy();
         const protectedUrl = protectedTransferLink(event.clipboardData);
         if (protectedUrl) {
-          if (!isChatTarget || !_clipboardCanUseChatMedia() || _clipboardHasPasteConflict({ respectCopiedObjects: false })) return;
+          if (protectedUrl === true || !isChatTarget || !_clipboardCanUseChatMedia() || _clipboardHasPasteConflict({ respectCopiedObjects: false })) return;
           if (_clipboardGetChatDraft(target) !== "") return;
           void _clipboardRunChatWorkflow(target, (audience) => _clipboardHandleChatImageInputWithTextFallback({ url: protectedUrl }, target, audience), event);
           return;

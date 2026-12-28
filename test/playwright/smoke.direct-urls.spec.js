@@ -690,3 +690,28 @@ test("URL02 refuses a redirect without following the private destination", async
     await cleanupClipboardRun(page, run);
   }
 });
+
+test("URL06 keeps a gallery link instead of importing its companion PNG", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  const previous = await setModuleSettings(page, {"public-link-checks": "approved", "public-link-hosts": "reddit.com"});
+  const link = "https://reddit.com/gallery/42";
+  const preview = "https://preview.example.test/image.png";
+  let requests = 0;
+  const intercept = route => { requests++; return route.abort(); };
+  await page.route(link, intercept);
+  await page.route(preview, intercept);
+  try {
+    const chat = await focusChatInput(page);
+    const before = await getStateSnapshot(page);
+    await dispatchMixedPaste(page, {targetSelector: chat, filename: "test-token.png", mimeType: "image/png",
+      text: link, html: '<a href="' + link + '"><img src="' + preview + '"></a>'});
+    await expect.poll(() => getChatInputText(page, chat)).toBe(link);
+    expect(await getStateSnapshot(page)).toEqual(before);
+    expect(requests).toBe(0);
+  } finally {
+    await page.unroute(link, intercept);
+    await page.unroute(preview, intercept);
+    await restoreModuleSettings(page, previous);
+    await cleanupClipboardRun(page, run);
+  }
+});
