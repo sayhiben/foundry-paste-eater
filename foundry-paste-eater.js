@@ -10618,6 +10618,72 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/canvas/drawing-text.js
+  var require_drawing_text = __commonJS({
+    "src/canvas/drawing-text.js"(exports, module) {
+      var {
+        _clipboardHasTypedFile,
+        _clipboardExtractTextInputFromDataTransfer,
+        _clipboardReadDataTransferText
+      } = require_clipboard();
+      var { _clipboardCanUseCanvasText } = require_settings();
+      var { _clipboardCanUserModifyDocument } = require_eligibility();
+      var { _clipboardGetControlledPlaceables } = require_selection();
+      function currentDrawing() {
+        if (!canvas.ready || canvas.scene?.isView === false || canvas.activeLayer !== canvas.drawings || !_clipboardCanUseCanvasText()) return null;
+        const selected = _clipboardGetControlledPlaceables(canvas.drawings);
+        if (selected.length !== 1) return null;
+        const drawing = selected[0];
+        const doc = drawing.document;
+        if (!drawing.controlled || drawing.destroyed || !doc?.id || doc.locked || doc.parent !== canvas.scene || canvas.scene.drawings?.get(doc.id) !== doc || canvas.level && doc.includedInLevel?.(canvas.level.id) === false || !_clipboardCanUserModifyDocument(doc)) return null;
+        return drawing;
+      }
+      function drawingTextPaste(event) {
+        const drawing = currentDrawing();
+        if (!drawing || _clipboardHasTypedFile(event.clipboardData)) return;
+        const listener = drawing._onkeydown;
+        const original = drawing._pendingText;
+        if (typeof listener !== "function" || typeof original !== "string" || !drawing.renderFlags?.set) {
+          if (game.activeTool === "text") ui.notifications.info("Open this Drawing\u2019s Text tab to paste into its label.");
+          return;
+        }
+        if (!_clipboardExtractTextInputFromDataTransfer(event.clipboardData)) return;
+        const text = _clipboardReadDataTransferText(event.clipboardData, "text/plain").replace(/\r\n?/g, "\n");
+        if (!text || typeof globalThis.Dialog !== "function") return;
+        event.preventDefault();
+        event.stopPropagation();
+        const level = canvas.level;
+        const field = (root) => root.querySelector("textarea");
+        new globalThis.Dialog({
+          title: "Edit Drawing text",
+          content: '<p>Review the label. Finish editing on the canvas to save it.</p><textarea rows="5" aria-label="Drawing text" autofocus></textarea>',
+          render: (root) => {
+            const editor = field(root);
+            editor.value = original;
+            editor.focus();
+            editor.setSelectionRange(original.length, original.length);
+            if (!document.execCommand?.("insertText", false, text)) editor.value = original + text;
+          },
+          buttons: {
+            apply: {
+              label: "Use label",
+              callback: (root) => {
+                if (currentDrawing() !== drawing || canvas.level !== level || drawing._onkeydown !== listener || drawing._pendingText !== original) {
+                  ui.notifications.warn("Drawing edit changed. Paste again in the active label.");
+                  return;
+                }
+                drawing._pendingText = field(root).value;
+                drawing.renderFlags.set({ refreshText: true });
+              }
+            },
+            cancel: { label: "Cancel" }
+          }
+        }, { jQuery: false, focus: false }).render(true);
+      }
+      module.exports = { drawingTextPaste };
+    }
+  });
+
   // src/ui/paste-events.js
   var require_paste_events = __commonJS({
     "src/ui/paste-events.js"(exports, module) {
@@ -10917,6 +10983,10 @@ var FoundryPasteEaterRuntime = (() => {
           pdfFieldTarget,
           playlistAudioTarget
         } = owner;
+        if (isCanvasTarget && canvas?.drawings && canvas.activeLayer === canvas.drawings) {
+          if (!_clipboardHasPasteConflict()) require_drawing_text().drawingTextPaste(event);
+          return;
+        }
         if (isCanvasTarget && !_clipboardCanHandleCanvasGesture("unknown")) return;
         if (!require_budgets().allowTransfer(event.clipboardData)) return;
         const isEditableTarget = _clipboardIsEditableTarget(target);
