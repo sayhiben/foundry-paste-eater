@@ -34,6 +34,9 @@ const {_clipboardConsumePasteEvent} = require("./paste-events");
 const CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_ID = "foundry-paste-eater-scene-paste-prompt";
 const CLIPBOARD_IMAGE_SCENE_PASTE_TARGET_ID = "foundry-paste-eater-scene-paste-target";
 
+// A manual paste supersedes any pending read, even when the user then cancels a choice.
+const manualPastePrompts = new WeakSet();
+
 function _clipboardUpsertSceneControlTool(control, toolName, toolData) {
   if (Array.isArray(control?.tools)) {
     const existingIndex = control.tools.findIndex(entry => entry?.name === toolName);
@@ -122,6 +125,7 @@ function _clipboardGetScenePastePromptFallbackMessage(clipItems) {
 
 async function _clipboardOnScenePastePromptPaste(event) {
   const prompt = event.currentTarget?.closest?.(`#${CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_ID}`);
+  if (prompt) manualPastePrompts.add(prompt);
   const pdfInput = _clipboardExtractPdfInputFromDataTransfer(event.clipboardData);
   if (pdfInput) {
     _clipboardConsumePasteEvent(event);
@@ -222,6 +226,11 @@ function _clipboardOpenScenePastePrompt() {
     _clipboardHandleSceneUploadAction();
   });
   cancelButton?.addEventListener("click", () => _clipboardCloseScenePastePrompt(prompt));
+  prompt.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    event.stopPropagation();
+    _clipboardCloseScenePastePrompt(prompt);
+  });
   prompt.addEventListener("click", event => {
     if (event.target === prompt) _clipboardCloseScenePastePrompt(prompt);
   });
@@ -278,7 +287,7 @@ async function _clipboardTryScenePastePromptDirectRead(prompt) {
   }
 
   const clipItems = await _clipboardReadClipboardItems();
-  if (!_clipboardScenePastePromptIsOpen(prompt)) return false;
+  if (!_clipboardScenePastePromptIsOpen(prompt) || manualPastePrompts.has(prompt)) return false;
 
   if (!clipItems?.length) {
     _clipboardSetScenePastePromptMessage(prompt, _clipboardGetScenePastePromptFallbackMessage(clipItems));
@@ -287,7 +296,7 @@ async function _clipboardTryScenePastePromptDirectRead(prompt) {
   }
 
   const pdfInput = await _clipboardExtractPdfInput(clipItems);
-  if (!_clipboardScenePastePromptIsOpen(prompt)) return false;
+  if (!_clipboardScenePastePromptIsOpen(prompt) || manualPastePrompts.has(prompt)) return false;
 
   if (pdfInput) {
     const handled = await _clipboardExecutePasteWorkflow(() => _clipboardHandleCanvasPdfInput(pdfInput, {
@@ -311,7 +320,7 @@ async function _clipboardTryScenePastePromptDirectRead(prompt) {
   const audioInput = await _clipboardExtractAudioInput(clipItems, {
     explicitAudioContext: canvas?.activeLayer === canvas?.sounds,
   });
-  if (!_clipboardScenePastePromptIsOpen(prompt)) return false;
+  if (!_clipboardScenePastePromptIsOpen(prompt) || manualPastePrompts.has(prompt)) return false;
 
   if (audioInput) {
     const handled = await _clipboardExecutePasteWorkflow(() => _clipboardHandleCanvasAudioInput(audioInput, {
@@ -333,7 +342,7 @@ async function _clipboardTryScenePastePromptDirectRead(prompt) {
   }
 
   const imageInput = await _clipboardExtractImageInput(clipItems);
-  if (!_clipboardScenePastePromptIsOpen(prompt)) return false;
+  if (!_clipboardScenePastePromptIsOpen(prompt) || manualPastePrompts.has(prompt)) return false;
 
   if (!imageInput) {
     _clipboardSetScenePastePromptMessage(prompt, _clipboardGetScenePastePromptFallbackMessage(clipItems));

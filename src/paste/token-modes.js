@@ -40,9 +40,10 @@ function _clipboardPromptSelectedTokenPasteMode() {
           label: "Actor portrait + linked token art",
           callback: () => settle(CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART),
         },
+        cancel: {label: "Cancel", callback: () => settle(null)},
       },
       default: "sceneOnly",
-      close: () => settle(CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_SCENE_ONLY),
+      close: () => settle(null),
     }, {
       classes: ["foundry-paste-eater-token-mode-dialog"],
       width: 760,
@@ -86,6 +87,7 @@ async function _clipboardResolveTokenReplacementBehavior(context, mediaKind) {
   }
 
   const selectedMode = await _clipboardPromptSelectedTokenPasteMode();
+  if (!selectedMode) return null;
   if (selectedMode === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART) {
     return {
       mode: CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART,

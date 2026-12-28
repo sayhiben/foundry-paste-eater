@@ -255,6 +255,7 @@ var FoundryPasteEaterRuntime = (() => {
               callback: () => settle({ createBackingActor: true, actorType: type })
             };
           }
+          buttons.cancel = { label: "Cancel", callback: () => settle(null) };
           const DialogConstructor = (
             /** @type {any} */
             globalThis.Dialog
@@ -271,7 +272,7 @@ var FoundryPasteEaterRuntime = (() => {
       `,
             buttons,
             default: "systemDefault",
-            close: () => settle(defaultSelection)
+            close: () => settle(null)
           }, {
             classes: ["foundry-paste-eater-token-create-dialog"],
             width: 760
@@ -3848,6 +3849,7 @@ var FoundryPasteEaterRuntime = (() => {
         return actor;
       }
       async function _clipboardResolvePastedTokenCreationChoice() {
+        if (!_clipboardShouldCreateBackingActors()) return { createBackingActor: false, actorType: null };
         const configuredType = _clipboardGetConfiguredPastedTokenActorType();
         if (configuredType === CLIPBOARD_IMAGE_PASTED_TOKEN_ACTOR_TYPE_ASK) {
           return _clipboardPromptPastedTokenActorType();
@@ -3862,24 +3864,19 @@ var FoundryPasteEaterRuntime = (() => {
           documentName: "Token",
           getControlledDocuments: () => _clipboardGetControlledPlaceables(canvas?.tokens).map((token) => token.document),
           getLayer: () => canvas?.tokens,
-          createData: async ({ path, imgWidth, imgHeight, mousePos, mediaKind }) => {
+          createData: async ({ path, imgWidth, imgHeight, mousePos, mediaKind, creationChoice }) => {
             const snappedPosition = _clipboardGetTokenPosition(mousePos);
             const dimensions = _clipboardScaleTokenDimensions(imgWidth, imgHeight);
-            const createBackingActors = _clipboardShouldCreateBackingActors();
+            const choice = creationChoice ?? await _clipboardResolvePastedTokenCreationChoice();
+            if (!choice) return null;
             const lockRotation = _clipboardShouldLockPastedTokenRotation();
-            let actor = null;
-            if (createBackingActors) {
-              const tokenCreationChoice = await _clipboardResolvePastedTokenCreationChoice();
-              if (tokenCreationChoice?.createBackingActor) {
-                actor = await _clipboardCreatePastedTokenActorWithType({
-                  path,
-                  mediaKind,
-                  width: dimensions.width,
-                  height: dimensions.height,
-                  actorType: tokenCreationChoice.actorType
-                });
-              }
-            }
+            const actor = choice.createBackingActor ? await _clipboardCreatePastedTokenActorWithType({
+              path,
+              mediaKind,
+              width: dimensions.width,
+              height: dimensions.height,
+              actorType: choice.actorType
+            }) : null;
             const tokenData = {
               name: actor?.name || _clipboardGetPastedDocumentName(path),
               texture: {
@@ -6797,10 +6794,11 @@ var FoundryPasteEaterRuntime = (() => {
               actorArt: {
                 label: "Actor portrait + linked token art",
                 callback: () => settle(CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART)
-              }
+              },
+              cancel: { label: "Cancel", callback: () => settle(null) }
             },
             default: "sceneOnly",
-            close: () => settle(CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_SCENE_ONLY)
+            close: () => settle(null)
           }, {
             classes: ["foundry-paste-eater-token-mode-dialog"],
             width: 760
@@ -6837,6 +6835,7 @@ var FoundryPasteEaterRuntime = (() => {
           };
         }
         const selectedMode = await _clipboardPromptSelectedTokenPasteMode();
+        if (!selectedMode) return null;
         if (selectedMode === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART) {
           return {
             mode: CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART,
@@ -7022,6 +7021,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardResolvePasteContext,
         _clipboardCanPasteToContext,
         _clipboardPrepareCreateLayer,
+        _clipboardResolvePastedTokenCreationChoice,
         _clipboardReplaceControlledMedia
       } = require_context();
       var { _clipboardCanUseCanvasMedia } = require_settings();
@@ -7063,8 +7063,10 @@ var FoundryPasteEaterRuntime = (() => {
           imgWidth,
           imgHeight,
           mediaKind,
-          mousePos: context.mousePos
+          mousePos: context.mousePos,
+          creationChoice: options.creationChoice
         });
+        if (!createData) return false;
         await canvas.scene.createEmbeddedDocuments(context.createStrategy.documentName, createData);
         _clipboardLog("info", "Applied pasted media by creating new documents", {
           path,
@@ -7081,9 +7083,13 @@ var FoundryPasteEaterRuntime = (() => {
         const resolvedContext = context || _clipboardResolvePasteContext(contextOptions);
         const mediaKind = _clipboardGetMediaKind({ blob, filename: blob?.name }) || "image";
         const resolvedReplacementBehavior = replacementBehavior || await _clipboardResolveTokenReplacementBehavior(resolvedContext, mediaKind);
+        if (!resolvedReplacementBehavior) return false;
+        const destination = targetFolder || _clipboardGetUploadDestination({
+          uploadContext: resolvedReplacementBehavior.uploadContext
+        });
         _clipboardLog("debug", "Resolved canvas paste context", {
           context: _clipboardDescribePasteContext(resolvedContext),
-          destination: _clipboardDescribeDestinationForLog(targetFolder),
+          destination: _clipboardDescribeDestinationForLog(destination),
           blob: _clipboardDescribeImageInput({ blob }),
           replacementMode: resolvedReplacementBehavior.mode
         });
@@ -7093,11 +7099,18 @@ var FoundryPasteEaterRuntime = (() => {
           });
           return false;
         }
+        let creationChoice;
+        if (!resolvedContext.replacementTarget && resolvedContext.createStrategy?.documentName === "Token") {
+          creationChoice = await _clipboardResolvePastedTokenCreationChoice();
+          if (!creationChoice) return false;
+        }
         _clipboardPrepareCreateLayer(resolvedContext);
         const preferredDimensions = await _clipboardGetPreferredMediaDimensions(blob);
-        const uploadPath = await _clipboardUploadBlob(blob, targetFolder);
+        if (!targetFolder) await _clipboardCreateFolderIfMissing(destination);
+        const uploadPath = await _clipboardUploadBlob(blob, destination);
         return _clipboardApplyPasteResult(_clipboardCreateFreshMediaPath(uploadPath), resolvedContext, preferredDimensions, {
-          replacementBehavior: resolvedReplacementBehavior
+          replacementBehavior: resolvedReplacementBehavior,
+          creationChoice
         });
       }
       async function _clipboardPasteMediaPath(path, contextOptions = {}) {
@@ -7122,19 +7135,9 @@ var FoundryPasteEaterRuntime = (() => {
       async function _clipboardHandleImageBlob(blob, options = {}) {
         if (!blob) return false;
         const context = options.context || _clipboardResolvePasteContext(options.contextOptions);
-        const mediaKind = _clipboardGetMediaKind({ blob, filename: blob?.name }) || "image";
-        const replacementBehavior = options.replacementBehavior || await _clipboardResolveTokenReplacementBehavior(context, mediaKind);
-        const destination = _clipboardGetUploadDestination({
-          uploadContext: replacementBehavior.uploadContext
-        });
         try {
-          const normalizedBlob = mediaKind === "image" ? await _clipboardNormalizeCanvasBlob(blob) : blob;
-          await _clipboardCreateFolderIfMissing(destination);
-          return await _clipboardPasteBlob(normalizedBlob, destination, {
-            contextOptions: options.contextOptions,
-            context,
-            replacementBehavior
-          });
+          const normalizedBlob = await _clipboardNormalizeCanvasBlob(blob);
+          return await _clipboardPasteBlob(normalizedBlob, null, { ...options, context });
         } catch (error) {
           throw _clipboardAnnotateWorkflowError(error, {
             clipboardContentSummary: _clipboardDescribeAttemptedMediaContent({ blob })
@@ -7527,7 +7530,6 @@ var FoundryPasteEaterRuntime = (() => {
       } = require_settings();
       var { _clipboardGetHiddenMode } = require_state();
       var { _clipboardCreateAudioChatMessage } = require_chat();
-      var { _clipboardIsPrivateChatAudience } = require_chat_audience();
       var {
         _clipboardGetFocusedAudioFieldTarget,
         _clipboardGetPlaylistTargetFromElement,
@@ -7620,7 +7622,7 @@ var FoundryPasteEaterRuntime = (() => {
           external: false
         };
       }
-      function _clipboardPromptChatAudioBehavior(audience) {
+      function _clipboardPromptChatAudioBehavior() {
         return new Promise((resolve) => {
           let settled = false;
           const settle = (behavior) => {
@@ -7645,17 +7647,18 @@ var FoundryPasteEaterRuntime = (() => {
               playNow: {
                 label: "Audio card + play once now",
                 callback: () => settle({ playOnceNow: true })
-              }
+              },
+              cancel: { label: "Cancel", callback: () => settle(null) }
             },
             default: "card",
-            close: () => settle(_clipboardIsPrivateChatAudience(audience) ? null : defaultBehavior)
+            close: () => settle(null)
           }).render(true);
         });
       }
       async function _clipboardHandleChatAudioInput(audioInput, audience) {
         if (!_clipboardCanUseChatMedia()) return false;
         try {
-          const behavior = await _clipboardPromptChatAudioBehavior(audience);
+          const behavior = await _clipboardPromptChatAudioBehavior();
           if (!behavior) return false;
           const audioData = await _clipboardResolveAudioResource(audioInput);
           if (!audioData?.src) return false;
@@ -7699,10 +7702,11 @@ var FoundryPasteEaterRuntime = (() => {
               loop: {
                 label: "Ambient loop",
                 callback: () => settle({ repeat: true })
-              }
+              },
+              cancel: { label: "Cancel", callback: () => settle(null) }
             },
             default: "sound",
-            close: () => settle(defaultBehavior)
+            close: () => settle(null)
           }).render(true);
         });
       }
@@ -7774,6 +7778,7 @@ var FoundryPasteEaterRuntime = (() => {
             return false;
           }
           const behavior = await _clipboardPromptCanvasAudioBehavior();
+          if (!behavior) return false;
           const audioData = await _clipboardResolveAudioResource(audioInput);
           if (!audioData?.src) return false;
           return _clipboardCreateAmbientSound(audioData, behavior, context);
@@ -9045,6 +9050,7 @@ var FoundryPasteEaterRuntime = (() => {
       var { _clipboardConsumePasteEvent } = require_paste_events();
       var CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_ID = "foundry-paste-eater-scene-paste-prompt";
       var CLIPBOARD_IMAGE_SCENE_PASTE_TARGET_ID = "foundry-paste-eater-scene-paste-target";
+      var manualPastePrompts = /* @__PURE__ */ new WeakSet();
       function _clipboardUpsertSceneControlTool(control, toolName, toolData) {
         if (Array.isArray(control?.tools)) {
           const existingIndex = control.tools.findIndex((entry) => entry?.name === toolName);
@@ -9118,6 +9124,7 @@ var FoundryPasteEaterRuntime = (() => {
       }
       async function _clipboardOnScenePastePromptPaste(event) {
         const prompt = event.currentTarget?.closest?.(`#${CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_ID}`);
+        if (prompt) manualPastePrompts.add(prompt);
         const pdfInput = _clipboardExtractPdfInputFromDataTransfer(event.clipboardData);
         if (pdfInput) {
           _clipboardConsumePasteEvent(event);
@@ -9205,6 +9212,11 @@ var FoundryPasteEaterRuntime = (() => {
           _clipboardHandleSceneUploadAction();
         });
         cancelButton?.addEventListener("click", () => _clipboardCloseScenePastePrompt(prompt));
+        prompt.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape") return;
+          event.stopPropagation();
+          _clipboardCloseScenePastePrompt(prompt);
+        });
         prompt.addEventListener("click", (event) => {
           if (event.target === prompt) _clipboardCloseScenePastePrompt(prompt);
         });
@@ -9254,14 +9266,14 @@ var FoundryPasteEaterRuntime = (() => {
           return false;
         }
         const clipItems = await _clipboardReadClipboardItems();
-        if (!_clipboardScenePastePromptIsOpen(prompt)) return false;
+        if (!_clipboardScenePastePromptIsOpen(prompt) || manualPastePrompts.has(prompt)) return false;
         if (!clipItems?.length) {
           _clipboardSetScenePastePromptMessage(prompt, _clipboardGetScenePastePromptFallbackMessage(clipItems));
           _clipboardFocusScenePastePrompt(prompt);
           return false;
         }
         const pdfInput = await _clipboardExtractPdfInput(clipItems);
-        if (!_clipboardScenePastePromptIsOpen(prompt)) return false;
+        if (!_clipboardScenePastePromptIsOpen(prompt) || manualPastePrompts.has(prompt)) return false;
         if (pdfInput) {
           const handled2 = await _clipboardExecutePasteWorkflow(() => _clipboardHandleCanvasPdfInput(pdfInput, {
             contextOptions: CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS
@@ -9281,7 +9293,7 @@ var FoundryPasteEaterRuntime = (() => {
         const audioInput = await _clipboardExtractAudioInput(clipItems, {
           explicitAudioContext: canvas?.activeLayer === canvas?.sounds
         });
-        if (!_clipboardScenePastePromptIsOpen(prompt)) return false;
+        if (!_clipboardScenePastePromptIsOpen(prompt) || manualPastePrompts.has(prompt)) return false;
         if (audioInput) {
           const handled2 = await _clipboardExecutePasteWorkflow(() => _clipboardHandleCanvasAudioInput(audioInput, {
             contextOptions: CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS
@@ -9299,7 +9311,7 @@ var FoundryPasteEaterRuntime = (() => {
           return false;
         }
         const imageInput = await _clipboardExtractImageInput(clipItems);
-        if (!_clipboardScenePastePromptIsOpen(prompt)) return false;
+        if (!_clipboardScenePastePromptIsOpen(prompt) || manualPastePrompts.has(prompt)) return false;
         if (!imageInput) {
           _clipboardSetScenePastePromptMessage(prompt, _clipboardGetScenePastePromptFallbackMessage(clipItems));
           _clipboardFocusScenePastePrompt(prompt);
