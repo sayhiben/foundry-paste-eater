@@ -46,6 +46,8 @@ const {
   _clipboardHasPasteConflict,
   _clipboardExecutePasteWorkflow,
 } = require("../workflows");
+const {_clipboardGetMediaKind} = require("../media");
+const {_clipboardHasCoreFileUploadPermissions} = require("../storage");
 const {_clipboardHandleChatImageInputWithTextFallback} = require("./chat");
 
 function _clipboardConsumePasteEvent(event) {
@@ -376,7 +378,11 @@ function _clipboardOnPaste(event) {
   }
 
   const imageInput = _clipboardExtractImageInputFromDataTransfer(event.clipboardData);
-  if (imageInput) {
+  // Ordinary links can still be pasted as text when a media upload isn't possible.
+  const plainLink = !isChatTarget && !isEditableTarget && imageInput?.url && /^https?:/i.test(imageInput.url) &&
+    !imageInput.explicitMedia && !imageInput.fallbackBlob && !_clipboardGetMediaKind({src: imageInput.url}) &&
+    !_clipboardHasCoreFileUploadPermissions();
+  if (imageInput && !plainLink) {
     const artFieldTarget = _clipboardGetFocusedArtFieldTarget(event.target);
     const route = _clipboardResolveNativePasteRoute({
       hasMediaInput: true,
@@ -427,7 +433,7 @@ function _clipboardOnPaste(event) {
     return;
   }
 
-  const textInput = _clipboardExtractTextInputFromDataTransfer(event.clipboardData);
+  const textInput = plainLink ? {text: imageInput.text || imageInput.url} : _clipboardExtractTextInputFromDataTransfer(event.clipboardData);
   if (!textInput) return;
   const route = _clipboardResolveNativePasteRoute({
     hasTextInput: true,

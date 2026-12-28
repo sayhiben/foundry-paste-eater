@@ -1,7 +1,7 @@
 import {beforeEach, describe, expect, it, vi} from "vitest";
 
 import {loadRuntime} from "./runtime-env.js";
-import {createClipboardItem, withMockImage, withMockVideo, withRejectingImage} from "./spec-helpers.js";
+import {createClipboardItem, createDataTransfer, flush, withMockImage, withMockVideo, withRejectingImage} from "./spec-helpers.js";
 
 describe("paste and handler workflows", () => {
   let env;
@@ -1081,6 +1081,25 @@ describe("paste and handler workflows", () => {
       expect(env.MockFilePicker.upload).toHaveBeenCalledTimes(1);
       expect(note.document).toMatchObject({x: 11, y: 15, texture: {src: expect.stringContaining("icon-")}});
       expect(globalThis.canvas.scene.createEmbeddedDocuments).not.toHaveBeenCalled();
+    });
+
+    it.each(["text/plain", "text/uri-list"])("keeps a %s page link on the map without file access (CA05, URL01)", async format => {
+      Object.assign(game.user, {isGM: false, role: 1, hasPermission: vi.fn(() => true)});
+      env.settingsValues.set("core.permissions", {FILES_BROWSE: [1], FILES_UPLOAD: []});
+      const target = document.querySelector(".game");
+      for (const data of [
+        {[format]: "https://example.org/file.txt"},
+        {[format]: "https://example.org/image.png"},
+        {"text/html": '<img src="https://example.org/download?id=123">'},
+      ]) {
+        api._clipboardOnPaste({target, clipboardData: createDataTransfer({data}), preventDefault: vi.fn(), stopPropagation: vi.fn()});
+        await flush();
+      }
+      expect(foundry.documents.JournalEntry.create).toHaveBeenCalledOnce();
+      expect(game.journal.contents[0].pages.contents[0].text.content).toContain("example.org/file.txt");
+      expect(canvas.scene.createEmbeddedDocuments).toHaveBeenCalledExactlyOnceWith("Note", expect.any(Array));
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
     });
 
     it("stops a denied role, a locked Tile and a read-only Token before downloading", async () => {

@@ -4956,7 +4956,8 @@ var FoundryPasteEaterRuntime = (() => {
       } = {}) {
         const fallbackText = plainText || "";
         const trimmedPlainText = fallbackText.trim();
-        const uriListUrl = _clipboardExtractImageUrlFromUriList(uriList);
+        const htmlUrl = _clipboardExtractImageUrlFromHtml(html);
+        const uriListUrl = !htmlUrl && _clipboardExtractImageUrlFromUriList(uriList);
         if (uriListUrl) {
           return {
             imageInput: {
@@ -4966,11 +4967,11 @@ var FoundryPasteEaterRuntime = (() => {
             message: uriListMessage
           };
         }
-        const htmlUrl = _clipboardExtractImageUrlFromHtml(html);
         if (htmlUrl) {
           return {
             imageInput: {
               url: htmlUrl,
+              explicitMedia: true,
               text: fallbackText || htmlUrl
             },
             message: htmlMessage
@@ -8718,6 +8719,8 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardHasPasteConflict,
         _clipboardExecutePasteWorkflow
       } = require_workflows();
+      var { _clipboardGetMediaKind } = require_media();
+      var { _clipboardHasCoreFileUploadPermissions } = require_storage();
       var { _clipboardHandleChatImageInputWithTextFallback } = require_chat2();
       function _clipboardConsumePasteEvent(event) {
         event.preventDefault();
@@ -8991,7 +8994,8 @@ var FoundryPasteEaterRuntime = (() => {
           return;
         }
         const imageInput = _clipboardExtractImageInputFromDataTransfer(event.clipboardData);
-        if (imageInput) {
+        const plainLink = !isChatTarget && !isEditableTarget && imageInput?.url && /^https?:/i.test(imageInput.url) && !imageInput.explicitMedia && !imageInput.fallbackBlob && !_clipboardGetMediaKind({ src: imageInput.url }) && !_clipboardHasCoreFileUploadPermissions();
+        if (imageInput && !plainLink) {
           const artFieldTarget = _clipboardGetFocusedArtFieldTarget(event.target);
           const route2 = _clipboardResolveNativePasteRoute({
             hasMediaInput: true,
@@ -9032,7 +9036,7 @@ var FoundryPasteEaterRuntime = (() => {
           });
           return;
         }
-        const textInput = _clipboardExtractTextInputFromDataTransfer(event.clipboardData);
+        const textInput = plainLink ? { text: imageInput.text || imageInput.url } : _clipboardExtractTextInputFromDataTransfer(event.clipboardData);
         if (!textInput) return;
         const route = _clipboardResolveNativePasteRoute({
           hasTextInput: true,
