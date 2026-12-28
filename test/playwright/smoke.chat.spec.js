@@ -290,8 +290,8 @@ test("chooses a recording on the real Playlist track row (AU07)", async ({foundr
       const parent = page.locator(`#playlists [data-entry-id="${pid}"]`);
       const track = parent.locator(`[data-sound-id="${sid}"] label`);
       await expect(parent).toBeVisible();
-      if (!await track.isVisible()) await parent.locator(".entry-name").click();
-      await track.click();
+      if (!await parent.evaluate(row => row.classList.contains("expanded"))) await parent.locator(".entry-name").click();
+      await track.click({timeout: 8000});
       await dispatchFilePaste(page, {targetSelector: "body", filename: "test-audio.wav", mimeType: "audio/wav"});
       const replace = page.getByRole("button", {name: "Replace recording", exact: true});
       await expect(replace).toBeVisible();
