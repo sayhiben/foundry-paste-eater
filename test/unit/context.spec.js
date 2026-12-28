@@ -1079,6 +1079,41 @@ describe("canvas context helpers", () => {
       expect(canvas.scene.createEmbeddedDocuments).not.toHaveBeenCalled();
     });
 
+    it("rejects a new nonempty selection for an explicit Tile action even after upload", async () => {
+      const canvas = globalThis.canvas;
+      canvas.activeLayer = canvas.tiles;
+      const first = env.createControlledPlaceable("Tile");
+      const second = env.createControlledPlaceable("Tile");
+      canvas.tiles.controlled = [first];
+      const context = api._clipboardResolvePasteContext({requireCanvasFocus: false});
+      canvas.tiles.controlled = [second];
+
+      const blob = new File(["image"], "tile.png", {type: "image/png"});
+      await expect(api._clipboardHandleImageBlob(blob, {context})).resolves.toBe(false);
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+      await expect(api._clipboardApplyPasteResult("tile.png", context)).resolves.toBe(false);
+      expect(canvas.scene.updateEmbeddedDocuments).not.toHaveBeenCalled();
+      expect(canvas.scene.createEmbeddedDocuments).not.toHaveBeenCalled();
+      expect(first.document.update).not.toHaveBeenCalled();
+      expect(second.document.update).not.toHaveBeenCalled();
+    });
+
+    it("allows an explicit action to retain a released Tile only while still on its Level", async () => {
+      const canvas = globalThis.canvas;
+      canvas.level = {id: "active"};
+      const tile = env.createControlledPlaceable("Tile");
+      canvas.tiles.controlled = [tile];
+      const context = api._clipboardResolvePasteContext({requireCanvasFocus: false});
+      canvas.tiles.controlled = [];
+      await expect(api._clipboardApplyPasteResult("tile.png", context)).resolves.toBe(true);
+      expect(canvas.scene.updateEmbeddedDocuments).toHaveBeenCalledWith("Tile", [
+        expect.objectContaining({_id: tile.document.id, "texture.src": "tile.png"}),
+      ]);
+      tile.document.includedInLevel = () => false;
+      await expect(api._clipboardApplyPasteResult("tile.png", context)).resolves.toBe(false);
+      expect(canvas.scene.updateEmbeddedDocuments).toHaveBeenCalledOnce();
+    });
+
     it("stops stale native selections, off-level targets and invalid coordinates", () => {
       const canvas = globalThis.canvas;
       canvas.level = {id: "active"};
@@ -1222,6 +1257,7 @@ describe("canvas context helpers", () => {
         },
         updateEmbeddedDocuments: vi.fn(async (_type, updates) => updates),
       };
+      globalThis.canvas.scene.tokens.contents = [selectedToken];
       globalThis.game.scenes.contents = [globalThis.canvas.scene, secondaryScene];
 
       await expect(api._clipboardReplaceControlledTokenActorArt("updated.png", {

@@ -46,13 +46,25 @@ describe("paste routing decision helpers", () => {
       expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
     });
 
-    it("defers page-root paste to modals, composition, handled events and non-game views", () => {
-      const target = document.activeElement;
+    it("lets a sibling editor keep focus beside a nonmodal dialog but respects a modal", () => {
+      const target = document.createElement("textarea");
+      target.id = "chat-message";
+      document.body.append(target);
+      api._clipboardBindChatRoot(target);
       const dialog = document.createElement("dialog");
       dialog.open = true;
       document.body.append(dialog);
+      target.focus();
+      expect(api._clipboardResolvePasteTarget({target})).toMatchObject({target, isChatTarget: true});
+      dialog.setAttribute("aria-modal", "true");
       expect(api._clipboardResolvePasteTarget({target})).toBeNull();
-      dialog.remove();
+      dialog.append(target);
+      target.focus();
+      expect(api._clipboardResolvePasteTarget({target})).toMatchObject({target, isChatTarget: true});
+    });
+
+    it("defers page-root paste to composition, handled events and non-game views", () => {
+      const target = document.activeElement;
       target.dispatchEvent(new Event("compositionstart", {bubbles: true}));
       expect(api._clipboardResolvePasteTarget({target})).toBeNull();
       target.dispatchEvent(new Event("compositionend", {bubbles: true}));
@@ -84,6 +96,65 @@ describe("paste routing decision helpers", () => {
       expect(api._clipboardResolvePasteTarget({target: document.body})).toMatchObject({target: editor, isChatTarget: true});
       editor.remove();
       expect(api._clipboardResolvePasteTarget({target: editor})).toBeNull();
+    });
+
+    it.each(["textarea", "div"])("keeps a secondary %s in a chat form native", async tag => {
+      const root = document.createElement("form");
+      root.id = "chat-form";
+      root.innerHTML = '<textarea id="chat-message"></textarea>';
+      const target = document.createElement(tag);
+      if (tag === "div") target.setAttribute("contenteditable", "true");
+      target.textContent = "unfinished";
+      root.append(target);
+      document.body.append(root);
+      api._clipboardBindChatRoot(root);
+      target.focus();
+      const files = [new File(["image"], "photo.png", {type: "image/png"})];
+      const event = {target, clipboardData: createDataTransfer({files}), preventDefault: vi.fn(), stopPropagation: vi.fn()};
+      api._clipboardOnPaste(event);
+      await flush();
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+      expect(game.messages.contents).toHaveLength(0);
+      expect(event.preventDefault).not.toHaveBeenCalled();
+      expect(target.textContent).toBe("unfinished");
+    });
+
+    it("checks the live ProseMirror draft even when a hidden textarea precedes the editor", async () => {
+      const root = document.createElement("prose-mirror");
+      root.id = "chat-message";
+      root.innerHTML = '<textarea hidden></textarea><div class="ProseMirror" contenteditable="true">unfinished</div>';
+      document.body.append(root);
+      api._clipboardBindChatRoot(root);
+      const target = root.querySelector(".ProseMirror");
+      target.focus();
+      const files = [new File(["image"], "photo.png", {type: "image/png"})];
+      api._clipboardOnPaste({target, clipboardData: createDataTransfer({files}), preventDefault: vi.fn(), stopPropagation: vi.fn()});
+      await flush();
+      expect(api._clipboardGetChatDraft(target)).toBe("unfinished");
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+      expect(game.messages.contents).toHaveLength(0);
+    });
+
+    it.each([false, true])("routes a focused PlaylistSound sheet outside the directory (path %s)", async path => {
+      const playlist = env.createPlaylist({sounds: [{path: "before.wav"}]});
+      const sound = playlist.sounds.contents[0];
+      const sheet = document.createElement("form");
+      sheet.dataset.appid = "sound";
+      sheet.tabIndex = 0;
+      sheet.innerHTML = '<input name="path" value="before.wav">';
+      document.body.append(sheet);
+      ui.windows.sound = {document: sound, element: sheet};
+      const field = sheet.querySelector("input");
+      const target = path ? field : sheet;
+      target.focus();
+      const files = [new File(["audio"], "track.wav", {type: "audio/wav"})];
+      api._clipboardOnPaste({target, clipboardData: createDataTransfer({files}), preventDefault: vi.fn(), stopPropagation: vi.fn()});
+      await flush();
+      expect(env.MockFilePicker.upload).toHaveBeenCalledOnce();
+      expect(playlist.createEmbeddedDocuments).not.toHaveBeenCalled();
+      expect(sound.update).toHaveBeenCalledTimes(path ? 0 : 1);
+      expect(path ? field.value : sound.path).toContain("track-");
+      expect(path ? sound.path : field.value).toBe("before.wav");
     });
 
     it("keeps the originating chat editor when ProseMirror focuses its paste helper", async () => {

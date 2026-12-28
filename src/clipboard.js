@@ -14,6 +14,7 @@ const {
   _clipboardGetFilenameFromUrl,
   _clipboardGetMediaKind,
   _clipboardIsAudioMimeType,
+  _clipboardIsMediaMimeType,
   _clipboardIsPdfMimeType,
   _clipboardIsSupportedMediaBlob,
   _clipboardLooksLikeAudioFilename,
@@ -267,6 +268,7 @@ function _clipboardGetUrlBackedImageInputCandidate(
     return {
       imageInput: {
         url: htmlUrl,
+        explicitMedia: true,
         text: fallbackText || htmlUrl,
       },
       message: htmlMessage,
@@ -407,7 +409,7 @@ function _clipboardShouldPreferUrlCandidateOverBlob(blob, imageInput) {
 
   const blobMediaKind = _clipboardGetMediaKind({blob, filename: blob.name});
   const urlMediaKind = _clipboardGetMediaKind({src: imageInput.url});
-  if (!urlMediaKind) return false;
+  if (!urlMediaKind || blobMediaKind === "video") return false;
   if (urlMediaKind === "video") return true;
   if (blobMediaKind !== "image") return false;
   if (!_clipboardIsAnimationCapableUrl(imageInput.url)) return false;
@@ -474,13 +476,23 @@ function _clipboardIsTextSelection({plainText, html, uriList}) {
 
   const fragment = _clipboardParseClipboardHtml(html);
   const visible = fragment.textContent.trim();
+  // URL-shaped labels still carry meaning as list entries and captions.
+  if (visible && fragment.querySelector("li, figcaption")) return true;
   if (visible && !_clipboardExtractImageUrlFromText(visible)) return true;
   if (visible) urls.add(visible);
   const assets = fragment.querySelectorAll("img[src], video, audio, object[data], embed[src], iframe[src]");
   if (assets.length > 1) return true;
+  const asset = assets[0];
+  if (asset) {
+    // A copied image can carry its enclosing link as another clipboard flavor.
+    const wrapper = asset.closest("a[href]");
+    if (wrapper && !visible) urls.delete(wrapper.getAttribute("href").trim());
+    const source = asset.getAttribute("src") || asset.getAttribute("data") ||
+      asset.querySelector("source[src]")?.getAttribute("src");
+    if (source?.trim()) urls.add(source.trim());
+  }
   for (const link of fragment.querySelectorAll("a[href]")) {
-    // Browsers may wrap a copied image in its source page's link.
-    if (!link.contains(assets[0] || null)) urls.add(link.getAttribute("href").trim());
+    if (!link.contains(asset || null)) urls.add(link.getAttribute("href").trim());
   }
   return urls.size > 1;
 }
@@ -494,8 +506,11 @@ function _clipboardExtractTextInputFromValues({plainText = "", html = "", uriLis
   const normalizedPlainText = _clipboardNormalizePastedText(plainText);
   if (normalizedPlainText && !_clipboardExtractImageUrlFromText(normalizedPlainText)) return {text: normalizedPlainText};
   const lines = [...new Set(_clipboardUriLines(uriList))];
-  const extractedText = _clipboardExtractTextFromHtml(html) ||
-    (lines.length > 1 ? lines.join("\n") : normalizedPlainText);
+  const extractedText = _clipboardExtractTextFromHtml(html) || normalizedPlainText;
+  // HTML and plain text can describe just the first item in a URL selection.
+  if (lines.length > 1 && (!extractedText || lines.includes(extractedText.trim()))) {
+    return {text: lines.join("\n")};
+  }
   return extractedText ? {text: extractedText} : null;
 }
 
@@ -599,9 +614,25 @@ function _clipboardExtractAudioInputFromValues(
   return null;
 }
 
+// A different typed file owns the gesture. An HTML or text representation
+// must not route it to a second handler before the file handler sees it.
+function _clipboardHasTypedFile(source) {
+  const supported = type => _clipboardIsMediaMimeType(type) || _clipboardIsAudioMimeType(type) || _clipboardIsPdfMimeType(type);
+  if (Array.isArray(source)) return source.some(item => item.types.some(supported));
+  for (const file of source?.files || []) {
+    if (supported(file.type)) return true;
+  }
+  for (const item of source?.items || []) {
+    if (item.kind === "file" && (supported(item.type) || supported(item.getAsFile()?.type))) return true;
+  }
+  return false;
+}
+
 async function _clipboardExtractImageInput(clipItems) {
+  const blob = await _clipboardExtractImageBlob(clipItems);
+  if (!blob && _clipboardHasTypedFile(clipItems)) return null;
   return _clipboardExtractImageInputFromValues({
-    blob: await _clipboardExtractImageBlob(clipItems),
+    blob,
     uriList: await _clipboardReadClipboardText(clipItems, "text/uri-list"),
     html: await _clipboardReadClipboardText(clipItems, "text/html"),
     plainText: await _clipboardReadClipboardText(clipItems, "text/plain"),
@@ -614,8 +645,10 @@ async function _clipboardExtractImageInput(clipItems) {
 }
 
 async function _clipboardExtractAudioInput(clipItems, {explicitAudioContext = false} = {}) {
+  const blob = await _clipboardExtractAudioBlob(clipItems, {explicitAudioContext});
+  if (!blob && _clipboardHasTypedFile(clipItems)) return null;
   return _clipboardExtractAudioInputFromValues({
-    blob: await _clipboardExtractAudioBlob(clipItems, {explicitAudioContext}),
+    blob,
     uriList: await _clipboardReadClipboardText(clipItems, "text/uri-list"),
     html: await _clipboardReadClipboardText(clipItems, "text/html"),
     plainText: await _clipboardReadClipboardText(clipItems, "text/plain"),
@@ -629,8 +662,10 @@ async function _clipboardExtractAudioInput(clipItems, {explicitAudioContext = fa
 }
 
 async function _clipboardExtractPdfInput(clipItems) {
+  const blob = await _clipboardExtractPdfBlob(clipItems);
+  if (!blob && _clipboardHasTypedFile(clipItems)) return null;
   return _clipboardExtractPdfInputFromValues({
-    blob: await _clipboardExtractPdfBlob(clipItems),
+    blob,
     uriList: await _clipboardReadClipboardText(clipItems, "text/uri-list"),
     html: await _clipboardReadClipboardText(clipItems, "text/html"),
     plainText: await _clipboardReadClipboardText(clipItems, "text/plain"),
@@ -734,8 +769,10 @@ function _clipboardExtractTextInputFromDataTransfer(dataTransfer) {
 }
 
 function _clipboardExtractImageInputFromDataTransfer(dataTransfer) {
+  const blob = _clipboardExtractImageBlobFromDataTransfer(dataTransfer);
+  if (!blob && _clipboardHasTypedFile(dataTransfer)) return null;
   return _clipboardExtractImageInputFromValues({
-    blob: _clipboardExtractImageBlobFromDataTransfer(dataTransfer),
+    blob,
     uriList: _clipboardReadDataTransferText(dataTransfer, "text/uri-list"),
     html: _clipboardReadDataTransferText(dataTransfer, "text/html"),
     plainText: _clipboardReadDataTransferText(dataTransfer, "text/plain"),
@@ -751,8 +788,10 @@ function _clipboardExtractImageInputFromDataTransfer(dataTransfer) {
 }
 
 function _clipboardExtractPdfInputFromDataTransfer(dataTransfer) {
+  const blob = _clipboardExtractPdfBlobFromDataTransfer(dataTransfer);
+  if (!blob && _clipboardHasTypedFile(dataTransfer)) return null;
   return _clipboardExtractPdfInputFromValues({
-    blob: _clipboardExtractPdfBlobFromDataTransfer(dataTransfer),
+    blob,
     uriList: _clipboardReadDataTransferText(dataTransfer, "text/uri-list"),
     html: _clipboardReadDataTransferText(dataTransfer, "text/html"),
     plainText: _clipboardReadDataTransferText(dataTransfer, "text/plain"),
@@ -768,8 +807,10 @@ function _clipboardExtractPdfInputFromDataTransfer(dataTransfer) {
 }
 
 function _clipboardExtractAudioInputFromDataTransfer(dataTransfer, {explicitAudioContext = false} = {}) {
+  const blob = _clipboardExtractAudioBlobFromDataTransfer(dataTransfer, {explicitAudioContext});
+  if (!blob && _clipboardHasTypedFile(dataTransfer)) return null;
   return _clipboardExtractAudioInputFromValues({
-    blob: _clipboardExtractAudioBlobFromDataTransfer(dataTransfer, {explicitAudioContext}),
+    blob,
     uriList: _clipboardReadDataTransferText(dataTransfer, "text/uri-list"),
     html: _clipboardReadDataTransferText(dataTransfer, "text/html"),
     plainText: _clipboardReadDataTransferText(dataTransfer, "text/plain"),

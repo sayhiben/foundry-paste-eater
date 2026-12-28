@@ -145,7 +145,7 @@ async function _clipboardAppendTextToPage(page, text) {
   return page;
 }
 
-async function _clipboardAppendPdfPageToSceneNote(noteDocument, pdfData, writtenPages = new Map()) {
+async function _clipboardAppendPdfPageToSceneNote(noteDocument, pdfData, writtenPages = new Map(), beforePin) {
   const name = pdfData.name || noteDocument?.text || noteDocument?.name || "Pasted PDF";
   const {entry} = _clipboardGetSceneNoteEntryAndPage(noteDocument);
   const key = entry || noteDocument;
@@ -165,6 +165,7 @@ async function _clipboardAppendPdfPageToSceneNote(noteDocument, pdfData, written
     writtenPages.set(key, target);
   }
 
+  beforePin?.(target);
   await noteDocument.update({
     entryId: target.entry.id,
     pageId: target.page.id,
@@ -223,7 +224,7 @@ async function _clipboardEnsureAssociatedTextPage(document, text, writtenPages =
   return {...target, noteId: link?.noteId || null};
 }
 
-async function _clipboardEnsurePlaceableTextNote(document, text, fallbackPosition = null, writtenPages = new Map()) {
+async function _clipboardEnsurePlaceableTextNote(document, text, fallbackPosition = null, writtenPages = new Map(), beforePin) {
   const owner = _clipboardCaptureCanvasOwner();
   const position = _clipboardGetAssociatedNotePosition(document, fallbackPosition);
   const label = `${document.name || document.documentName} Notes`;
@@ -235,9 +236,13 @@ async function _clipboardEnsurePlaceableTextNote(document, text, fallbackPositio
   if (!_clipboardIsCurrentCanvasContext(owner)) {
     throw new Error("The Journal was updated, but the Scene or selection changed before the Note could be saved.");
   }
+  beforePin?.({entry, page});
   const existingNote = noteId ? canvas.scene?.notes?.get?.(noteId) : null;
   let note = existingNote;
-  if (existingNote) {
+  if (existingNote?.entryId === entry.id && existingNote.pageId === page.id) {
+    // Legacy associations still need their flag migrated.
+    if (document.getFlag?.(CLIPBOARD_IMAGE_MODULE_ID, CLIPBOARD_IMAGE_TEXT_NOTE_FLAG)) return true;
+  } else if (existingNote) {
     await existingNote.update({
       x: position.x,
       y: position.y,
@@ -296,9 +301,13 @@ function _clipboardGetSceneNoteEntryAndPage(noteDocument) {
   return {entry, page};
 }
 
-async function _clipboardEnsureSceneNoteTextPage(noteDocument, text, writtenPages = new Map()) {
+async function _clipboardEnsureSceneNoteTextPage(noteDocument, text, writtenPages = new Map(), beforePin) {
   const name = noteDocument.text || noteDocument.name || `${CLIPBOARD_IMAGE_TEXT_NOTE_JOURNAL_PREFIX}: ${_clipboardGetTextPreview(text)}`;
+  const {page} = _clipboardGetSceneNoteEntryAndPage(noteDocument);
   const target = await _clipboardWriteTextPage(noteDocument, noteDocument, text, name, writtenPages);
+  // Appending to the original text page never needs to change its pin.
+  if (page === target.page) return target;
+  beforePin?.(target);
   if (!noteDocument.entryId) {
     await noteDocument.update({entryId: target.entry.id, pageId: target.page.id, text: name});
   } else if (noteDocument.pageId !== target.page.id) {
@@ -307,8 +316,8 @@ async function _clipboardEnsureSceneNoteTextPage(noteDocument, text, writtenPage
   return target;
 }
 
-async function _clipboardAppendTextToSceneNote(noteDocument, text, writtenPages) {
-  const {entry, page} = await _clipboardEnsureSceneNoteTextPage(noteDocument, text, writtenPages);
+async function _clipboardAppendTextToSceneNote(noteDocument, text, writtenPages, beforePin) {
+  const {entry, page} = await _clipboardEnsureSceneNoteTextPage(noteDocument, text, writtenPages, beforePin);
   _clipboardLog("info", "Created or updated text for a selected scene note", {
     noteId: noteDocument?.id || null,
     entryId: entry.id,

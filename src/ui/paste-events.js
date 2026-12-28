@@ -31,6 +31,7 @@ const {
   _clipboardHandleImageInputWithTextFallback,
   _clipboardHandleArtFieldImageInput,
   _clipboardHandleCanvasPdfInput,
+  _clipboardResolveChatComposer,
   _clipboardRunChatWorkflow,
   _clipboardHandleChatPdfInput,
   _clipboardHandlePdfFieldInput,
@@ -127,11 +128,12 @@ function _clipboardResolvePasteTarget(event) {
 
   if (!_clipboardIsAvailableTarget(target) || COMPOSING_CONTROLS.has(target) ||
       target.closest(NATIVE_CONTROLS) || path.some(node => node?.matches?.(NATIVE_CONTROLS))) return null;
-  const modals = Array.from(owner.querySelectorAll('dialog[open], [aria-modal="true"]'))
+  const modals = Array.from(owner.querySelectorAll('dialog[open], [aria-modal="true"]:not(dialog)'))
     .filter(_clipboardIsAvailableTarget);
   // Native top-layer dialogs take precedence over ordinary app overlays.
   const hasModalSelector = owner.defaultView?.CSS?.supports?.("selector(:modal)");
-  const top = (hasModalSelector && modals.findLast(dialog => dialog.matches(":modal"))) || modals.at(-1);
+  const top = (hasModalSelector && modals.findLast(dialog => dialog.matches(":modal"))) ||
+    modals.findLast(dialog => dialog.getAttribute("aria-modal") === "true");
   if (top && !top.contains(target) && !path.includes(top)) return null;
 
   const artFieldTarget = _clipboardGetFocusedArtFieldTarget(target);
@@ -140,22 +142,21 @@ function _clipboardResolvePasteTarget(event) {
   if (artFieldTarget || pdfFieldTarget || audioFieldTarget) return {target, artFieldTarget, pdfFieldTarget, audioFieldTarget};
 
   if (_clipboardGetChatRootFromTarget(target)) {
-    if (target.matches("prose-mirror#chat-message") && !target.querySelector("[contenteditable]")) {
+    const {editor} = _clipboardResolveChatComposer(target);
+    if (target.matches("prose-mirror#chat-message") && !editor) {
       return {target, isChatTarget: true};
     }
-    const editor = target.closest('textarea, [contenteditable="true"], [contenteditable="plaintext-only"]');
-    if (editor && (editor.closest("#chat-message, .chat-form, #chat-form") || editor.matches("textarea"))) {
+    if (editor && target.closest('textarea, input, [contenteditable]') === editor) {
       return {target: editor, isChatTarget: true};
     }
     return null;
   }
 
   if (_clipboardIsEditableTarget(target)) return null;
-  if (target.closest(PLAYLIST_ROOT)) {
-    const playlistAudioTarget = _clipboardGetPlaylistTargetFromElement(target);
-    if (playlistAudioTarget?.playlist || target.matches(PLAYLIST_ROOT)) return {target, playlistAudioTarget};
-  }
   if (owner === document && target === _clipboardGetGameRoot()) return {target, isCanvasTarget: true};
+  const panel = target.closest(PLAYLIST_ROOT);
+  const playlistAudioTarget = _clipboardGetPlaylistTargetFromElement(target, {sheetOnly: !panel});
+  if (playlistAudioTarget?.playlist || target === panel) return {target, playlistAudioTarget};
   return null;
 }
 
@@ -439,7 +440,7 @@ function _clipboardOnPaste(event) {
   // Without an eligible media route, a plain HTTP link still belongs to
   // the text workflow. Never reinterpret a recognized asset or file.
   const plainLink = context && imageInput?.url && /^https?:/i.test(imageInput.url) &&
-    !imageInput.fallbackBlob && !_clipboardGetMediaKind({src: imageInput.url}) &&
+    !imageInput.explicitMedia && !imageInput.fallbackBlob && !_clipboardGetMediaKind({src: imageInput.url}) &&
     (!_clipboardCanUseCanvasMedia() || !_clipboardCanPasteToContext(context) || !_clipboardHasCoreFileUploadPermissions());
   if (imageInput && !plainLink) {
     if (!isCanvasTarget && !isChatTarget && !artFieldTarget) return;
