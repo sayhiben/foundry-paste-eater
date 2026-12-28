@@ -7,7 +7,7 @@
     "foundry_target": "v13-v14.371"
   },
   "conversation": {
-    "intent": "Maintain Foundry Paste Eater after publishing 1.4.1 with verified support for Foundry 14.371.",
+    "intent": "Validate and publish the tested 1.4.2 work. Keep active follow-up work separate from the release.",
     "tags": {
       "domain": [
         "foundry",
@@ -22,7 +22,9 @@
         "journal",
         "audio",
         "playlist",
-        "ambient-sound"
+        "ambient-sound",
+        "documentation",
+        "issue-coordination"
       ],
       "phase": [
         "implementation",
@@ -85,59 +87,65 @@
   ],
   "repo_state": {
     "branch": "main",
-    "package_version": "1.4.1",
-    "latest_tag": "1.4.1",
-    "head_commit": "907a94a",
-    "head_commit_subject": "Release 1.4.1",
+    "package_version": "1.4.2",
+    "latest_tag": "1.4.2",
+    "head_commit": "90580fd",
+    "head_commit_subject": "Release 1.4.2",
     "worktree_clean": true,
     "modified_files": [],
     "untracked_paths": [],
-    "note": "The release commit includes the compatibility update, test harness changes, documentation and version bump. The generated runtime is unchanged."
+    "note": "Main contains the published 1.4.2 release. Check ongoing worktrees and issue reservations before making further changes."
   },
   "release_state": {
-    "released_version": "1.4.1",
-    "release_commit": "907a94a",
-    "release_title": "Foundry Paste Eater 1.4.1",
-    "release_url": "https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.4.1",
+    "released_version": "1.4.2",
+    "release_commit": "90580fd",
+    "release_title": "Foundry Paste Eater 1.4.2",
+    "release_url": "https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.4.2",
     "manifest_url": "https://github.com/sayhiben/foundry-paste-eater/releases/latest/download/module.json",
-    "download_url": "https://github.com/sayhiben/foundry-paste-eater/releases/download/1.4.1/foundry-paste-eater_1.4.1.zip",
-    "post_release_note": "Published Foundry Paste Eater 1.4.1 for Foundry 13 and 14 with 14.371 verified. The public installation manifest and ZIP matched the local release files by SHA-256."
+    "download_url": "https://github.com/sayhiben/foundry-paste-eater/releases/download/1.4.2/foundry-paste-eater_1.4.2.zip",
+    "post_release_note": "Published Foundry Paste Eater 1.4.2 for Foundry 13 and 14 with 14.371 verified. GitHub Actions passed. The public installation manifest and ZIP matched the local release assets by SHA-256.",
+    "sha256": {
+      "module.json": "d297d004a5b46fc484c1d3b9664afd12c187e70c444526454eecff3a3a5ec9e6",
+      "foundry-paste-eater_1.4.2.zip": "5044a7f58cad45f05b25cb424dfbf3f9ab27d70105b2017d8b06a1e09419a88e"
+    }
   },
   "validation_state": {
     "latest_local_release_pass": {
       "command": "Individual release checks with npm.cmd and Git Bash on Windows",
       "lint": "passed",
-      "unit_tests": "648 passed",
+      "unit_tests": "696 passed",
       "typecheck": "passed",
       "build_runtime": "passed",
       "verify_bundle": "passed",
-      "copy_package_zip": "passed, all 10 packaged files matched the checkout",
-      "smoke": "The full Foundry 14.371 suite passed 96 cases with four macOS Finder skips before the version bump. On 1.4.1 all three targeted checks passed for defaults, canvas paste and live S3 upload. Cleanup left the S3 test prefix empty.",
+      "copy_package_zip": "All 16 ZIP entries matched the release commit. The offline guide loaded all six screenshots at 390 and 1120 px.",
+      "smoke": "On Foundry 14.371 with Windows Chrome 159, 104 of 108 Playwright cases passed with zero failures and four macOS Finder skips. The three-account private PDF test passed. Live S3 upload, metadata and rendering passed, and the QA prefix was empty after cleanup.",
       "verify_release": "The wrapper failed to spawn npm on Windows (ENOENT). Ran the checks individually.",
       "foundry_target": "14.371",
-      "note": "Published Foundry Paste Eater 1.4.1 for Foundry 13 and 14 with 14.371 verified. The public installation manifest and ZIP matched the local release files by SHA-256."
+      "note": "Published Foundry Paste Eater 1.4.2 for Foundry 13 and 14 with 14.371 verified. GitHub Actions passed. The public installation manifest and ZIP matched the local release assets by SHA-256.",
+      "inventory": "133 paste targets and 42 attachment and policy groups passed. Both offline views passed search and reset checks."
     },
     "latest_local_unit": {
-      "tests_passed": 648,
+      "tests_passed": 696,
       "coverage": {
         "statements": 99.59,
         "functions": 100,
-        "branches": 85.6
+        "branches": 86.43
       }
     },
     "latest_manual_v14_exercises": [
+      "The QA server reported Foundry 14.371 and module 1.4.2 with the canvas active. A live UI pass saved Alt through Configure Settings, verified it after reload, tested URL insertion and Escape cancellation in chat, and restored the original setting.",
       "Cross-editor selection fallback inserted blocked direct-media URL text into V14 ProseMirror chat without altering the foreign contenteditable selection target.",
       "Chat rerender via ui.chat.render(true) preserved a descendant contenteditable editor and the text fallback path still worked.",
       "Scene Paste Media prompt in always mode accepted an SVG paste, created a tile, closed successfully, and was cleaned up afterward."
     ],
     "latest_handoff_validation": {
       "script": "npm run handoff:validate",
-      "status": "passed for 1.4.1"
+      "status": "passed for the 1.4.2 release"
     },
     "ci": {
-      "latest_successful_run": 52220764431,
+      "latest_successful_run": 52236232375,
       "latest_status": "success",
-      "latest_head_commit": "907a94a",
+      "latest_head_commit": "90580fd",
       "historical_coverage_margin_fix_commit": "f5ac610",
       "historical_handoff_validator_lint_fix_commit": "2dd3643"
     },
@@ -195,13 +203,50 @@
       "system": "Universal Tabletop System 1.2.1",
       "browser": "Chrome 159",
       "world": "paste-eater-qa",
-      "result": "The final Chrome 159 run on Foundry 14.371 passed 96 of 100 Playwright cases with four macOS Finder skips and zero failures. The S3 test verified the upload, rendered texture and object metadata. The QA prefix was empty after cleanup. Packaging passed via Git Bash."
+      "result": "On Foundry 14.371 with Windows Chrome 159, 104 of 108 Playwright cases passed with zero failures and four macOS Finder skips. The three-account private PDF test passed. Live S3 upload, metadata and rendering passed, and the QA prefix was empty after cleanup."
+    },
+    "latest_1_4_2_development": {
+      "unit_tests": 696,
+      "lint": "passed",
+      "typecheck": "passed",
+      "verify_bundle": "passed",
+      "package": "Initial 10-file ZIP matched source. Latest illustrated ZIP has 16 matching files. Local credential scan passed.",
+      "first_browser_run": {
+        "passed": 103,
+        "skipped": 4
+      },
+      "final_recheck": {
+        "passed": 36,
+        "skipped": 0
+      },
+      "unique_browser_cases": {
+        "passed": 104,
+        "skipped": 4,
+        "failed": 0
+      },
+      "release_created": false
+    },
+    "latest_documentation": {
+      "summary": "Verified four skill headers and 66 local links in 11 files, 30 targeted unit cases and selection of two browser cases. Bundle parity and both packaging paths passed. All 16 ZIP entries matched source. The extracted guide rendered offline at 390 and 1120 px with six screenshots.",
+      "runtime_changed": false,
+      "full_suite_rerun": false,
+      "issue_records_verified": 17
+    },
+    "latest_target_inventory": {
+      "summary": "Checked 117 links, 133 rows and 218 issue references, 10 malformed cases, HTML escaping, offline search and filters at 390, 863 and 1440 px, lint, 171 targeted unit cases, bundle parity and both package paths. All 16 ZIP entries matched source.",
+      "live": "Inspected 13 sidebar tabs and eight canvas groups in a Windows GM session. Compared core forms with the local 1.4.2 field matcher. Document-bound editor probes in Chrome and Firefox used synthetic events and an upload substitute.",
+      "limits": "No end-to-end test of every row or OS. Use docs/clipboard-platforms.md. No runtime changes or full suite rerun."
+    },
+    "latest_attachments": {
+      "summary": "11 selected Foundry tests per Windows Chrome, Edge and Playwright Firefox for 33 passes plus 197 unit tests. Validated both offline views, 170 local references, lint, bundle and package integrity. Seven profile probes repeated identically.",
+      "live": "Chrome phone profile kept the test URL editable. Windows WebKit failed to join. No real Android, iOS or macOS claims. See docs/attachment-verification.md and #20.",
+      "limits": "Synthetic events and isolated mocked responses. The avatar experiment demonstrates possible size reduction only. No live provider API or automatic optimization shipped. No runtime edit or full suite rerun in this survey."
     }
   },
   "decisions": [
     {
       "type": "decision",
-      "summary": "The module now supports Foundry V13 and is verified through Foundry V14.359 with manifest maximum 14."
+      "summary": "The manifest supports Foundry 13 and 14 with 14.371 verified."
     },
     {
       "type": "decision",
@@ -249,15 +294,11 @@
     },
     {
       "type": "decision",
-      "summary": "PDF Journal entries created from chat or empty-canvas paste are shared for players, but appending a PDF to an existing selected scene Note preserves that Journal entry ownership to avoid exposing unrelated pages."
+      "summary": "Public chat and empty-canvas PDF Journals grant players Observer access. Private chat restricts the new Journal. Appending to a selected Note preserves existing Journal ownership."
     },
     {
       "type": "decision",
       "summary": "External PDF URL fallback is allowed only for clearly PDF-like URLs when browser-side download is blocked; ambiguous URLs remain normal text unless download proves they are PDFs."
-    },
-    {
-      "type": "decision",
-      "summary": "No new release has been created for the PDF work; release_state remains anchored to published version 1.3.1."
     },
     {
       "type": "decision",
@@ -282,6 +323,10 @@
     {
       "type": "testing",
       "summary": "Select installed Chrome through PW_CHROMIUM_CHANNEL for Foundry 14.371. The pinned Chromium 145 is below the minimum of 146."
+    },
+    {
+      "type": "chat",
+      "summary": "Resolve private recipients before upload. Keep the draft intact and omit the selected token speaker for explicit whispers. Capture the chat mode before asynchronous work. Limit new private PDF Journals to sender and recipients under standard Foundry permissions. Storage permissions do not change."
     }
   ],
   "implemented_changes": [
@@ -305,7 +350,7 @@
     "V14 Playwright chat helper fix so clearChatInputs clears descendant editables instead of destroying ProseMirror wrapper DOM",
     "Regression coverage for fallback insertion when another contenteditable owns the live selection",
     "GitHub release 1.3.1 with accurate V14 compatibility release notes and assets",
-    "Unreleased PDF paste support as a new document content kind backed by world Journal PDF pages",
+    "PDF paste support in 1.4.0 as a new document content kind backed by world Journal PDF pages",
     "PDF detection from local files, direct .pdf URLs, uri-list payloads, HTML links, and plain text",
     "PDF-safe upload and remote URL resolution under the pdf upload context without image/video media coercion",
     "Chat PDF cards with UUID Journal links and best-effort preview/icon fallback",
@@ -313,7 +358,7 @@
     "Focused PDF Journal page src field handling without hijacking unsupported editable fields",
     "PDF unit coverage, PDF Playwright smoke coverage, PDF fixture, docs, support/audit/readiness updates, and regenerated runtime artifact",
     "Review fix: selected-note PDF append preflights linked JournalEntry update rights before upload so blocked targets do not leave orphaned PDF uploads",
-    "Unreleased audio paste support as a first-class content kind for Foundry-supported audio formats",
+    "audio paste support in 1.4.0 as a first-class content kind for Foundry-supported audio formats",
     "Audio detection from local files, async clipboard items, direct URLs, uri-list payloads, HTML audio/source/link tags, and plain text audio URLs",
     "Audio upload support under the audio upload context with .midi to .mid normalization and no image/video/PDF coercion",
     "Chat audio cards with browser audio controls plus optional ChatMessage.sound posting behavior",
@@ -322,15 +367,23 @@
     "Focused audio document field handling for PlaylistSound.path, AmbientSound.path, and ChatMessage.sound without hijacking arbitrary path/src fields",
     "Support/audit/readiness/docs updates for AmbientSound.path, PlaylistSound.path, ChatMessage.sound, chat audio-card references, and audio upload organization",
     "Audio unit coverage, Playwright smoke coverage, a valid WAV fixture, and regenerated runtime artifact",
-    "Updated the verified build to 14.371 and adapted the test harness to the join form, Windows Chrome rendering, organized player uploads and current Actor sheets."
+    "Updated the verified build to 14.371 and adapted the test harness to the join form, Windows Chrome rendering, organized player uploads and current Actor sheets.",
+    "In 1.4.2, chat files need explicit confirmation for private recipients. Unfinished drafts preserve pasted URLs and block automatic file posts. The per-client native paste modifier defaults to Shift and also supports Alt/Option and Disabled.",
+    "Replaced README placeholders with a Foundry 14.371 guide, six live screenshots and release-specific privacy guidance. Both packaging paths include the screenshots.",
+    "Added Paste Eater issue and PR skills, contribution guidance, templates and four testing depths with shared verification for overlapping changes.",
+    "Enabled Issues on sayhiben/foundry-paste-eater. Filed and verified 17 open, unassigned enhancement proposals (#1 through #17).",
+    "Surveyed Foundry 14.371 with Universal Tabletop System 1.2.1. Added a 133-row target inventory, clipboard platform guide, offline searchable HTML generator and CI validation. Corrected prototype and portrait field guidance.",
+    "Expanded verification in #1 through #17 and filed #18 through #40. Verified all 40 enhancement bodies, URLs, labels, state and unassigned status. No implementation claimed.",
+    "Indexed 14 link, 18 clipboard and file and 10 policy groups alongside 133 focus targets. Checked 14.371 and the 1.4.2 preview. Added research guides, a searchable offline attachment view and a repeatable isolated browser probe.",
+    "Filed #41 through #61 and expanded #3, #4, #5, #6, #8, #13, #20, #33, #35 and #38. Verified 61 open, unassigned enhancements with current templates. These are proposals only.",
+    "Published Foundry Paste Eater 1.4.2 for Foundry 13 and 14 with 14.371 verified. GitHub Actions passed. The public installation manifest and ZIP matched the local release assets by SHA-256."
   ],
   "open_threads": [
-    "Track feedback and issues for 1.4.1.",
+    "Run Finder tests on macOS. Record physical device, keyboard and menu verification per #20 and docs/attachment-verification.md.",
+    "The enhancement backlog includes active work outside 1.4.2. Verify active reservations before starting. Consult #18, #19, #21, #41, #42 and #55 for shared decisions.",
     "Possible future setting: only allow token replacement for tokens owned by the user.",
     "Possible future feature: scene drag/drop from Finder or Explorer.",
-    "Possible future experiment: optional GIF to WebM conversion for canvas uploads.",
-    "Possible future PDF enhancements: compendium curation/export, deduplication, page-range links, stronger thumbnail generation through bundled PDF.js, and text extraction.",
-    "Possible future Codex Skills or multi-agent review workflow for specialized review perspectives after the PDF review path is closed."
+    "Possible future PDF enhancements: compendium curation/export, deduplication, page-range links, stronger thumbnail generation through bundled PDF.js, and text extraction."
   ],
   "files_to_read": [
     "AGENTS.md",
@@ -368,62 +421,68 @@
     "test/unit/field-targets.spec.js",
     "test/playwright/smoke.canvas-media.spec.js",
     "test/playwright/smoke.art-fields.spec.js",
-    "test/assets/test-audio.wav"
+    "test/assets/test-audio.wav",
+    "src/paste/chat-audience.js",
+    "test/playwright/chat-drafts.spec.js",
+    "test/unit/chat-privacy.spec.js",
+    "CONTRIBUTING.md",
+    ".agents/skills/paste-eater-issue/SKILL.md",
+    ".agents/skills/paste-eater-pr-check/SKILL.md",
+    "docs/paste-targets.md",
+    "docs/clipboard-platforms.md",
+    "scripts/check-paste-targets.js",
+    "docs/attachments.md",
+    "docs/attachment-verification.md",
+    "docs/link-attachments.md",
+    "docs/file-attachments.md",
+    "docs/attachment-policy.md",
+    "scripts/attachment-index.js",
+    "scripts/probe-attachments.js"
   ],
   "recent_commands": [
-    "npm ci",
+    "npm run verify:release",
     "npm run lint",
     "npm test",
     "npm run typecheck",
     "npm run verify:bundle",
     "npm run copy",
-    "npm run test:smoke",
+    "Start-PasteEaterQA.ps1 -RunTests",
+    "node scripts/check-paste-targets.js",
     "npm run zip",
-    "git push origin main",
-    "git push origin refs/tags/1.4.1",
-    "gh release view 1.4.1 --repo sayhiben/foundry-paste-eater",
     "npm run handoff:validate"
   ],
   "recent_turns": [
     {
       "speaker": "user",
-      "summary": "Asked for a deep Foundry audio research and design plan covering playlist, canvas, chat, fields, and context-sensitive audio paste behavior."
-    },
-    {
-      "speaker": "user",
-      "summary": "Provided and explicitly requested implementation of the Audio Paste Support Plan for .mp3, .wav, .ogg, .midi/.mid, and other Foundry-supported playlist audio formats."
-    },
-    {
-      "speaker": "user",
-      "summary": "Reported a Foundry runtime at port 30014 and asked to run the Playwright smoke suite."
-    },
-    {
-      "speaker": "user",
-      "summary": "Clone the latest sayhiben checkout."
-    },
-    {
-      "speaker": "user",
-      "summary": "Install dependencies for the latest stable Foundry."
-    },
-    {
-      "speaker": "user",
-      "summary": "Register the local server and keep the key outside the repository."
-    },
-    {
-      "speaker": "user",
-      "summary": "Set up the test world and run the full suite on 14.371."
-    },
-    {
-      "speaker": "user",
-      "summary": "Use the signed-in AWS account for the live storage test."
-    },
-    {
-      "speaker": "user",
-      "summary": "Keep the AWS test setup available locally for future sessions."
-    },
-    {
-      "speaker": "user",
       "summary": "Commit and push the changes to sayhiben and publish 1.4.1."
+    },
+    {
+      "speaker": "user",
+      "summary": "Summarize the compatibility changes in 1.4.1."
+    },
+    {
+      "speaker": "user",
+      "summary": "Compare native Foundry features and identify conflicts."
+    },
+    {
+      "speaker": "user",
+      "summary": "Implement whisper preservation, safe drafts, configurable native paste and regression tests for 1.4.2. Run the full Foundry 14.371 suite."
+    },
+    {
+      "speaker": "user",
+      "summary": "Fix up the README and demonstrate the feature set with screenshots. Review paste behavior privately. File an issue per enhancement and adapt the sibling project skills for issues, testing depth and iteration duration."
+    },
+    {
+      "speaker": "user",
+      "summary": "Explore Foundry documentation and the live default client. Maintain a superset of cross-platform paste targets, system and module boundaries, media actions, validation and GitHub proposals. Prefer sensible, easily configurable defaults without repeated prompts."
+    },
+    {
+      "speaker": "user",
+      "summary": "Index plausible attachments, URLs and media, research Foundry support, then file and enrich issues for contextual handling, incremental desktop and mobile checks and GM controls for upload size, scaling, compression, storage and quotas."
+    },
+    {
+      "speaker": "user",
+      "summary": "Validate and publish our tested 1.4.2 work"
     }
   ],
   "summary_lineage": [
@@ -486,6 +545,36 @@
       "id": "release-1.4.1",
       "kind": "release",
       "note": "Published Foundry Paste Eater 1.4.1 for Foundry 13 and 14 with 14.371 verified. The public installation manifest and ZIP matched the local release files by SHA-256."
+    },
+    {
+      "id": "private-chat-1.4.2",
+      "kind": "unreleased-development",
+      "note": "Implemented 1.4.2 locally. Chat files need explicit confirmation for private recipients. Unfinished drafts preserve pasted URLs and block automatic file posts. The per-client native paste modifier defaults to Shift and also supports Alt/Option and Disabled."
+    },
+    {
+      "id": "validation-1.4.2-14.371",
+      "kind": "live-validation",
+      "note": "Validated local 1.4.2 on Foundry 14.371. Across the full run and the follow-up on the final bundle, 104 of 108 unique browser cases passed with four macOS Finder skips and zero failures. The initial run passed 103 with four skips. All 36 follow-up cases passed, including a new test with a GM and two Players for PDF card visibility, Journal permissions and reply targeting. S3 upload, metadata, rendering and cleanup passed."
+    },
+    {
+      "id": "docs-context-1.4.2",
+      "kind": "documentation",
+      "note": "Replaced README placeholders with a Foundry 14.371 guide, six live screenshots and release-specific privacy guidance. Both packaging paths include the screenshots. Added Paste Eater issue and PR skills, contribution guidance, templates and four testing depths with shared verification for overlapping changes. Enabled Issues on sayhiben/foundry-paste-eater. Filed and verified 17 open, unassigned enhancement proposals (#1 through #17)."
+    },
+    {
+      "id": "clipboard-targets-14.371",
+      "kind": "documentation",
+      "note": "Surveyed Foundry 14.371 with Universal Tabletop System 1.2.1. Added a 133-row target inventory, clipboard platform guide, offline searchable HTML generator and CI validation. Corrected prototype and portrait field guidance. Expanded verification in #1 through #17 and filed #18 through #40. Verified all 40 enhancement bodies, URLs, labels, state and unassigned status. No implementation claimed."
+    },
+    {
+      "id": "attachment-survey-14.371",
+      "kind": "documentation",
+      "note": "Indexed 14 link, 18 clipboard and file and 10 policy groups alongside 133 focus targets. Checked 14.371 and the 1.4.2 preview. Added research guides, a searchable offline attachment view and a repeatable isolated browser probe. Filed #41 through #61 and expanded #3, #4, #5, #6, #8, #13, #20, #33, #35 and #38. Verified 61 open, unassigned enhancements with current templates. These are proposals only."
+    },
+    {
+      "id": "release-1.4.2",
+      "kind": "release",
+      "note": "Published Foundry Paste Eater 1.4.2 for Foundry 13 and 14 with 14.371 verified. GitHub Actions passed. The public installation manifest and ZIP matched the local release assets by SHA-256. On Foundry 14.371 with Windows Chrome 159, 104 of 108 Playwright cases passed with zero failures and four macOS Finder skips. The three-account private PDF test passed. Live S3 upload, metadata and rendering passed, and the QA prefix was empty after cleanup."
     }
   ],
   "compaction_protocol": {
@@ -500,5 +589,5 @@
       "Preserve facts, decisions, preferences, open questions, and risks as distinct categories."
     ]
   },
-  "resume_prompt": "Read AGENTS.md and the handoff snapshots, then inspect git status. Version 1.4.1 is published. The Windows Foundry 14.371 QA server loads the checkout through a junction."
+  "resume_prompt": "Read AGENTS.md, CONTRIBUTING.md and the handoff snapshots. Release 1.4.2 is published and verified. Refresh issue assignments, PRs and worktrees before follow-up work. Confirm the QA world is free before live tests."
 }
