@@ -1,10 +1,44 @@
 const {test: base, expect} = require("@playwright/test");
 const {
   beginClipboardRun, buildSharedFoundryTest, cleanupClipboardRun, dispatchFilePaste, focusCanvas,
-  getNewDocuments, getSafeCanvasPoint, getStateSnapshot, restoreModuleSettings, setCanvasMousePosition, setModuleSettings,
+  dispatchTextPaste, focusChatInput, getChatInputText, getFixturePath, getNewDocuments, getSafeCanvasPoint,
+  getStateSnapshot, restoreModuleSettings, setCanvasMousePosition, setModuleSettings,
 } = require("./helpers/foundry");
 
 const test = buildSharedFoundryTest(base);
+
+test("CH01 CA05 URL02 keeps a disguised WebM editable and a native canvas link untouched", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo, {cleanScenePlaceables: false});
+  const previous = await setModuleSettings(page, {"paste-rules": JSON.stringify({"chat.video": "native", "canvas.text": "native"})});
+  const url = "https://media.example.test/clip.png";
+  let requests = 0, uploads = 0;
+  const countUpload = request => {
+    if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/upload")) uploads++;
+  };
+  page.on("request", countUpload);
+  await page.route(url, route => {
+    requests++;
+    return route.fulfill({path: getFixturePath("test-video.webm"), contentType: "video/webm", headers: {"Access-Control-Allow-Origin": "*"}});
+  });
+  try {
+    await page.evaluate(() => canvas.tiles.activate());
+    await focusCanvas(page);
+    await setCanvasMousePosition(page, await getSafeCanvasPoint(page, 5));
+    const before = await getStateSnapshot(page);
+    expect(await dispatchTextPaste(page, {targetSelector: ".game", text: "https://example.org/article"})).toBe(false);
+    const chat = await focusChatInput(page);
+    await dispatchTextPaste(page, {targetSelector: chat, text: url});
+    await expect.poll(() => getChatInputText(page, chat)).toBe(url);
+    expect([requests, uploads]).toEqual([1, 0]);
+    const after = await getStateSnapshot(page);
+    for (const key of ["messages", "notes", "journals", "tiles", "tokens"]) expect(after[key]).toEqual(before[key]);
+  } finally {
+    page.off("request", countUpload);
+    await page.unroute(url);
+    await restoreModuleSettings(page, previous);
+    await cleanupClipboardRun(page, run);
+  }
+});
 
 test("AU01 FILE08 saves only canvas audio and creates two loops after reload", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
