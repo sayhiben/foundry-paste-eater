@@ -1493,7 +1493,8 @@ describe("ui and hook integration helpers", () => {
       api._clipboardBindEventDocument(detachedDocument);
       api._clipboardBindEventDocument(detachedDocument);
 
-      expect(detachedDocument.addEventListener).toHaveBeenCalledTimes(7);
+      expect(detachedDocument.addEventListener).toHaveBeenCalledTimes(8);
+      expect(detachedDocument.addEventListener).toHaveBeenCalledWith("click", api._clipboardTrackImageDialog, true);
       expect(detachedDocument.addEventListener).toHaveBeenCalledWith("keydown", api._clipboardOnKeydown, true);
       expect(detachedDocument.addEventListener).toHaveBeenCalledWith("keyup", expect.any(Function), true);
       expect(detachedDocument.addEventListener).toHaveBeenCalledWith("mousedown", api._clipboardOnMouseDown, true);

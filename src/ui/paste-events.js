@@ -18,6 +18,7 @@ const {
 } = require("../clipboard");
 const {
   _clipboardGetFocusedArtFieldTarget,
+  _clipboardTrackImageDialog,
   _clipboardGetFocusedAudioFieldTarget,
   _clipboardGetFocusedPdfFieldTarget,
   _clipboardGetPlaylistTargetFromElement,
@@ -225,6 +226,7 @@ function _clipboardBindEventDocument(eventDocument = document) {
   eventDocument.addEventListener("keyup", _clipboardTrackPasteModifiers, true);
   eventDocument.defaultView?.addEventListener("blur", clearPasteModifiers);
   eventDocument.addEventListener("mousedown", _clipboardOnMouseDown, true);
+  eventDocument.addEventListener("click", _clipboardTrackImageDialog, true);
   eventDocument.addEventListener("paste", rememberChatFocus, true);
   eventDocument.addEventListener("paste", _clipboardOnPaste);
   eventDocument.addEventListener("compositionstart", _clipboardOnComposition, true);
@@ -247,6 +249,7 @@ function _clipboardOnCloseDetachedWindow(_id, win) {
   owner.defaultView?.removeEventListener("blur", clearPasteModifiers);
   pasteModifiers.delete(owner);
   owner.removeEventListener("mousedown", _clipboardOnMouseDown, true);
+  owner.removeEventListener("click", _clipboardTrackImageDialog, true);
   owner.removeEventListener("paste", rememberChatFocus, true);
   owner.removeEventListener("paste", _clipboardOnPaste);
   owner.removeEventListener("compositionstart", _clipboardOnComposition, true);
@@ -475,12 +478,13 @@ function _clipboardOnPaste(event) {
   }
 
   if (isCanvasTarget && !_clipboardCanHandleCanvasGesture()) return;
-  const {textureExtension} = require("../storage/media-capabilities");
+  const {textureExtension, compatibleFormat} = require("../storage/media-capabilities");
   const file = artFieldTarget && (event.clipboardData?.files?.[0] ||
     _clipboardGetTransferFile(Array.from(event.clipboardData?.items || []).find(item => item.kind === "file")));
   const imageInput = file && textureExtension({blob: file}) ? {blob: file} :
     _clipboardExtractImageInputFromDataTransfer(event.clipboardData);
   if (protectedLink(imageInput)) return;
+  if (artFieldTarget?.fieldName === "src" && imageInput && !compatibleFormat(imageInput, "media", artFieldTarget)) return;
   if (artFieldTarget && imageInput?.url && !imageInput.explicitMedia && !imageInput.fallbackBlob &&
       /^https?:/i.test(imageInput.url) && !_clipboardGetMediaKind({src: imageInput.url}) && !textureExtension(imageInput)) return;
   // Without an eligible media route, a plain HTTP link still belongs to

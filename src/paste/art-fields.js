@@ -39,7 +39,7 @@ const {
 } = require("./helpers");
 
 function _clipboardFieldRequiresStaticTexture(fieldName = "") {
-  return fieldName !== "img";
+  return !["img", "src"].includes(fieldName);
 }
 
 function _clipboardCheckArtField(target, mediaKind, blob, url) {
@@ -118,7 +118,8 @@ async function _clipboardHandleArtFieldImageInput(imageInput, target) {
       return _clipboardHandleArtFieldImageInput({blob: imageInput.fallbackBlob}, artFieldTarget);
     }
 
-    if (_clipboardGetFilenameExtension(_clipboardGetFilenameFromUrl(imageInput.url)) === "svg") {
+    if (artFieldTarget.fieldName === "src" ||
+        _clipboardGetFilenameExtension(_clipboardGetFilenameFromUrl(imageInput.url)) === "svg") {
       throw directMediaUrlFailure;
     }
     fieldValue = imageInput.url;

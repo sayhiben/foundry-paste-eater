@@ -122,11 +122,15 @@ Click inside a supported file path and paste a compatible file or direct link. T
 | Scene configuration | Background (`background.src`) or fog overlay (`fog.overlay`) | Image or video |
 | Level configuration | `background.src`, `foreground.src` or `fog.src` | Image or video |
 | Existing Tile configuration | `texture.src` on the Appearance tab | Image or video |
+| Journal image page or a document-bound ProseMirror Insert Image dialog | Image source (`src`) | Image, including the original GIF |
+| Journal video page | Video source (`src`) | Playable video |
 | Journal PDF page | `src` | PDF |
 | Ambient Sound or Playlist Sound | `path` | Audio |
 | Chat Message, if a sheet exposes it | `sound` | Audio |
 
-**The sheet matters.** In Token configuration, open **Appearance** and paste into the texture or enabled ring subject. Turn off wildcard images first if you want a single prototype texture. Saving a prototype edit leaves the Actor portrait and placed Tokens alone. Universal Tabletop System 1.2.1 uses clickable portraits. Choose files through those buttons. In a Journal text editor, Foundry can already handle pasted images itself.
+**The sheet matters.** In Token configuration, open **Appearance** and paste into the texture or enabled ring subject. Turn off wildcard images first if you want a single prototype texture. Saving a prototype edit leaves the Actor portrait and placed Tokens alone. Universal Tabletop System 1.2.1 uses clickable portraits. Choose files through those buttons. In a Journal text editor, Foundry handles inline image paste. To set the alt text and size first, choose **Insert Image**, paste into its source field and click **Insert** when ready.
+
+Journal image and video sources require a compatible file or downloadable direct link. Save the page to apply the staged path. A YouTube link with its start time stays editable in the video field for Foundry to handle.
 
 In Foundry 14, Scene configuration shows the viewed Level for the open Scene and the initial Level otherwise. Open a specific Level to edit its own artwork. Use the texture picker in the configuration sheet, even if a different Tile is selected. GIF textures use a still PNG. Paste a self-contained 2D BASIS or KTX2 file into a Scene, Level or Tile texture picker only when Foundry offers the format and the client can decode it. Use PNG for a Token, portrait or unsupported client.
 
