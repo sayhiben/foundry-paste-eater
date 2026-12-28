@@ -816,6 +816,7 @@ var FoundryPasteEaterRuntime = (() => {
         Note: ["Selected Note", ["image", "text", "pdf"], "Icon or linked Journal page"],
         chat: ["Chat composer", ["image", "video", "pdf", "audio"], "Media card with draft and whisper checks"],
         field: ["Focused media field", ["image", "video", "pdf", "audio"], "Compatible editable source only"],
+        editor: ["Rich text editor", ["audio", "video", "pdf"], "One link at the caret"],
         picker: ["File Picker", ["image", "video", "audio", "pdf", "text", "font", "graphics", "texture"], "Upload to the focused grid"],
         playlist: ["Playlist", ["audio"], "Track changes still need confirmation"]
       };
@@ -13111,6 +13112,112 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/paste/document-files.js
+  var require_document_files = __commonJS({
+    "src/paste/document-files.js"(exports, module) {
+      var { fileChoice } = require_file_choice();
+      var { _clipboardGetMediaKind } = require_media();
+      var { _clipboardCanUseCanvasMedia } = require_settings();
+      var {
+        _clipboardHasCoreFileUploadPermissions,
+        _clipboardGetUploadDestination,
+        _clipboardCreateFolderIfMissing,
+        _clipboardUploadBlob,
+        _clipboardUploadAudioBlob,
+        _clipboardUploadPdfBlob
+      } = require_storage();
+      var { verifyLocalFile } = require_media_response();
+      var { checkOutput } = require_budgets();
+      var { prepareVisualFile } = require_svg2();
+      function documentFile(file) {
+        const { kind, input } = fileChoice(file, file.type);
+        if (!input || kind === "texture") return null;
+        const { blob } = input;
+        return { blob, kind: kind === "media" ? _clipboardGetMediaKind({ blob, filename: blob.name }) : kind };
+      }
+      function canUpload() {
+        return _clipboardCanUseCanvasMedia() && _clipboardHasCoreFileUploadPermissions();
+      }
+      async function uploadDocumentFile({ blob, kind }, current) {
+        const uploadContext = ["image", "video"].includes(kind) ? "document-art" : kind;
+        const destination = _clipboardGetUploadDestination({ uploadContext });
+        const valid = () => {
+          const now = _clipboardGetUploadDestination({ uploadContext });
+          return canUpload() && current() && ["source", "target", "bucket"].every((key) => destination[key] === now[key]);
+        };
+        if (!valid()) return null;
+        const file = uploadContext === "document-art" ? await prepareVisualFile(blob) : await verifyLocalFile(blob, kind === "pdf" ? "PDF" : "audio");
+        if (!file || !valid()) return null;
+        checkOutput(file);
+        await _clipboardCreateFolderIfMissing(destination);
+        if (!valid()) return null;
+        const upload = kind === "pdf" ? _clipboardUploadPdfBlob : kind === "audio" ? _clipboardUploadAudioBlob : _clipboardUploadBlob;
+        return upload(file, destination);
+      }
+      module.exports = { documentFile, canUpload, uploadDocumentFile };
+    }
+  });
+
+  // src/paste/editor.js
+  var require_editor = __commonJS({
+    "src/paste/editor.js"(exports, module) {
+      var { _clipboardGetAppFromElement } = require_field_targets();
+      var { _clipboardReadDataTransferText } = require_transfer_text();
+      var { _clipboardExecutePasteWorkflow, _clipboardHasPasteConflict } = require_workflow_runner();
+      var { allowTransfer } = require_budgets();
+      var { canUpload, documentFile, uploadDocumentFile } = require_document_files();
+      var labels = { audio: "Open audio", video: "Open video", pdf: "Open PDF" };
+      function editableOwner(view) {
+        if (view.isDestroyed || !view.editable || view.composing || !view.hasFocus()) return null;
+        const field = view.dom.closest("prose-mirror[name]");
+        if (!field?.isConnected || field.closest("[disabled], [inert], [readonly], [hidden], #chat-message, .chat-input")) return null;
+        const { app } = _clipboardGetAppFromElement(field);
+        const doc = app?.document ?? app?.object;
+        if (!doc || app.isEditable === false || app.isView === true || doc.compendium?.locked || !doc.canUserModify?.(game.user, "update") || !canUpload()) return null;
+        const name = field.getAttribute("name");
+        const uuid = field.dataset.documentUuid;
+        if (uuid && uuid !== doc.uuid) return null;
+        if (doc.documentName === "JournalEntryPage") return doc.type === "text" && name === "text.content" ? doc : null;
+        return ["Actor", "Item", "Playlist", "PlaylistSound", "ActiveEffect", "Card", "Cards", "RollTable"].includes(doc.documentName) && /^(?:system\.)?description(?:\.value)?$/.test(name) ? doc : null;
+      }
+      function insertAttachment(view, event) {
+        if (event.defaultPrevented || event.isComposing || require_paste_events().bypassPaste(view.dom.ownerDocument, event)) return false;
+        const data = event.clipboardData;
+        if (data?.files?.length !== 1 || ["text/html", "text/plain", "text/uri-list"].some((type) => _clipboardReadDataTransferText(data, type, null) !== "")) return false;
+        const file = documentFile(data.files[0]);
+        if (!file || !labels[file.kind] || require_paste_rules().explainPasteRule("editor", file.kind).action === "native") return false;
+        const owner = editableOwner(view);
+        if (!owner || _clipboardHasPasteConflict({ respectCopiedObjects: false })) return false;
+        const { doc, selection, schema } = view.state;
+        const { $from, $to } = selection;
+        const link = schema.marks.link;
+        if (!link || selection.node || !$from.sameParent($to) || !$from.parent.inlineContent || !$from.parent.type.allowsMarkType(link) || $from.parent.type.spec.code || [...$from.marks(), ...$to.marks()].some((mark) => mark.type.spec.code)) return false;
+        if (!allowTransfer(data)) return true;
+        const current = () => editableOwner(view) === owner && view.state.doc === doc && view.state.selection.eq(selection);
+        void _clipboardExecutePasteWorkflow(async () => {
+          const href = await uploadDocumentFile(file, current);
+          if (!href || !current()) {
+            ui.notifications.warn("Editor changed. No link inserted. Check uploads before trying again.");
+            return false;
+          }
+          const node = schema.text(labels[file.kind], [link.create({ href })]);
+          view.dispatch(view.state.tr.replaceSelectionWith(node, false).setMeta("uiEvent", "paste").scrollIntoView());
+          return true;
+        }, { respectCopiedObjects: false, privateChat: true });
+        return true;
+      }
+      function configureEditor(_uuid, plugins) {
+        const Plugin = foundry.prosemirror?.Plugin ?? globalThis.ProseMirror?.Plugin;
+        if (!Plugin || !plugins || plugins.pasteEater) return;
+        const images = plugins.images;
+        if (images) delete plugins.images;
+        plugins.pasteEater = new Plugin({ props: { handlePaste: insertAttachment } });
+        if (images) plugins.images = images;
+      }
+      module.exports = { configureEditor };
+    }
+  });
+
   // src/index.js
   var require_index = __commonJS({
     "src/index.js"(exports, module) {
@@ -13135,6 +13242,7 @@ var FoundryPasteEaterRuntime = (() => {
         settings._clipboardRegisterSettings();
         Hooks.on("renderFilePicker", require_file_picker().bindFilePicker);
         require_document_references().registerDocumentSelectors();
+        Hooks.on("createProseMirrorEditor", require_editor().configureEditor);
         Hooks.on("getSceneControlButtons", uiHandlers._clipboardAddSceneControlButtons);
         Hooks.on("renderDrawingPalette", fieldTargets._clipboardOnRenderDrawingPalette);
         Hooks.on("renderDocumentSheetV2", fieldTargets._clipboardOnRenderPortrait);

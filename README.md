@@ -61,6 +61,8 @@ When several layers have selections, artwork favors the active type, then the re
 
 ## Build a Journal as you play
 
+**Inside a text page**, paste one local PDF, audio recording or video in a paragraph to add a labeled link at the caret. The link replaces a text selection within that paragraph. Use Undo to remove it. The stored file remains. Foundry still handles images, URLs and formatted text. The same action works in standard editable ProseMirror descriptions on recognized sheets. If the editor changes during upload, check the file browser before retrying.
+
 The GM can enable text notes independently of Token and Tile art settings. You need permission to edit the selected documents and their linked Journal pages, or to create any new Journal and Note. A locked selection or associated Note stops the entire paste before any changes.
 
 1. Select a Token or Tile and paste a line of text, such as *Ashwing guards the forge.*
