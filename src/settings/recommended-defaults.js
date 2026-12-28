@@ -55,7 +55,7 @@ class FoundryPasteEaterRecommendedDefaultsConfig extends CLIPBOARD_IMAGE_FORM_AP
     const details = differences.length
       ? `<ul>${differences.map(difference => `<li><strong>${foundry.utils.escapeHTML(difference.displayName)}</strong>: ${foundry.utils.escapeHTML(_clipboardDescribeSettingValue(difference.key, difference.currentValue))} -> ${foundry.utils.escapeHTML(_clipboardDescribeSettingValue(difference.key, difference.defaultValue))}</li>`).join("")}</ul>`
       : "";
-    const scopeNote = "<p>Only configurable world behavior settings are changed here. Upload destination and client-only diagnostics stay untouched.</p>";
+    const scopeNote = "<p>Only configurable world behavior settings are changed here. The upload destination and client settings stay untouched.</p>";
 
     const dialog = new globalThis.Dialog({
       title: `${CLIPBOARD_IMAGE_TITLE}: Apply Recommended Defaults`,

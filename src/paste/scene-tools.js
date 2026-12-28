@@ -223,20 +223,20 @@ async function _clipboardOpenUploadPicker() {
   });
 }
 
-async function _clipboardOpenChatUploadPicker() {
+async function _clipboardOpenChatUploadPicker(audience) {
   return _clipboardChooseAndHandleMediaFile({
     emptyMessage: "Chat upload picker closed without selecting a file.",
     selectedMessage: "Selected a media, PDF, or audio file from the chat upload picker",
     handler: file => {
       if (_clipboardIsPdfBlob(file, {filename: file?.name, mimeType: file?.type})) {
-        return _clipboardHandleChatPdfInput({blob: file});
+        return _clipboardHandleChatPdfInput({blob: file}, audience);
       }
 
       if (_clipboardIsAudioBlob(file, {filename: file?.name, mimeType: file?.type})) {
-        return _clipboardHandleChatAudioInput({blob: file});
+        return _clipboardHandleChatAudioInput({blob: file}, audience);
       }
 
-      return require("./chat-media")._clipboardHandleChatImageBlob(file);
+      return require("./chat-media")._clipboardHandleChatImageBlob(file, audience);
     },
   });
 }

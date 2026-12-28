@@ -39,6 +39,7 @@ async function _clipboardExecutePasteWorkflow(workflow, options = {}) {
     _clipboardReportError(error, {
       operation: "execute-paste-workflow",
       details: {options},
+      privateChat: options.privateChat,
       notifyLocal: notifyError,
       logMessage: "Failed to handle media input",
     });

@@ -26,6 +26,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Check paste target inventory
+        run: node scripts/check-paste-targets.js
+
       - name: Unit tests
         run: npm test
 

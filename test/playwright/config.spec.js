@@ -1,4 +1,5 @@
 const {test: base, expect} = require("@playwright/test");
+const {SHIPPED_DEFAULT_SETTINGS} = require("../shared/defaults-contract");
 const {
   beginClipboardRun,
   buildSharedFoundryTest,
@@ -234,38 +235,61 @@ async function getExpectedOrganizedUploadPrefix(page, baseTarget, uploadContext)
 }
 
 test("registers the intended first-run defaults for key behavior settings", async ({foundryPage: page}) => {
-  const defaults = await page.evaluate(() => {
-    const keys = [
-      "image-location-source",
-      "allow-non-gm-scene-controls",
-      "default-empty-canvas-target",
-      "create-backing-actors",
-      "pasted-token-actor-type",
-      "lock-pasted-token-rotation",
-      "canvas-text-paste-mode",
-      "scene-paste-prompt-mode",
-      "selected-token-paste-mode",
-      "upload-path-organization",
-    ];
+  const defaults = await page.evaluate(keys => Object.fromEntries(keys.map(key => [
+    key,
+    game.settings.settings.get(`foundry-paste-eater.${key}`)?.default,
+  ])), Object.keys(SHIPPED_DEFAULT_SETTINGS));
+  expect(defaults).toEqual(SHIPPED_DEFAULT_SETTINGS);
+});
 
-    return Object.fromEntries(keys.map(key => [
-      key,
-      game.settings.settings.get(`foundry-paste-eater.${key}`)?.default,
-    ]));
-  });
-
-  expect(defaults).toEqual({
-    "image-location-source": "data",
-    "allow-non-gm-scene-controls": true,
-    "default-empty-canvas-target": "active-layer",
-    "create-backing-actors": true,
-    "pasted-token-actor-type": "ask",
-    "lock-pasted-token-rotation": true,
+test("native paste modifier is client-configurable and leaves modified paste to Foundry", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  const previousSettings = await setModuleSettings(page, {
+    "paste-bypass-modifier": "shift",
     "canvas-text-paste-mode": "scene-notes",
-    "scene-paste-prompt-mode": "auto",
-    "selected-token-paste-mode": "prompt",
-    "upload-path-organization": "context-user-month",
   });
+
+  async function pasteWithModifier(key) {
+    await page.keyboard.down(key);
+    try {
+      return await dispatchTextPaste(page, {targetSelector: ".game", text: `${run.prefix} ${key} note`});
+    } finally {
+      await page.keyboard.up(key);
+    }
+  }
+
+  try {
+    await page.evaluate(async () => { await game.settings.sheet.render({force: true}); });
+    const settings = page.locator("#settings-config");
+    await settings.locator('nav [data-tab="foundry-paste-eater"]').click();
+    const modifier = settings.locator('select[name="foundry-paste-eater.paste-bypass-modifier"]');
+    await expect(modifier).toBeVisible();
+    await expect(modifier).toHaveValue("shift");
+    await expect(modifier.locator('option[value="shift"]')).toHaveText("Shift");
+    await expect(modifier.locator('option[value="alt"]')).toHaveText("Alt / Option");
+    await expect(modifier.locator('option[value="none"]')).toHaveText("Disabled");
+    await modifier.selectOption("alt");
+    await expect(modifier).toHaveValue("alt");
+    // Close without submitting unrelated world settings, then change only this client setting.
+    await page.evaluate(async () => { await game.settings.sheet.close(); });
+    await page.evaluate(() => canvas.tiles.activate());
+    await focusCanvas(page);
+    await setCanvasMousePosition(page, await getSafeCanvasPoint(page, 45));
+    const before = await getStateSnapshot(page);
+    expect(await pasteWithModifier("Shift")).toBe(false);
+    await setModuleSettings(page, {"paste-bypass-modifier": "alt"});
+    await focusCanvas(page);
+    expect(await pasteWithModifier("Alt")).toBe(false);
+    expect((await getStateSnapshot(page)).notes.length).toBe(before.notes.length);
+    await setModuleSettings(page, {"paste-bypass-modifier": "none"});
+    await focusCanvas(page);
+    expect(await pasteWithModifier("Shift")).toBe(true);
+    await expect.poll(async () => (await getStateSnapshot(page)).notes.length).toBe(before.notes.length + 1);
+  } finally {
+    await page.evaluate(async () => { if (game.settings.sheet.rendered) await game.settings.sheet.close(); });
+    await restoreModuleSettings(page, previousSettings);
+    await cleanupClipboardRun(page, run);
+  }
 });
 
 test("shipped default profile follows the active layer for empty-canvas media creation", async ({foundryPage: page}, testInfo) => {

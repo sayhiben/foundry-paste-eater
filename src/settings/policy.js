@@ -1,4 +1,7 @@
 const {
+  CLIPBOARD_IMAGE_PASTE_BYPASS_MODIFIER_SETTING,
+  CLIPBOARD_IMAGE_PASTE_BYPASS_ALT,
+  CLIPBOARD_IMAGE_PASTE_BYPASS_NONE,
   CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_MEDIA_SETTING,
   CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_TEXT_SETTING,
   CLIPBOARD_IMAGE_MINIMUM_ROLE_CHAT_MEDIA_SETTING,
@@ -55,6 +58,13 @@ function _clipboardGetCurrentUserRole() {
 
 function _clipboardSettingEnabled(key) {
   return Boolean(_clipboardGetSetting(key));
+}
+
+function _clipboardShouldBypassPaste({shiftKey, altKey}) {
+  if (!shiftKey && !altKey) return false;
+  const modifier = _clipboardGetSetting(CLIPBOARD_IMAGE_PASTE_BYPASS_MODIFIER_SETTING);
+  if (modifier === CLIPBOARD_IMAGE_PASTE_BYPASS_NONE) return false;
+  return Boolean(modifier === CLIPBOARD_IMAGE_PASTE_BYPASS_ALT ? altKey : shiftKey);
 }
 
 function _clipboardGetConfiguredMinimumRole(settingKey) {
@@ -234,6 +244,7 @@ module.exports = {
   _clipboardGetRoleValue,
   _clipboardGetCurrentUserRole,
   _clipboardSettingEnabled,
+  _clipboardShouldBypassPaste,
   _clipboardGetConfiguredMinimumRole,
   _clipboardUserMeetsMinimumRole,
   _clipboardCanUseCanvasMedia,

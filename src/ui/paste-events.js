@@ -26,11 +26,13 @@ const {
 const {_clipboardResolvePasteContext, _clipboardCanPasteToContext} = require("../context");
 const {
   _clipboardCanUseChatMedia,
+  _clipboardShouldBypassPaste,
 } = require("../settings");
 const {
   _clipboardHandleImageInputWithTextFallback,
   _clipboardHandleArtFieldImageInput,
   _clipboardHandleCanvasPdfInput,
+  _clipboardRunChatWorkflow,
   _clipboardHandleChatPdfInput,
   _clipboardHandlePdfFieldInput,
   _clipboardHandleAudioFieldInput,
@@ -160,11 +162,23 @@ function _clipboardOnMouseDown(event) {
   _clipboardFocusGameRoot();
 }
 
+// ClipboardEvent has no modifier flags. Track only the keys held in the originating window.
+const pasteModifiers = new WeakMap();
+
+function _clipboardTrackPasteModifiers(event) {
+  const owner = event.currentTarget || document;
+  const {shiftKey, altKey} = event;
+  if (shiftKey || altKey) pasteModifiers.set(owner, {shiftKey, altKey});
+  else pasteModifiers.delete(owner);
+}
+
 function _clipboardBindEventDocument(eventDocument = document) {
   if (!eventDocument?.addEventListener) return;
   if (CLIPBOARD_IMAGE_BOUND_EVENT_DOCUMENTS.has(eventDocument)) return;
 
-  eventDocument.addEventListener("keydown", _clipboardOnKeydown);
+  eventDocument.addEventListener("keydown", _clipboardOnKeydown, true);
+  eventDocument.addEventListener("keyup", _clipboardTrackPasteModifiers, true);
+  eventDocument.defaultView?.addEventListener("blur", () => pasteModifiers.delete(eventDocument));
   eventDocument.addEventListener("mousedown", _clipboardOnMouseDown, true);
   eventDocument.addEventListener("paste", _clipboardOnPaste);
   CLIPBOARD_IMAGE_BOUND_EVENT_DOCUMENTS.add(eventDocument);
@@ -224,6 +238,10 @@ function _clipboardResolveNativePasteRoute({
 
 function _clipboardOnPaste(event) {
   if (event.defaultPrevented) return;
+  if (_clipboardShouldBypassPaste(pasteModifiers.get(event.currentTarget || document) || event)) {
+    _clipboardLog("debug", "Leaving paste to Foundry or the browser while the native paste modifier is held.");
+    return;
+  }
 
   _clipboardLog("debug", "Received paste event.", {
     targetTagName: event.target?.tagName || null,
@@ -260,10 +278,7 @@ function _clipboardOnPaste(event) {
     if (route.route === "chat-pdf") {
       if (_clipboardHasPasteConflict({respectCopiedObjects: false})) return;
 
-      _clipboardConsumePasteEvent(event);
-      void _clipboardExecutePasteWorkflow(() => _clipboardHandleChatPdfInput(pdfInput), {
-        respectCopiedObjects: false,
-      });
+      void _clipboardRunChatWorkflow(event.target, audience => _clipboardHandleChatPdfInput(pdfInput, audience), event);
       return;
     }
 
@@ -320,10 +335,7 @@ function _clipboardOnPaste(event) {
     if (route.route === "chat-audio") {
       if (_clipboardHasPasteConflict({respectCopiedObjects: false})) return;
 
-      _clipboardConsumePasteEvent(event);
-      void _clipboardExecutePasteWorkflow(() => _clipboardHandleChatAudioInput(audioInput), {
-        respectCopiedObjects: false,
-      });
+      void _clipboardRunChatWorkflow(event.target, audience => _clipboardHandleChatAudioInput(audioInput, audience), event);
       return;
     }
 
@@ -388,10 +400,7 @@ function _clipboardOnPaste(event) {
     if (route.route === "chat-media") {
       if (_clipboardHasPasteConflict({respectCopiedObjects: false})) return;
 
-      _clipboardConsumePasteEvent(event);
-      void _clipboardExecutePasteWorkflow(() => _clipboardHandleChatImageInputWithTextFallback(imageInput, event.target), {
-        respectCopiedObjects: false,
-      });
+      void _clipboardRunChatWorkflow(event.target, audience => _clipboardHandleChatImageInputWithTextFallback(imageInput, event.target, audience), event);
       return;
     }
 
@@ -441,6 +450,7 @@ function _clipboardOnPaste(event) {
 }
 
 function _clipboardOnKeydown(event) {
+  _clipboardTrackPasteModifiers(event);
   const hiddenMode = (event.ctrlKey || event.metaKey) && event.getModifierState("CapsLock");
   if (hiddenMode !== require("../state")._clipboardGetHiddenMode()) {
     _clipboardLog("debug", "Updated hidden paste mode.", {

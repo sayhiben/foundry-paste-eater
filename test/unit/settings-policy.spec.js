@@ -172,6 +172,20 @@ describe("settings and permission helpers", () => {
       expect(api._clipboardGetShippedDefaultSettings({scope: "world", config: true})).toMatchObject(CONFIGURABLE_WORLD_DEFAULT_SETTINGS);
       expect(api._clipboardGetShippedDefaultSettings({scope: "world", config: true})).not.toHaveProperty("image-location-source");
       expect(api._clipboardGetShippedDefaultSettings({scope: "world", config: true})).not.toHaveProperty("verbose-logging");
+      expect(api._clipboardGetShippedDefaultSettings({scope: "world", config: true})).not.toHaveProperty("paste-bypass-modifier");
+    });
+
+    it.each([
+      ["shift", true, false, true],
+      ["shift", false, true, false],
+      ["alt", false, true, true],
+      ["alt", true, false, false],
+      ["none", true, true, false],
+      ["unknown", true, false, true],
+      ["shift", false, false, false],
+    ])("honors %s bypass with Shift=%s and Alt=%s", (setting, shiftKey, altKey, bypass) => {
+      env.settingsValues.set("foundry-paste-eater.paste-bypass-modifier", setting);
+      expect(api._clipboardShouldBypassPaste({shiftKey, altKey})).toBe(bypass);
     });
 
     it("reports only configurable world settings that differ from shipped defaults", () => {
@@ -217,6 +231,7 @@ describe("settings and permission helpers", () => {
       api._clipboardRegisterSettings();
       await globalThis.game.settings.set("foundry-paste-eater", "image-location-source", "s3");
       await globalThis.game.settings.set("foundry-paste-eater", "verbose-logging", true);
+      await globalThis.game.settings.set("foundry-paste-eater", "paste-bypass-modifier", "alt");
       await globalThis.game.settings.set("foundry-paste-eater", "default-empty-canvas-target", "token");
       await globalThis.game.settings.set("foundry-paste-eater", "selected-token-paste-mode", "scene-only");
 
@@ -229,6 +244,7 @@ describe("settings and permission helpers", () => {
       expect(env.settingsValues.get("foundry-paste-eater.selected-token-paste-mode")).toBe("prompt");
       expect(env.settingsValues.get("foundry-paste-eater.image-location-source")).toBe("s3");
       expect(env.settingsValues.get("foundry-paste-eater.verbose-logging")).toBe(true);
+      expect(env.settingsValues.get("foundry-paste-eater.paste-bypass-modifier")).toBe("alt");
     });
 
     it("reads behavior defaults and alternate modes", () => {

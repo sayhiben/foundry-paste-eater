@@ -23,7 +23,7 @@ const {
   _clipboardCanUseChatUploadButton,
 } = require("../settings");
 const {
-  _clipboardExecutePasteWorkflow,
+  _clipboardRunChatWorkflow,
   _clipboardDescribePdfInput,
   _clipboardDescribeAudioInput,
   _clipboardHandleChatImageInput,
@@ -97,11 +97,7 @@ function _clipboardOnChatDrop(event) {
       pdfInput: _clipboardDescribePdfInput(pdfInput),
       dataTransfer: _clipboardDescribeDataTransfer(event.dataTransfer),
     });
-    event.preventDefault();
-    event.stopPropagation();
-    void _clipboardExecutePasteWorkflow(() => _clipboardHandleChatPdfInput(pdfInput), {
-      respectCopiedObjects: false,
-    });
+    void _clipboardRunChatWorkflow(root, audience => _clipboardHandleChatPdfInput(pdfInput, audience), event);
     return;
   }
 
@@ -111,11 +107,7 @@ function _clipboardOnChatDrop(event) {
       audioInput: _clipboardDescribeAudioInput(audioInput),
       dataTransfer: _clipboardDescribeDataTransfer(event.dataTransfer),
     });
-    event.preventDefault();
-    event.stopPropagation();
-    void _clipboardExecutePasteWorkflow(() => _clipboardHandleChatAudioInput(audioInput), {
-      respectCopiedObjects: false,
-    });
+    void _clipboardRunChatWorkflow(root, audience => _clipboardHandleChatAudioInput(audioInput, audience), event);
     return;
   }
 
@@ -126,11 +118,7 @@ function _clipboardOnChatDrop(event) {
     imageInput: _clipboardDescribeImageInput(mediaInput),
     dataTransfer: _clipboardDescribeDataTransfer(event.dataTransfer),
   });
-  event.preventDefault();
-  event.stopPropagation();
-  void _clipboardExecutePasteWorkflow(() => _clipboardHandleChatImageInput(mediaInput), {
-    respectCopiedObjects: false,
-  });
+  void _clipboardRunChatWorkflow(root, audience => _clipboardHandleChatImageInput(mediaInput, audience), event);
 }
 
 function _clipboardSyncChatUploadButton(root) {
@@ -169,7 +157,7 @@ function _clipboardSyncChatUploadButton(root) {
   button.dataset.tooltip = "";
   button.title = "Upload Chat Media, PDF, or Audio";
   button.ariaLabel = "Upload Chat Media, PDF, or Audio";
-  button.addEventListener("click", () => _clipboardHandleChatUploadAction());
+  button.addEventListener("click", () => _clipboardHandleChatUploadAction(button));
   mount.append(button);
 }
 
@@ -199,9 +187,9 @@ function _clipboardOnRenderChatInput(_app, elements) {
   }
 }
 
-async function _clipboardHandleChatImageInputWithTextFallback(imageInput, target) {
+async function _clipboardHandleChatImageInputWithTextFallback(imageInput, target, audience) {
   try {
-    return await _clipboardHandleChatImageInput(imageInput);
+    return await _clipboardHandleChatImageInput(imageInput, audience);
   } catch (error) {
     if (imageInput?.url && _clipboardInsertTextAtTarget(target, imageInput.text || imageInput.url)) {
       _clipboardLog("info", "Inserted the original URL into chat after media handling failed", {

@@ -7,6 +7,7 @@ const {
   CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CHAT,
 } = require("./constants");
 const {_clipboardGetChatMediaDisplayMode} = require("./settings");
+const {_clipboardGetChatAudience} = require("./paste/chat-audience");
 const {_clipboardGetJournalPageUuid} = require("./notes");
 const {
   _clipboardGetUploadDestination,
@@ -88,7 +89,7 @@ function _clipboardResolveChatHtmlRoot(html) {
 
 function _clipboardShouldAutoplayChatAudio(message) {
   const messageId = String(message?.id || "");
-  if (!messageId) return false;
+  if (!messageId || message.visible === false || message.isContentVisible === false) return false;
   if (!_clipboardGetChatAudioAutoplayFlag(message)) return false;
   if (CLIPBOARD_IMAGE_PLAYED_CHAT_AUDIO_AUTOPLAY.has(messageId)) return false;
   if (CLIPBOARD_IMAGE_PENDING_CHAT_AUDIO_AUTOPLAY.has(messageId)) return true;
@@ -208,40 +209,20 @@ function _clipboardCreateChatAudioContent(audioData = {}) {
   return figure.outerHTML;
 }
 
-function _clipboardGetFoundryGeneration() {
-  const version = String(game?.release?.version || game?.version || "");
-  const generation = Number.parseInt(version.split(".")[0], 10);
-  return Number.isNaN(generation) ? null : generation;
+function _clipboardSendChatCard(card, {options, whisper} = _clipboardGetChatAudience()) {
+  const messageData = {...card, user: game.user.id};
+  if (whisper) {
+    if (!whisper.length) throw new Error("No private media recipients were found.");
+    // Native whispers omit the selected token's identity. Public mode would erase the recipients.
+    return foundry.documents.ChatMessage.create({...messageData, whisper});
+  }
+  messageData.speaker = foundry.documents.ChatMessage.getSpeaker();
+  return options
+    ? foundry.documents.ChatMessage.create(messageData, options)
+    : foundry.documents.ChatMessage.create(messageData);
 }
 
-function _clipboardGetChatMessageVisibilityOptions() {
-  const settings = game?.settings;
-  if (typeof settings?.get !== "function") {
-    return null;
-  }
-
-  const generation = _clipboardGetFoundryGeneration();
-  if ((generation || 0) >= 14) {
-    const messageMode = settings.get("core", "messageMode");
-    if (typeof messageMode === "string" && messageMode.trim()) {
-      return {messageMode};
-    }
-
-    const legacyRollMode = settings.get("core", "rollMode");
-    if (typeof legacyRollMode === "string" && legacyRollMode.trim()) {
-      return {rollMode: legacyRollMode};
-    }
-    return null;
-  }
-
-  const rollMode = settings.get("core", "rollMode");
-  if (typeof rollMode === "string" && rollMode.trim()) {
-    return {rollMode};
-  }
-  return null;
-}
-
-async function _clipboardCreateChatMessage(path) {
+async function _clipboardCreateChatMessage(path, audience) {
   if (!path) {
     throw new Error("Cannot create a chat media message without a usable media path");
   }
@@ -249,18 +230,10 @@ async function _clipboardCreateChatMessage(path) {
     path,
     mediaKind: _clipboardGetMediaKind({src: path}) || "image",
   });
-  const messageData = {
-    content: _clipboardCreateChatMediaContent(path),
-    speaker: foundry.documents.ChatMessage.getSpeaker(),
-    user: game.user.id,
-  };
-  const visibilityOptions = _clipboardGetChatMessageVisibilityOptions();
-  return visibilityOptions
-    ? foundry.documents.ChatMessage.create(messageData, visibilityOptions)
-    : foundry.documents.ChatMessage.create(messageData);
+  return _clipboardSendChatCard({content: _clipboardCreateChatMediaContent(path)}, audience);
 }
 
-async function _clipboardCreatePdfChatMessage({entry, page, pdfData = {}} = {}) {
+async function _clipboardCreatePdfChatMessage({entry, page, pdfData = {}} = {}, audience) {
   if (!entry || !page) {
     throw new Error("Cannot create a chat PDF message without a journal PDF page");
   }
@@ -271,18 +244,10 @@ async function _clipboardCreatePdfChatMessage({entry, page, pdfData = {}} = {}) 
     src: pdfData.src || null,
     external: Boolean(pdfData.external),
   });
-  const messageData = {
-    content: _clipboardCreateChatPdfContent({entry, page, pdfData}),
-    speaker: foundry.documents.ChatMessage.getSpeaker(),
-    user: game.user.id,
-  };
-  const visibilityOptions = _clipboardGetChatMessageVisibilityOptions();
-  return visibilityOptions
-    ? foundry.documents.ChatMessage.create(messageData, visibilityOptions)
-    : foundry.documents.ChatMessage.create(messageData);
+  return _clipboardSendChatCard({content: _clipboardCreateChatPdfContent({entry, page, pdfData})}, audience);
 }
 
-async function _clipboardCreateAudioChatMessage({audioData = {}, playOnceNow = false} = {}) {
+async function _clipboardCreateAudioChatMessage({audioData = {}, playOnceNow = false} = {}, audience) {
   if (!audioData?.src) {
     throw new Error("Cannot create a chat audio message without a usable audio path");
   }
@@ -295,8 +260,6 @@ async function _clipboardCreateAudioChatMessage({audioData = {}, playOnceNow = f
   });
   const messageData = {
     content: _clipboardCreateChatAudioContent(audioData),
-    speaker: foundry.documents.ChatMessage.getSpeaker(),
-    user: game.user.id,
     flags: {
       [CLIPBOARD_IMAGE_MODULE_ID]: {
         [CLIPBOARD_IMAGE_CHAT_AUDIO_PLAY_ONCE_FLAG]: Boolean(playOnceNow),
@@ -304,11 +267,7 @@ async function _clipboardCreateAudioChatMessage({audioData = {}, playOnceNow = f
     },
   };
 
-  const visibilityOptions = _clipboardGetChatMessageVisibilityOptions();
-  const message = visibilityOptions
-    ? foundry.documents.ChatMessage.create(messageData, visibilityOptions)
-    : foundry.documents.ChatMessage.create(messageData);
-  const createdMessage = await message;
+  const createdMessage = await _clipboardSendChatCard(messageData, audience);
   if (playOnceNow) {
     _clipboardQueueChatAudioAutoplay(createdMessage?.id);
   }
@@ -343,13 +302,13 @@ function _clipboardOnRenderChatMessageHTML(message, html) {
   }
 }
 
-async function _clipboardPostChatImage(blob) {
+async function _clipboardPostChatImage(blob, audience) {
   const destination = _clipboardGetUploadDestination({
     uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CHAT,
   });
   await _clipboardCreateFolderIfMissing(destination);
   const path = _clipboardCreateFreshMediaPath(await _clipboardUploadBlob(blob, destination));
-  await _clipboardCreateChatMessage(path);
+  await _clipboardCreateChatMessage(path, audience);
   return true;
 }
 

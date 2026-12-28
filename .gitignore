@@ -1,4 +1,6 @@
 /dist/
+/docs/paste-targets.html
+/docs/attachments.html
 *.zip
 node_modules
 .DS_Store

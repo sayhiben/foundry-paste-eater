@@ -24,7 +24,7 @@ function _clipboardRegisterSettings() {
   game.settings.registerMenu(CLIPBOARD_IMAGE_MODULE_ID, "recommended-defaults", {
     name: "Apply recommended defaults",
     label: "Review",
-    hint: "Review and apply the current recommended world behavior defaults without changing upload destination or client-only diagnostics.",
+    hint: "Review and apply the current recommended world behavior defaults without changing the upload destination or client settings.",
     icon: "fa-solid fa-wand-magic-sparkles",
     type: FoundryPasteEaterRecommendedDefaultsConfig,
     restricted: true,

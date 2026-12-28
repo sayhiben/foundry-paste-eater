@@ -373,10 +373,11 @@ describe("ui and hook integration helpers", () => {
       restoreImage();
     });
 
-    it("handles media pasted into the scene paste prompt", async () => {
+    it("handles media pasted into the explicit scene paste prompt even with the native modifier held", async () => {
       const restoreImage = withMockImage();
       const prompt = api._clipboardOpenScenePastePrompt();
       const target = prompt.querySelector("#foundry-paste-eater-scene-paste-target");
+      api._clipboardOnKeydown(new KeyboardEvent("keydown", {shiftKey: true}));
       const file = new File(["x"], "prompt.png", {type: "image/png"});
       const event = new Event("paste", {bubbles: true, cancelable: true});
       Object.defineProperty(event, "clipboardData", {
@@ -818,7 +819,7 @@ describe("ui and hook integration helpers", () => {
           speaker: {alias: "GM"},
           user: "user-1",
         },
-        {rollMode: "gmroll"}
+        {messageMode: "gm"}
       );
 
       globalThis.foundry.documents.ChatMessage.create.mockClear();
@@ -1415,8 +1416,9 @@ describe("ui and hook integration helpers", () => {
       api._clipboardBindEventDocument(detachedDocument);
       api._clipboardBindEventDocument(detachedDocument);
 
-      expect(detachedDocument.addEventListener).toHaveBeenCalledTimes(3);
-      expect(detachedDocument.addEventListener).toHaveBeenCalledWith("keydown", api._clipboardOnKeydown);
+      expect(detachedDocument.addEventListener).toHaveBeenCalledTimes(4);
+      expect(detachedDocument.addEventListener).toHaveBeenCalledWith("keydown", api._clipboardOnKeydown, true);
+      expect(detachedDocument.addEventListener).toHaveBeenCalledWith("keyup", expect.any(Function), true);
       expect(detachedDocument.addEventListener).toHaveBeenCalledWith("mousedown", api._clipboardOnMouseDown, true);
       expect(detachedDocument.addEventListener).toHaveBeenCalledWith("paste", api._clipboardOnPaste);
     });
@@ -2306,6 +2308,66 @@ describe("ui and hook integration helpers", () => {
   });
 
   describe("keydown handling and config ui", () => {
+    it("leaves canvas, chat and field paste untouched before reading clipboard data when Shift is held", () => {
+      document.body.innerHTML = `
+        <div class="game" tabindex="0"></div>
+        <form data-foundry-paste-eater-chat-root="true"><textarea id="chat"></textarea></form>
+        <section data-appid="actor-sheet"><input name="img"></section>
+      `;
+      globalThis.ui.windows["actor-sheet"] = {object: {documentName: "Actor"}};
+      const key = new KeyboardEvent("keydown", {code: "KeyV", ctrlKey: true, shiftKey: true, cancelable: true});
+      api._clipboardOnKeydown(key);
+      expect(key.defaultPrevented).toBe(false);
+      for (const target of document.querySelectorAll(".game, #chat, [name=img]")) {
+        target.focus();
+        const getData = vi.fn(() => createDataTransfer({data: {"text/plain": "https://example.org/test.png"}}));
+        const event = {target, get clipboardData() { return getData(); }, preventDefault: vi.fn(), stopPropagation: vi.fn()};
+        api._clipboardOnPaste(event);
+        expect(getData).not.toHaveBeenCalled();
+        expect(event.preventDefault).not.toHaveBeenCalled();
+        expect(event.stopPropagation).not.toHaveBeenCalled();
+      }
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+      expect(globalThis.foundry.documents.ChatMessage.create).not.toHaveBeenCalled();
+      expect(globalThis.canvas.scene.createEmbeddedDocuments).not.toHaveBeenCalled();
+    });
+
+    it("tracks a popout's modifier independently and releases it on keyup, blur or an unmodified keydown", () => {
+      env.settingsValues.set("foundry-paste-eater.paste-bypass-modifier", "alt");
+      const frame = document.createElement("iframe");
+      document.body.append(frame);
+      const popout = frame.contentDocument;
+      api._clipboardBindEventDocument(popout);
+      const held = () => popout.dispatchEvent(new KeyboardEvent("keydown", {altKey: true, metaKey: true, code: "KeyV"}));
+      const read = vi.fn(() => createDataTransfer());
+      const paste = () => {
+        const event = new Event("paste", {bubbles: true, cancelable: true});
+        Object.defineProperty(event, "clipboardData", {get: read});
+        popout.body.dispatchEvent(event);
+        return event.defaultPrevented;
+      };
+
+      held();
+      expect(paste()).toBe(false);
+      expect(read).not.toHaveBeenCalled();
+      api._clipboardOnPaste({target: document.body, get clipboardData() { return read(); }});
+      expect(read).toHaveBeenCalled();
+      for (const release of [
+        () => popout.dispatchEvent(new KeyboardEvent("keyup", {code: "AltLeft"})),
+        () => frame.contentWindow.dispatchEvent(new Event("blur")),
+        () => popout.dispatchEvent(new KeyboardEvent("keydown", {code: "KeyV", ctrlKey: true})),
+      ]) {
+        read.mockClear();
+        held();
+        paste();
+        expect(read).not.toHaveBeenCalled();
+        release();
+        paste();
+        expect(read).toHaveBeenCalled();
+      }
+      frame.remove();
+    });
+
     it("tracks hidden paste mode without intercepting the browser paste shortcut", () => {
       document.body.innerHTML = '<div class="game" tabindex="0"></div>';
       document.querySelector(".game").focus();
@@ -2795,6 +2857,10 @@ describe("ui and hook integration helpers", () => {
         "image-location-bucket": {scope: "world", config: false, default: "", type: String},
         "known-upload-roots": {scope: "world", config: false, default: "[]", type: String},
         "verbose-logging": {scope: "client", config: true, default: false, type: Boolean},
+        "paste-bypass-modifier": {
+          scope: "client", config: true, default: "shift", type: String,
+          choices: {shift: "Shift", alt: "Alt / Option", none: "Disabled"},
+        },
         "minimum-role-canvas-media": {scope: "world", config: true, default: "PLAYER", type: String},
         "minimum-role-canvas-text": {scope: "world", config: true, default: "PLAYER", type: String},
         "minimum-role-chat-media": {scope: "world", config: true, default: "PLAYER", type: String},

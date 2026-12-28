@@ -11,14 +11,14 @@ const {
   _clipboardDescribeAttemptedMediaContent,
   _clipboardAnnotateWorkflowError,
 } = require("./helpers");
-const {_clipboardExecutePasteWorkflow} = require("./workflow-runner");
+const {_clipboardRunChatWorkflow} = require("./chat-audience");
 const {_clipboardOpenChatUploadPicker} = require("./scene-tools");
 
-async function _clipboardHandleChatImageBlob(blob) {
+async function _clipboardHandleChatImageBlob(blob, audience) {
   if (!blob) return false;
   if (!_clipboardCanUseChatMedia()) return false;
   try {
-    return await _clipboardPostChatImage(blob);
+    return await _clipboardPostChatImage(blob, audience);
   } catch (error) {
     throw _clipboardAnnotateWorkflowError(error, {
       clipboardContentSummary: _clipboardDescribeAttemptedMediaContent({blob}),
@@ -26,7 +26,7 @@ async function _clipboardHandleChatImageBlob(blob) {
   }
 }
 
-async function _clipboardHandleChatImageInput(imageInput) {
+async function _clipboardHandleChatImageInput(imageInput, audience) {
   let blob;
   try {
     blob = await _clipboardResolveImageInputBlob(imageInput);
@@ -38,7 +38,7 @@ async function _clipboardHandleChatImageInput(imageInput) {
           imageInput: _clipboardDescribeImageInput(imageInput),
           error: _clipboardSerializeError(error),
         });
-        return _clipboardHandleChatImageBlob(imageInput.fallbackBlob);
+        return _clipboardHandleChatImageBlob(imageInput.fallbackBlob, audience);
       }
 
       _clipboardLog("warn", "Direct media URL cannot be posted as chat media after download failed", {
@@ -52,15 +52,13 @@ async function _clipboardHandleChatImageInput(imageInput) {
     throw error;
   }
   if (!blob) return false;
-  return _clipboardHandleChatImageBlob(blob);
+  return _clipboardHandleChatImageBlob(blob, audience);
 }
 
-function _clipboardHandleChatUploadAction() {
+function _clipboardHandleChatUploadAction(target) {
   if (!_clipboardCanUseChatMedia()) return false;
   _clipboardLog("info", "Invoked chat Upload Media, PDF, or Audio action.");
-  void _clipboardExecutePasteWorkflow(() => _clipboardOpenChatUploadPicker(), {
-    respectCopiedObjects: false,
-  });
+  void _clipboardRunChatWorkflow(target, _clipboardOpenChatUploadPicker);
   return true;
 }
 

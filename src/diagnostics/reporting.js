@@ -211,13 +211,21 @@ function _clipboardOpenGmErrorDialog(report, options = {}) {
   return file;
 }
 
-function _clipboardEmitErrorReport(report) {
+function _clipboardEmitErrorReport(report, {privateChat = false} = {}) {
   if (game?.user?.isGM) return false;
   if (typeof game?.socket?.emit !== "function") return false;
 
+  // Local logs can include URLs and file names from earlier private uploads.
+  // The module socket broadcasts to other clients, even if only GMs display the report.
+  const relay = privateChat ? _clipboardBuildErrorReport(new Error("Private chat media could not be sent."), {
+    operation: report.operation,
+    contentSummary: "private chat media",
+    resolution: "Check chat and upload permissions. File details are available only on the sender's client.",
+  }) : report;
+  const logs = privateChat ? [] : report.logs.map(({timestamp, level, message}) => ({timestamp, level, message}));
   game.socket.emit(_clipboardGetSocketChannel(), {
     type: CLIPBOARD_IMAGE_ERROR_SOCKET_TYPE,
-    report,
+    report: {...relay, id: report.id, logs},
   });
   return true;
 }
@@ -260,7 +268,7 @@ function _clipboardReportError(error, options = {}) {
   if (game?.user?.isGM) {
     if (options.notifyLocal !== false) _clipboardOpenGmErrorDialog(report);
   } else {
-    _clipboardEmitErrorReport(report);
+    _clipboardEmitErrorReport(report, options);
   }
 
   if (options.autoDownload !== false && _clipboardVerboseLoggingEnabled()) {

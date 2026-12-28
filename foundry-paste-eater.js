@@ -29,6 +29,10 @@ var FoundryPasteEaterRuntime = (() => {
       var CLIPBOARD_IMAGE_TEXT_NOTE_PAGE_NAME = "Notes";
       var CLIPBOARD_IMAGE_TEXT_NOTE_JOURNAL_PREFIX = "Pasted Note";
       var CLIPBOARD_IMAGE_VERBOSE_LOGGING_SETTING = "verbose-logging";
+      var CLIPBOARD_IMAGE_PASTE_BYPASS_MODIFIER_SETTING = "paste-bypass-modifier";
+      var CLIPBOARD_IMAGE_PASTE_BYPASS_SHIFT = "shift";
+      var CLIPBOARD_IMAGE_PASTE_BYPASS_ALT = "alt";
+      var CLIPBOARD_IMAGE_PASTE_BYPASS_NONE = "none";
       var CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_MEDIA_SETTING = "minimum-role-canvas-media";
       var CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_TEXT_SETTING = "minimum-role-canvas-text";
       var CLIPBOARD_IMAGE_MINIMUM_ROLE_CHAT_MEDIA_SETTING = "minimum-role-chat-media";
@@ -107,6 +111,10 @@ var FoundryPasteEaterRuntime = (() => {
         CLIPBOARD_IMAGE_TEXT_NOTE_PAGE_NAME,
         CLIPBOARD_IMAGE_TEXT_NOTE_JOURNAL_PREFIX,
         CLIPBOARD_IMAGE_VERBOSE_LOGGING_SETTING,
+        CLIPBOARD_IMAGE_PASTE_BYPASS_MODIFIER_SETTING,
+        CLIPBOARD_IMAGE_PASTE_BYPASS_SHIFT,
+        CLIPBOARD_IMAGE_PASTE_BYPASS_ALT,
+        CLIPBOARD_IMAGE_PASTE_BYPASS_NONE,
         CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_MEDIA_SETTING,
         CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_TEXT_SETTING,
         CLIPBOARD_IMAGE_MINIMUM_ROLE_CHAT_MEDIA_SETTING,
@@ -304,6 +312,10 @@ var FoundryPasteEaterRuntime = (() => {
         CLIPBOARD_IMAGE_DEFAULT_FOLDER,
         CLIPBOARD_IMAGE_SOURCE_DATA,
         CLIPBOARD_IMAGE_VERBOSE_LOGGING_SETTING,
+        CLIPBOARD_IMAGE_PASTE_BYPASS_MODIFIER_SETTING,
+        CLIPBOARD_IMAGE_PASTE_BYPASS_SHIFT,
+        CLIPBOARD_IMAGE_PASTE_BYPASS_ALT,
+        CLIPBOARD_IMAGE_PASTE_BYPASS_NONE,
         CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_MEDIA_SETTING,
         CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_TEXT_SETTING,
         CLIPBOARD_IMAGE_MINIMUM_ROLE_CHAT_MEDIA_SETTING,
@@ -354,6 +366,7 @@ var FoundryPasteEaterRuntime = (() => {
         "image-location-source": Object.freeze({ scope: "world", config: false, value: CLIPBOARD_IMAGE_SOURCE_DATA }),
         "image-location-bucket": Object.freeze({ scope: "world", config: false, value: "" }),
         [CLIPBOARD_IMAGE_VERBOSE_LOGGING_SETTING]: Object.freeze({ scope: "client", config: true, value: false }),
+        [CLIPBOARD_IMAGE_PASTE_BYPASS_MODIFIER_SETTING]: Object.freeze({ scope: "client", config: true, value: CLIPBOARD_IMAGE_PASTE_BYPASS_SHIFT }),
         [CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_MEDIA_SETTING]: Object.freeze({ scope: "world", config: true, value: CLIPBOARD_IMAGE_ROLE_PLAYER }),
         [CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_TEXT_SETTING]: Object.freeze({ scope: "world", config: true, value: CLIPBOARD_IMAGE_ROLE_PLAYER }),
         [CLIPBOARD_IMAGE_MINIMUM_ROLE_CHAT_MEDIA_SETTING]: Object.freeze({ scope: "world", config: true, value: CLIPBOARD_IMAGE_ROLE_PLAYER }),
@@ -453,6 +466,19 @@ var FoundryPasteEaterRuntime = (() => {
           scope: "client",
           config: true,
           type: Boolean
+        },
+        {
+          key: CLIPBOARD_IMAGE_PASTE_BYPASS_MODIFIER_SETTING,
+          name: "Native paste modifier",
+          hint: "Hold this key while pasting to let Foundry or your browser handle the paste. This applies to the canvas, chat, and fields on this client.",
+          scope: "client",
+          config: true,
+          type: String,
+          choices: {
+            [CLIPBOARD_IMAGE_PASTE_BYPASS_SHIFT]: "Shift",
+            [CLIPBOARD_IMAGE_PASTE_BYPASS_ALT]: "Alt / Option",
+            [CLIPBOARD_IMAGE_PASTE_BYPASS_NONE]: "Disabled"
+          }
         },
         {
           key: CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_MEDIA_SETTING,
@@ -775,7 +801,7 @@ var FoundryPasteEaterRuntime = (() => {
           const differences = _clipboardGetSettingsThatDifferFromDefaults();
           const summary = differences.length ? `<p>This world differs from the current ${CLIPBOARD_IMAGE_TITLE} recommended behavior defaults in <strong>${differences.length}</strong> configurable world setting${differences.length === 1 ? "" : "s"}.</p>` : `<p>This world already matches the current ${CLIPBOARD_IMAGE_TITLE} configurable behavior defaults.</p>`;
           const details = differences.length ? `<ul>${differences.map((difference) => `<li><strong>${foundry.utils.escapeHTML(difference.displayName)}</strong>: ${foundry.utils.escapeHTML(_clipboardDescribeSettingValue(difference.key, difference.currentValue))} -> ${foundry.utils.escapeHTML(_clipboardDescribeSettingValue(difference.key, difference.defaultValue))}</li>`).join("")}</ul>` : "";
-          const scopeNote = "<p>Only configurable world behavior settings are changed here. Upload destination and client-only diagnostics stay untouched.</p>";
+          const scopeNote = "<p>Only configurable world behavior settings are changed here. The upload destination and client settings stay untouched.</p>";
           const dialog = new globalThis.Dialog({
             title: `${CLIPBOARD_IMAGE_TITLE}: Apply Recommended Defaults`,
             content: `${summary}${scopeNote}${details}`,
@@ -817,6 +843,9 @@ var FoundryPasteEaterRuntime = (() => {
   var require_policy = __commonJS({
     "src/settings/policy.js"(exports, module) {
       var {
+        CLIPBOARD_IMAGE_PASTE_BYPASS_MODIFIER_SETTING,
+        CLIPBOARD_IMAGE_PASTE_BYPASS_ALT,
+        CLIPBOARD_IMAGE_PASTE_BYPASS_NONE,
         CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_MEDIA_SETTING,
         CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_TEXT_SETTING,
         CLIPBOARD_IMAGE_MINIMUM_ROLE_CHAT_MEDIA_SETTING,
@@ -870,6 +899,12 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function _clipboardSettingEnabled(key) {
         return Boolean(_clipboardGetSetting(key));
+      }
+      function _clipboardShouldBypassPaste({ shiftKey, altKey }) {
+        if (!shiftKey && !altKey) return false;
+        const modifier = _clipboardGetSetting(CLIPBOARD_IMAGE_PASTE_BYPASS_MODIFIER_SETTING);
+        if (modifier === CLIPBOARD_IMAGE_PASTE_BYPASS_NONE) return false;
+        return Boolean(modifier === CLIPBOARD_IMAGE_PASTE_BYPASS_ALT ? altKey : shiftKey);
       }
       function _clipboardGetConfiguredMinimumRole(settingKey) {
         const configuredRole = _clipboardGetSetting(settingKey);
@@ -988,6 +1023,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardGetRoleValue,
         _clipboardGetCurrentUserRole,
         _clipboardSettingEnabled,
+        _clipboardShouldBypassPaste,
         _clipboardGetConfiguredMinimumRole,
         _clipboardUserMeetsMinimumRole,
         _clipboardCanUseCanvasMedia,
@@ -3130,6 +3166,7 @@ var FoundryPasteEaterRuntime = (() => {
           }
         }
         for (const message of game?.messages?.contents || []) {
+          if (message.visible === false || message.isContentVisible === false) continue;
           const messageSound = message?.sound || "";
           const messageSoundRoot = _clipboardMatchUploadRoot(messageSound, uploadRoots);
           const messageSoundReference = _clipboardCreateAuditReference({
@@ -3391,7 +3428,7 @@ var FoundryPasteEaterRuntime = (() => {
         game.settings.registerMenu(CLIPBOARD_IMAGE_MODULE_ID, "recommended-defaults", {
           name: "Apply recommended defaults",
           label: "Review",
-          hint: "Review and apply the current recommended world behavior defaults without changing upload destination or client-only diagnostics.",
+          hint: "Review and apply the current recommended world behavior defaults without changing the upload destination or client settings.",
           icon: "fa-solid fa-wand-magic-sparkles",
           type: FoundryPasteEaterRecommendedDefaultsConfig,
           restricted: true
@@ -4486,12 +4523,18 @@ var FoundryPasteEaterRuntime = (() => {
         }
         return file;
       }
-      function _clipboardEmitErrorReport(report) {
+      function _clipboardEmitErrorReport(report, { privateChat = false } = {}) {
         if (game?.user?.isGM) return false;
         if (typeof game?.socket?.emit !== "function") return false;
+        const relay = privateChat ? _clipboardBuildErrorReport(new Error("Private chat media could not be sent."), {
+          operation: report.operation,
+          contentSummary: "private chat media",
+          resolution: "Check chat and upload permissions. File details are available only on the sender's client."
+        }) : report;
+        const logs = privateChat ? [] : report.logs.map(({ timestamp, level, message }) => ({ timestamp, level, message }));
         game.socket.emit(_clipboardGetSocketChannel(), {
           type: CLIPBOARD_IMAGE_ERROR_SOCKET_TYPE,
-          report
+          report: { ...relay, id: report.id, logs }
         });
         return true;
       }
@@ -4525,7 +4568,7 @@ var FoundryPasteEaterRuntime = (() => {
         if (game?.user?.isGM) {
           if (options.notifyLocal !== false) _clipboardOpenGmErrorDialog(report);
         } else {
-          _clipboardEmitErrorReport(report);
+          _clipboardEmitErrorReport(report, options);
         }
         if (options.autoDownload !== false && _clipboardVerboseLoggingEnabled()) {
           _clipboardDownloadReportFile(report);
@@ -5932,10 +5975,18 @@ var FoundryPasteEaterRuntime = (() => {
         if (entry?.uuid) return entry.uuid;
         return entry?.id ? `JournalEntry.${entry.id}` : "";
       }
-      async function _clipboardCreatePdfJournalEntry({ src, name = "Pasted PDF", previewSrc = "", external = false } = {}) {
+      async function _clipboardCreatePdfJournalEntry({ src, name = "Pasted PDF", previewSrc = "", external = false } = {}, readers = null) {
+        const ownership = _clipboardCreateSharedJournalOwnership();
+        if (readers) {
+          const observer = ownership.default;
+          ownership.default = _clipboardGetDocumentOwnershipLevel("NONE", 0);
+          for (const id of readers) {
+            if (id !== game.user.id) ownership[id] = observer;
+          }
+        }
         const journalEntry = await foundry.documents.JournalEntry.create({
           name,
-          ownership: _clipboardCreateSharedJournalOwnership(),
+          ownership,
           pages: [_clipboardCreatePdfPageData({ src, name, previewSrc, external })]
         });
         return {
@@ -6242,6 +6293,184 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/paste/workflow-runner.js
+  var require_workflow_runner = __commonJS({
+    "src/paste/workflow-runner.js"(exports, module) {
+      var {
+        _clipboardLog,
+        _clipboardReportError
+      } = require_diagnostics();
+      var { _clipboardHasCopiedObjects } = require_context();
+      var { _clipboardGetLocked, _clipboardSetLocked } = require_state();
+      function _clipboardHasPasteConflict({ respectCopiedObjects = true } = {}) {
+        if (respectCopiedObjects && _clipboardHasCopiedObjects()) {
+          _clipboardLog("warn", "Priority given to Foundry copied objects.");
+          return true;
+        }
+        if (_clipboardGetLocked()) {
+          _clipboardLog("info", "Skipping paste because the module is already handling another paste.");
+          return true;
+        }
+        if (game.modules.get("vtta-tokenizer")?.active && Object.values(ui.windows).some((windowApp) => windowApp.id === "tokenizer-control")) {
+          _clipboardLog("info", "Skipping paste because VTTA Tokenizer is active.");
+          return true;
+        }
+        return false;
+      }
+      async function _clipboardExecutePasteWorkflow(workflow, options = {}) {
+        const { notifyError = true, respectCopiedObjects = true } = options;
+        if (_clipboardHasPasteConflict({ respectCopiedObjects })) return false;
+        _clipboardSetLocked(true);
+        _clipboardLog("debug", "Starting paste workflow", { options });
+        try {
+          const result = await workflow();
+          _clipboardLog("debug", "Finished paste workflow", { options, result });
+          return result;
+        } catch (error) {
+          _clipboardReportError(error, {
+            operation: "execute-paste-workflow",
+            details: { options },
+            privateChat: options.privateChat,
+            notifyLocal: notifyError,
+            logMessage: "Failed to handle media input"
+          });
+          return false;
+        } finally {
+          _clipboardSetLocked(false);
+        }
+      }
+      module.exports = {
+        _clipboardHasPasteConflict,
+        _clipboardExecutePasteWorkflow
+      };
+    }
+  });
+
+  // src/paste/chat-audience.js
+  var require_chat_audience = __commonJS({
+    "src/paste/chat-audience.js"(exports, module) {
+      var { _clipboardEscapeHtml, _clipboardLog } = require_diagnostics();
+      var { _clipboardExecutePasteWorkflow } = require_workflow_runner();
+      function _clipboardGetChatDraft(target) {
+        const container = target?.closest?.("#chat-message") || (target?.ownerDocument || document).getElementById("chat-message") || target;
+        const editor = container?.querySelector?.('[contenteditable="true"], textarea') || container?.closest?.('textarea, input, [contenteditable="true"]');
+        if (!editor) return container?.id === "chat-message" ? null : "";
+        const text = editor.value ?? editor.innerText ?? editor.textContent;
+        const draft = text.replaceAll("\xA0", " ").trim();
+        if (draft) return draft;
+        return editor.querySelector("img, video, audio, hr, [data-uuid], [contenteditable=false]") ? "\uFFFC" : "";
+      }
+      function _clipboardGetChatAudience() {
+        const settings = game.settings;
+        const generation = Number.parseInt(game.release?.version || game.version, 10);
+        if (generation >= 14) {
+          const mode = settings.get("core", "messageMode");
+          if (mode?.trim()) return { options: { messageMode: mode } };
+        }
+        const rollMode = settings.get("core", "rollMode");
+        if (!rollMode?.trim()) return { options: null };
+        if (generation >= 14) {
+          const mode = { gmroll: "gm", blindroll: "blind", selfroll: "self", publicroll: "public" }[rollMode];
+          if (mode) return { options: { messageMode: mode } };
+        }
+        return { options: { rollMode } };
+      }
+      function _clipboardIsPrivateChatAudience({ options, whisper } = {}) {
+        const mode = options?.messageMode || options?.rollMode;
+        return Boolean(whisper || mode && !["ic", "public", "publicroll"].includes(mode));
+      }
+      function _clipboardGetChatJournalReaders(audience) {
+        if (!_clipboardIsPrivateChatAudience(audience)) return null;
+        const { options, whisper } = audience;
+        if (whisper) return whisper;
+        const mode = options?.messageMode || options?.rollMode;
+        if (["gm", "blind", "gmroll", "blindroll"].includes(mode)) {
+          return foundry.documents.ChatMessage.getWhisperRecipients("gm").map((user) => user.id);
+        }
+        return [game.user.id];
+      }
+      async function _clipboardResolveWhisperRecipients(draft) {
+        const command = draft.match(/^\/(w|whisper|gm|players|reply)(?:\s+|$)/i);
+        if (!command) return [];
+        const kind = command[1].toLowerCase();
+        const users = /* @__PURE__ */ new Map();
+        try {
+          if (kind === "reply") {
+            const chat = ui.chat;
+            const [rule, match, resolve] = chat.constructor.parse("/reply media");
+            if (rule !== "reply" || typeof resolve !== "function") return [];
+            const data = {};
+            await resolve.call(chat, rule, match, data);
+            for (const id of data.whisper || []) users.set(id, game.users.get(id));
+          } else {
+            let names = [kind];
+            if (kind === "w" || kind === "whisper") {
+              const target = draft.slice(command[0].length).match(/^(?:\[([^[\]\n]+)\]|([^\s[\]]+))(?=\s|$)/);
+              if (!target) return [];
+              names = (target[1] || target[2]).split(",").map((name) => name.trim());
+            }
+            for (const name of names) {
+              const matches = name && foundry.documents.ChatMessage.getWhisperRecipients(name);
+              if (!matches.length) return [];
+              for (const user of matches) users.set(user.id, user);
+            }
+          }
+          const recipients = [...users.values()];
+          if (recipients.some((user) => !user?.id || !user.isGM && !game.user.can("MESSAGE_WHISPER"))) return [];
+          return recipients;
+        } catch {
+          _clipboardLog("warn", "Unable to resolve the private chat audience. No media was sent.");
+          return [];
+        }
+      }
+      async function _clipboardConfirmPrivateChat(draft, action) {
+        const users = await _clipboardResolveWhisperRecipients(draft);
+        if (!users.length) {
+          _clipboardLog("info", "Skipped chat media because the draft has no confirmed recipients.");
+          ui.notifications.warn("Media was not sent. Finish or clear your draft, or check your whisper recipients and permissions.");
+          return false;
+        }
+        const names = users.map((user) => _clipboardEscapeHtml(user.name)).join(", ");
+        const whisper = users.map((user) => user.id);
+        const confirmed = await foundry.applications.api.DialogV2.confirm({
+          window: { title: "Send private media?" },
+          content: `<p>Send a separate whisper to <strong>${names}</strong>?</p>
+      <p>Your draft will stay in the editor. File access still depends on the upload location.</p>`,
+          yes: { label: "Send privately" },
+          no: { label: "Cancel", default: true },
+          rejectClose: false
+        });
+        if (confirmed !== true) return false;
+        return action({ whisper });
+      }
+      function _clipboardRunChatWorkflow(target, action, event) {
+        const draft = _clipboardGetChatDraft(target);
+        if (draft !== "" && event?.clipboardData?.getData("text/plain") && !event.clipboardData.files?.length) {
+          return;
+        }
+        event?.preventDefault();
+        event?.stopPropagation();
+        if (draft === null) {
+          ui.notifications.warn("Wait for the chat editor to finish loading before posting media.");
+          return false;
+        }
+        const audience = draft ? void 0 : _clipboardGetChatAudience();
+        return _clipboardExecutePasteWorkflow(() => draft ? _clipboardConfirmPrivateChat(draft, action) : action(audience), {
+          respectCopiedObjects: false,
+          privateChat: Boolean(draft) || _clipboardIsPrivateChatAudience(audience)
+        });
+      }
+      module.exports = {
+        _clipboardGetChatDraft,
+        _clipboardGetChatAudience,
+        _clipboardIsPrivateChatAudience,
+        _clipboardGetChatJournalReaders,
+        _clipboardResolveWhisperRecipients,
+        _clipboardRunChatWorkflow
+      };
+    }
+  });
+
   // src/chat.js
   var require_chat = __commonJS({
     "src/chat.js"(exports, module) {
@@ -6254,6 +6483,7 @@ var FoundryPasteEaterRuntime = (() => {
         CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CHAT
       } = require_constants();
       var { _clipboardGetChatMediaDisplayMode } = require_settings();
+      var { _clipboardGetChatAudience } = require_chat_audience();
       var { _clipboardGetJournalPageUuid } = require_notes();
       var {
         _clipboardGetUploadDestination,
@@ -6322,7 +6552,7 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function _clipboardShouldAutoplayChatAudio(message) {
         const messageId = String(message?.id || "");
-        if (!messageId) return false;
+        if (!messageId || message.visible === false || message.isContentVisible === false) return false;
         if (!_clipboardGetChatAudioAutoplayFlag(message)) return false;
         if (CLIPBOARD_IMAGE_PLAYED_CHAT_AUDIO_AUTOPLAY.has(messageId)) return false;
         if (CLIPBOARD_IMAGE_PENDING_CHAT_AUDIO_AUTOPLAY.has(messageId)) return true;
@@ -6419,35 +6649,16 @@ var FoundryPasteEaterRuntime = (() => {
         figure.append(caption);
         return figure.outerHTML;
       }
-      function _clipboardGetFoundryGeneration() {
-        const version = String(game?.release?.version || game?.version || "");
-        const generation = Number.parseInt(version.split(".")[0], 10);
-        return Number.isNaN(generation) ? null : generation;
+      function _clipboardSendChatCard(card, { options, whisper } = _clipboardGetChatAudience()) {
+        const messageData = { ...card, user: game.user.id };
+        if (whisper) {
+          if (!whisper.length) throw new Error("No private media recipients were found.");
+          return foundry.documents.ChatMessage.create({ ...messageData, whisper });
+        }
+        messageData.speaker = foundry.documents.ChatMessage.getSpeaker();
+        return options ? foundry.documents.ChatMessage.create(messageData, options) : foundry.documents.ChatMessage.create(messageData);
       }
-      function _clipboardGetChatMessageVisibilityOptions() {
-        const settings = game?.settings;
-        if (typeof settings?.get !== "function") {
-          return null;
-        }
-        const generation = _clipboardGetFoundryGeneration();
-        if ((generation || 0) >= 14) {
-          const messageMode = settings.get("core", "messageMode");
-          if (typeof messageMode === "string" && messageMode.trim()) {
-            return { messageMode };
-          }
-          const legacyRollMode = settings.get("core", "rollMode");
-          if (typeof legacyRollMode === "string" && legacyRollMode.trim()) {
-            return { rollMode: legacyRollMode };
-          }
-          return null;
-        }
-        const rollMode = settings.get("core", "rollMode");
-        if (typeof rollMode === "string" && rollMode.trim()) {
-          return { rollMode };
-        }
-        return null;
-      }
-      async function _clipboardCreateChatMessage(path) {
+      async function _clipboardCreateChatMessage(path, audience) {
         if (!path) {
           throw new Error("Cannot create a chat media message without a usable media path");
         }
@@ -6455,15 +6666,9 @@ var FoundryPasteEaterRuntime = (() => {
           path,
           mediaKind: _clipboardGetMediaKind({ src: path }) || "image"
         });
-        const messageData = {
-          content: _clipboardCreateChatMediaContent(path),
-          speaker: foundry.documents.ChatMessage.getSpeaker(),
-          user: game.user.id
-        };
-        const visibilityOptions = _clipboardGetChatMessageVisibilityOptions();
-        return visibilityOptions ? foundry.documents.ChatMessage.create(messageData, visibilityOptions) : foundry.documents.ChatMessage.create(messageData);
+        return _clipboardSendChatCard({ content: _clipboardCreateChatMediaContent(path) }, audience);
       }
-      async function _clipboardCreatePdfChatMessage({ entry, page, pdfData = {} } = {}) {
+      async function _clipboardCreatePdfChatMessage({ entry, page, pdfData = {} } = {}, audience) {
         if (!entry || !page) {
           throw new Error("Cannot create a chat PDF message without a journal PDF page");
         }
@@ -6473,15 +6678,9 @@ var FoundryPasteEaterRuntime = (() => {
           src: pdfData.src || null,
           external: Boolean(pdfData.external)
         });
-        const messageData = {
-          content: _clipboardCreateChatPdfContent({ entry, page, pdfData }),
-          speaker: foundry.documents.ChatMessage.getSpeaker(),
-          user: game.user.id
-        };
-        const visibilityOptions = _clipboardGetChatMessageVisibilityOptions();
-        return visibilityOptions ? foundry.documents.ChatMessage.create(messageData, visibilityOptions) : foundry.documents.ChatMessage.create(messageData);
+        return _clipboardSendChatCard({ content: _clipboardCreateChatPdfContent({ entry, page, pdfData }) }, audience);
       }
-      async function _clipboardCreateAudioChatMessage({ audioData = {}, playOnceNow = false } = {}) {
+      async function _clipboardCreateAudioChatMessage({ audioData = {}, playOnceNow = false } = {}, audience) {
         if (!audioData?.src) {
           throw new Error("Cannot create a chat audio message without a usable audio path");
         }
@@ -6493,17 +6692,13 @@ var FoundryPasteEaterRuntime = (() => {
         });
         const messageData = {
           content: _clipboardCreateChatAudioContent(audioData),
-          speaker: foundry.documents.ChatMessage.getSpeaker(),
-          user: game.user.id,
           flags: {
             [CLIPBOARD_IMAGE_MODULE_ID]: {
               [CLIPBOARD_IMAGE_CHAT_AUDIO_PLAY_ONCE_FLAG]: Boolean(playOnceNow)
             }
           }
         };
-        const visibilityOptions = _clipboardGetChatMessageVisibilityOptions();
-        const message = visibilityOptions ? foundry.documents.ChatMessage.create(messageData, visibilityOptions) : foundry.documents.ChatMessage.create(messageData);
-        const createdMessage = await message;
+        const createdMessage = await _clipboardSendChatCard(messageData, audience);
         if (playOnceNow) {
           _clipboardQueueChatAudioAutoplay(createdMessage?.id);
         }
@@ -6533,13 +6728,13 @@ var FoundryPasteEaterRuntime = (() => {
           });
         }
       }
-      async function _clipboardPostChatImage(blob) {
+      async function _clipboardPostChatImage(blob, audience) {
         const destination = _clipboardGetUploadDestination({
           uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CHAT
         });
         await _clipboardCreateFolderIfMissing(destination);
         const path = _clipboardCreateFreshMediaPath(await _clipboardUploadBlob(blob, destination));
-        await _clipboardCreateChatMessage(path);
+        await _clipboardCreateChatMessage(path, audience);
         return true;
       }
       module.exports = {
@@ -6557,58 +6752,6 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardCreateAudioChatMessage,
         _clipboardOnRenderChatMessageHTML,
         _clipboardPostChatImage
-      };
-    }
-  });
-
-  // src/paste/workflow-runner.js
-  var require_workflow_runner = __commonJS({
-    "src/paste/workflow-runner.js"(exports, module) {
-      var {
-        _clipboardLog,
-        _clipboardReportError
-      } = require_diagnostics();
-      var { _clipboardHasCopiedObjects } = require_context();
-      var { _clipboardGetLocked, _clipboardSetLocked } = require_state();
-      function _clipboardHasPasteConflict({ respectCopiedObjects = true } = {}) {
-        if (respectCopiedObjects && _clipboardHasCopiedObjects()) {
-          _clipboardLog("warn", "Priority given to Foundry copied objects.");
-          return true;
-        }
-        if (_clipboardGetLocked()) {
-          _clipboardLog("info", "Skipping paste because the module is already handling another paste.");
-          return true;
-        }
-        if (game.modules.get("vtta-tokenizer")?.active && Object.values(ui.windows).some((windowApp) => windowApp.id === "tokenizer-control")) {
-          _clipboardLog("info", "Skipping paste because VTTA Tokenizer is active.");
-          return true;
-        }
-        return false;
-      }
-      async function _clipboardExecutePasteWorkflow(workflow, options = {}) {
-        const { notifyError = true, respectCopiedObjects = true } = options;
-        if (_clipboardHasPasteConflict({ respectCopiedObjects })) return false;
-        _clipboardSetLocked(true);
-        _clipboardLog("debug", "Starting paste workflow", { options });
-        try {
-          const result = await workflow();
-          _clipboardLog("debug", "Finished paste workflow", { options, result });
-          return result;
-        } catch (error) {
-          _clipboardReportError(error, {
-            operation: "execute-paste-workflow",
-            details: { options },
-            notifyLocal: notifyError,
-            logMessage: "Failed to handle media input"
-          });
-          return false;
-        } finally {
-          _clipboardSetLocked(false);
-        }
-      }
-      module.exports = {
-        _clipboardHasPasteConflict,
-        _clipboardExecutePasteWorkflow
       };
     }
   });
@@ -7097,6 +7240,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardCreatePdfJournalEntry,
         _clipboardCreateStandalonePdfNote
       } = require_notes();
+      var { _clipboardGetChatAudience, _clipboardGetChatJournalReaders } = require_chat_audience();
       var { _clipboardCreatePdfChatMessage } = require_chat();
       var {
         _clipboardGetFocusedPdfFieldTarget,
@@ -7301,13 +7445,13 @@ var FoundryPasteEaterRuntime = (() => {
           });
         }
       }
-      async function _clipboardHandleChatPdfInput(pdfInput) {
+      async function _clipboardHandleChatPdfInput(pdfInput, audience = _clipboardGetChatAudience()) {
         if (!_clipboardCanUseChatMedia()) return false;
         try {
           const pdfData = await _clipboardResolvePdfResource(pdfInput);
           if (!pdfData?.src) return false;
-          const { entry, page } = await _clipboardCreatePdfJournalEntry(pdfData);
-          await _clipboardCreatePdfChatMessage({ entry, page, pdfData });
+          const { entry, page } = await _clipboardCreatePdfJournalEntry(pdfData, _clipboardGetChatJournalReaders(audience));
+          await _clipboardCreatePdfChatMessage({ entry, page, pdfData }, audience);
           return true;
         } catch (error) {
           throw _clipboardAnnotateWorkflowError(error, {
@@ -7383,6 +7527,7 @@ var FoundryPasteEaterRuntime = (() => {
       } = require_settings();
       var { _clipboardGetHiddenMode } = require_state();
       var { _clipboardCreateAudioChatMessage } = require_chat();
+      var { _clipboardIsPrivateChatAudience } = require_chat_audience();
       var {
         _clipboardGetFocusedAudioFieldTarget,
         _clipboardGetPlaylistTargetFromElement,
@@ -7475,7 +7620,7 @@ var FoundryPasteEaterRuntime = (() => {
           external: false
         };
       }
-      function _clipboardPromptChatAudioBehavior() {
+      function _clipboardPromptChatAudioBehavior(audience) {
         return new Promise((resolve) => {
           let settled = false;
           const settle = (behavior) => {
@@ -7503,20 +7648,21 @@ var FoundryPasteEaterRuntime = (() => {
               }
             },
             default: "card",
-            close: () => settle(defaultBehavior)
+            close: () => settle(_clipboardIsPrivateChatAudience(audience) ? null : defaultBehavior)
           }).render(true);
         });
       }
-      async function _clipboardHandleChatAudioInput(audioInput) {
+      async function _clipboardHandleChatAudioInput(audioInput, audience) {
         if (!_clipboardCanUseChatMedia()) return false;
         try {
-          const behavior = await _clipboardPromptChatAudioBehavior();
+          const behavior = await _clipboardPromptChatAudioBehavior(audience);
+          if (!behavior) return false;
           const audioData = await _clipboardResolveAudioResource(audioInput);
           if (!audioData?.src) return false;
           await _clipboardCreateAudioChatMessage({
             audioData,
             playOnceNow: Boolean(behavior?.playOnceNow)
-          });
+          }, audience);
           return true;
         } catch (error) {
           throw _clipboardAnnotateWorkflowError(error, {
@@ -8011,18 +8157,18 @@ var FoundryPasteEaterRuntime = (() => {
           }
         });
       }
-      async function _clipboardOpenChatUploadPicker() {
+      async function _clipboardOpenChatUploadPicker(audience) {
         return _clipboardChooseAndHandleMediaFile({
           emptyMessage: "Chat upload picker closed without selecting a file.",
           selectedMessage: "Selected a media, PDF, or audio file from the chat upload picker",
           handler: (file) => {
             if (_clipboardIsPdfBlob(file, { filename: file?.name, mimeType: file?.type })) {
-              return _clipboardHandleChatPdfInput({ blob: file });
+              return _clipboardHandleChatPdfInput({ blob: file }, audience);
             }
             if (_clipboardIsAudioBlob(file, { filename: file?.name, mimeType: file?.type })) {
-              return _clipboardHandleChatAudioInput({ blob: file });
+              return _clipboardHandleChatAudioInput({ blob: file }, audience);
             }
-            return require_chat_media()._clipboardHandleChatImageBlob(file);
+            return require_chat_media()._clipboardHandleChatImageBlob(file, audience);
           }
         });
       }
@@ -8082,20 +8228,20 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardDescribeAttemptedMediaContent,
         _clipboardAnnotateWorkflowError
       } = require_helpers();
-      var { _clipboardExecutePasteWorkflow } = require_workflow_runner();
+      var { _clipboardRunChatWorkflow } = require_chat_audience();
       var { _clipboardOpenChatUploadPicker } = require_scene_tools();
-      async function _clipboardHandleChatImageBlob(blob) {
+      async function _clipboardHandleChatImageBlob(blob, audience) {
         if (!blob) return false;
         if (!_clipboardCanUseChatMedia()) return false;
         try {
-          return await _clipboardPostChatImage(blob);
+          return await _clipboardPostChatImage(blob, audience);
         } catch (error) {
           throw _clipboardAnnotateWorkflowError(error, {
             clipboardContentSummary: _clipboardDescribeAttemptedMediaContent({ blob })
           });
         }
       }
-      async function _clipboardHandleChatImageInput(imageInput) {
+      async function _clipboardHandleChatImageInput(imageInput, audience) {
         let blob;
         try {
           blob = await _clipboardResolveImageInputBlob(imageInput);
@@ -8107,7 +8253,7 @@ var FoundryPasteEaterRuntime = (() => {
                 imageInput: _clipboardDescribeImageInput(imageInput),
                 error: _clipboardSerializeError(error)
               });
-              return _clipboardHandleChatImageBlob(imageInput.fallbackBlob);
+              return _clipboardHandleChatImageBlob(imageInput.fallbackBlob, audience);
             }
             _clipboardLog("warn", "Direct media URL cannot be posted as chat media after download failed", {
               imageInput: _clipboardDescribeImageInput(imageInput),
@@ -8120,14 +8266,12 @@ var FoundryPasteEaterRuntime = (() => {
           throw error;
         }
         if (!blob) return false;
-        return _clipboardHandleChatImageBlob(blob);
+        return _clipboardHandleChatImageBlob(blob, audience);
       }
-      function _clipboardHandleChatUploadAction() {
+      function _clipboardHandleChatUploadAction(target) {
         if (!_clipboardCanUseChatMedia()) return false;
         _clipboardLog("info", "Invoked chat Upload Media, PDF, or Audio action.");
-        void _clipboardExecutePasteWorkflow(() => _clipboardOpenChatUploadPicker(), {
-          respectCopiedObjects: false
-        });
+        void _clipboardRunChatWorkflow(target, _clipboardOpenChatUploadPicker);
         return true;
       }
       module.exports = {
@@ -8254,6 +8398,7 @@ var FoundryPasteEaterRuntime = (() => {
         ...require_workflow_runner(),
         ...require_token_modes(),
         ...require_canvas_media(),
+        ...require_chat_audience(),
         ...require_chat_media(),
         ...require_pdf_workflows(),
         ...require_audio_workflows(),
@@ -8292,7 +8437,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardCanUseChatUploadButton
       } = require_settings();
       var {
-        _clipboardExecutePasteWorkflow,
+        _clipboardRunChatWorkflow,
         _clipboardDescribePdfInput,
         _clipboardDescribeAudioInput,
         _clipboardHandleChatImageInput,
@@ -8348,11 +8493,7 @@ var FoundryPasteEaterRuntime = (() => {
             pdfInput: _clipboardDescribePdfInput(pdfInput),
             dataTransfer: _clipboardDescribeDataTransfer(event.dataTransfer)
           });
-          event.preventDefault();
-          event.stopPropagation();
-          void _clipboardExecutePasteWorkflow(() => _clipboardHandleChatPdfInput(pdfInput), {
-            respectCopiedObjects: false
-          });
+          void _clipboardRunChatWorkflow(root, (audience) => _clipboardHandleChatPdfInput(pdfInput, audience), event);
           return;
         }
         const audioInput = _clipboardExtractAudioInputFromDataTransfer(event.dataTransfer);
@@ -8361,11 +8502,7 @@ var FoundryPasteEaterRuntime = (() => {
             audioInput: _clipboardDescribeAudioInput(audioInput),
             dataTransfer: _clipboardDescribeDataTransfer(event.dataTransfer)
           });
-          event.preventDefault();
-          event.stopPropagation();
-          void _clipboardExecutePasteWorkflow(() => _clipboardHandleChatAudioInput(audioInput), {
-            respectCopiedObjects: false
-          });
+          void _clipboardRunChatWorkflow(root, (audience) => _clipboardHandleChatAudioInput(audioInput, audience), event);
           return;
         }
         const mediaInput = _clipboardExtractImageInputFromDataTransfer(event.dataTransfer);
@@ -8374,11 +8511,7 @@ var FoundryPasteEaterRuntime = (() => {
           imageInput: _clipboardDescribeImageInput(mediaInput),
           dataTransfer: _clipboardDescribeDataTransfer(event.dataTransfer)
         });
-        event.preventDefault();
-        event.stopPropagation();
-        void _clipboardExecutePasteWorkflow(() => _clipboardHandleChatImageInput(mediaInput), {
-          respectCopiedObjects: false
-        });
+        void _clipboardRunChatWorkflow(root, (audience) => _clipboardHandleChatImageInput(mediaInput, audience), event);
       }
       function _clipboardSyncChatUploadButton(root) {
         const ownerDocument = _clipboardGetChatOwnerDocument(root);
@@ -8413,7 +8546,7 @@ var FoundryPasteEaterRuntime = (() => {
         button.dataset.tooltip = "";
         button.title = "Upload Chat Media, PDF, or Audio";
         button.ariaLabel = "Upload Chat Media, PDF, or Audio";
-        button.addEventListener("click", () => _clipboardHandleChatUploadAction());
+        button.addEventListener("click", () => _clipboardHandleChatUploadAction(button));
         mount.append(button);
       }
       function _clipboardAttachChatUploadButton(root) {
@@ -8437,9 +8570,9 @@ var FoundryPasteEaterRuntime = (() => {
           }
         }
       }
-      async function _clipboardHandleChatImageInputWithTextFallback(imageInput, target) {
+      async function _clipboardHandleChatImageInputWithTextFallback(imageInput, target, audience) {
         try {
-          return await _clipboardHandleChatImageInput(imageInput);
+          return await _clipboardHandleChatImageInput(imageInput, audience);
         } catch (error) {
           if (imageInput?.url && _clipboardInsertTextAtTarget(target, imageInput.text || imageInput.url)) {
             _clipboardLog("info", "Inserted the original URL into chat after media handling failed", {
@@ -8494,12 +8627,14 @@ var FoundryPasteEaterRuntime = (() => {
       } = require_field_targets();
       var { _clipboardResolvePasteContext, _clipboardCanPasteToContext } = require_context();
       var {
-        _clipboardCanUseChatMedia
+        _clipboardCanUseChatMedia,
+        _clipboardShouldBypassPaste
       } = require_settings();
       var {
         _clipboardHandleImageInputWithTextFallback,
         _clipboardHandleArtFieldImageInput,
         _clipboardHandleCanvasPdfInput,
+        _clipboardRunChatWorkflow,
         _clipboardHandleChatPdfInput,
         _clipboardHandlePdfFieldInput,
         _clipboardHandleAudioFieldInput,
@@ -8606,10 +8741,19 @@ var FoundryPasteEaterRuntime = (() => {
         if (!_clipboardShouldRestoreGameFocus(target)) return;
         _clipboardFocusGameRoot();
       }
+      var pasteModifiers = /* @__PURE__ */ new WeakMap();
+      function _clipboardTrackPasteModifiers(event) {
+        const owner = event.currentTarget || document;
+        const { shiftKey, altKey } = event;
+        if (shiftKey || altKey) pasteModifiers.set(owner, { shiftKey, altKey });
+        else pasteModifiers.delete(owner);
+      }
       function _clipboardBindEventDocument(eventDocument = document) {
         if (!eventDocument?.addEventListener) return;
         if (CLIPBOARD_IMAGE_BOUND_EVENT_DOCUMENTS.has(eventDocument)) return;
-        eventDocument.addEventListener("keydown", _clipboardOnKeydown);
+        eventDocument.addEventListener("keydown", _clipboardOnKeydown, true);
+        eventDocument.addEventListener("keyup", _clipboardTrackPasteModifiers, true);
+        eventDocument.defaultView?.addEventListener("blur", () => pasteModifiers.delete(eventDocument));
         eventDocument.addEventListener("mousedown", _clipboardOnMouseDown, true);
         eventDocument.addEventListener("paste", _clipboardOnPaste);
         CLIPBOARD_IMAGE_BOUND_EVENT_DOCUMENTS.add(eventDocument);
@@ -8663,6 +8807,10 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function _clipboardOnPaste(event) {
         if (event.defaultPrevented) return;
+        if (_clipboardShouldBypassPaste(pasteModifiers.get(event.currentTarget || document) || event)) {
+          _clipboardLog("debug", "Leaving paste to Foundry or the browser while the native paste modifier is held.");
+          return;
+        }
         _clipboardLog("debug", "Received paste event.", {
           targetTagName: event.target?.tagName || null,
           isChatTarget: Boolean(_clipboardGetChatRootFromTarget(event.target)),
@@ -8693,10 +8841,7 @@ var FoundryPasteEaterRuntime = (() => {
           }
           if (route2.route === "chat-pdf") {
             if (_clipboardHasPasteConflict({ respectCopiedObjects: false })) return;
-            _clipboardConsumePasteEvent(event);
-            void _clipboardExecutePasteWorkflow(() => _clipboardHandleChatPdfInput(pdfInput), {
-              respectCopiedObjects: false
-            });
+            void _clipboardRunChatWorkflow(event.target, (audience) => _clipboardHandleChatPdfInput(pdfInput, audience), event);
             return;
           }
           if (route2.route === "ignore-chat-media-disabled") return;
@@ -8743,10 +8888,7 @@ var FoundryPasteEaterRuntime = (() => {
           }
           if (route2.route === "chat-audio") {
             if (_clipboardHasPasteConflict({ respectCopiedObjects: false })) return;
-            _clipboardConsumePasteEvent(event);
-            void _clipboardExecutePasteWorkflow(() => _clipboardHandleChatAudioInput(audioInput), {
-              respectCopiedObjects: false
-            });
+            void _clipboardRunChatWorkflow(event.target, (audience) => _clipboardHandleChatAudioInput(audioInput, audience), event);
             return;
           }
           if (route2.route === "ignore-chat-media-disabled") return;
@@ -8799,10 +8941,7 @@ var FoundryPasteEaterRuntime = (() => {
           }
           if (route2.route === "chat-media") {
             if (_clipboardHasPasteConflict({ respectCopiedObjects: false })) return;
-            _clipboardConsumePasteEvent(event);
-            void _clipboardExecutePasteWorkflow(() => _clipboardHandleChatImageInputWithTextFallback(imageInput, event.target), {
-              respectCopiedObjects: false
-            });
+            void _clipboardRunChatWorkflow(event.target, (audience) => _clipboardHandleChatImageInputWithTextFallback(imageInput, event.target, audience), event);
             return;
           }
           if (route2.route === "ignore-chat-media-disabled") return;
@@ -8842,6 +8981,7 @@ var FoundryPasteEaterRuntime = (() => {
         });
       }
       function _clipboardOnKeydown(event) {
+        _clipboardTrackPasteModifiers(event);
         const hiddenMode = (event.ctrlKey || event.metaKey) && event.getModifierState("CapsLock");
         if (hiddenMode !== require_state()._clipboardGetHiddenMode()) {
           _clipboardLog("debug", "Updated hidden paste mode.", {

@@ -1,5 +1,6 @@
 const SHIPPED_DEFAULT_SETTINGS = Object.freeze({
   "image-location-source": "data",
+  "paste-bypass-modifier": "shift",
   "default-empty-canvas-target": "active-layer",
   "create-backing-actors": true,
   "pasted-token-actor-type": "ask",

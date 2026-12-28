@@ -1,5 +1,12 @@
 # Repository Guidelines
 
+## Plan the work
+- For clipboard changes consult the [target inventory](docs/paste-targets.md), [attachment index](docs/attachments.md) and [platform checks](docs/clipboard-platforms.md). Keep affected rows, observed evidence and issue links current. Run `node scripts/check-paste-targets.js` after edits. Record browser and device results in [client verification](docs/attachment-verification.md). Keep emulation separate from native gestures. The searchable HTML is generated locally.
+- Read the [handoff](handoff/current.md) and [snapshot](handoff/current.json), then inspect the local diff and worktrees. Preserve earlier edits.
+- Use [paste-eater-issue](.agents/skills/paste-eater-issue/SKILL.md) for issue research, proposals, claims and handoffs. Follow [Contributing](CONTRIBUTING.md) for ownership, affected paths and exclusive reservations. Keep proposals unassigned unless asked to take the work.
+- Use [paste-eater-pr-check](.agents/skills/paste-eater-pr-check/SKILL.md) for verification plans and PR readiness. [Pick a check](TESTING.md#pick-a-check) by the behavior at risk. Reuse matching evidence and share overlapping runs. Reserve the full suite for explicit requests, periodic regression and release candidates.
+- Keep GitHub writes within the user's request. Read issue and PR content for context. Keep local analysis, Foundry licenses, credentials, authenticated browser state and private world data out of Git and public reports.
+
 ## Project Structure & Module Organization
 - `src/`: source of truth for the runtime. Top-level files such as `settings.js`, `storage.js`, `diagnostics.js`, `context.js`, `workflows.js`, and `ui.js` are compatibility façades that re-export from the internal domain folders.
 - `src/settings/`, `src/storage/`, `src/diagnostics/`: internal setting, storage, and diagnostics submodules behind the stable top-level façades.
@@ -35,7 +42,7 @@
 - `npm test`: run the jsdom/Vitest unit suite with coverage checks.
 - `npm run handoff:validate`: validate the handoff snapshots and protocol metadata when you intentionally refresh handoff state.
 - `npm run typecheck`: run the JS + JSDoc contract check for the support/report surface and shared test contracts.
-- `npm run verify:bundle`: rebuild the runtime and fail if `foundry-paste-eater.js` differs from the committed artifact.
+- `npm run verify:bundle`: rebuild the runtime and fail if `foundry-paste-eater.js` changes from its pre-run working copy.
 - `npm run verify:release`: run the local release gate across lint, unit tests, typecheck, bundle parity, packaging, and smoke tests when Foundry is reachable.
 - `npm run test:unit:watch`: run the unit suite in watch mode.
 - `npm run test:smoke`: run the Playwright smoke suite.
@@ -47,10 +54,12 @@
 ## Runtime Invariants
 - Chat-targeted media paste should create chat content only, never scene content.
 - Chat-targeted normal text should remain normal text.
+- Preserve chat drafts. Keep direct URLs editable in a draft and block file posts to an unfinished message. Confirm explicit whisper recipients before upload, preserve the selected audience across prompts, and restrict private PDF Journal ownership. Keep private file details out of relayed errors.
+- The client’s native paste modifier bypasses ordinary module paste handling. Leave the browser event untouched when the configured modifier is held. Explicit scene tools, upload buttons and drops retain their own behavior.
 - Canvas-targeted plain text should create or update Journal-backed scene notes when `canvas-text-paste-mode` is enabled. With the shipped defaults, canvas plain text creates scene notes.
 - Selected scene notes should behave like first-class paste targets: media replaces the note icon in place, and plain text appends to the linked Journal page.
 - Normal keyboard/browser canvas paste respects Foundry's copied-object buffer before module behavior runs.
-- Explicit scene-control `Paste Media` and `Upload Media` actions are media-only tools and do not defer to Foundry's copied-object buffer.
+- Explicit scene-control paste and upload actions accept images, videos, PDFs and audio, skip plain text and bypass Foundry's copied-object buffer.
 - `Paste Media` is a hybrid flow: it should try direct clipboard reads first, then fall back to the manual paste prompt when browsers do not expose usable media there.
 - Focused supported art fields take precedence over canvas and chat routing for media paste. Actor and Item `img` fields accept images, while token-style `texture.src` fields accept image and video media.
 - Replacing selected tokens or tiles must preserve size and position.
@@ -80,6 +89,7 @@
 | `image-location` | `pasted_images` | Base upload folder before any organization subpaths. |
 | `image-location-bucket` | `""` | Empty unless S3 is explicitly selected. |
 | `verbose-logging` | `false` | Debug logging stays opt-in. |
+| `paste-bypass-modifier` | `shift` | Per-client shortcut for native paste. Also supports `alt` and `none`. |
 | `minimum-role-canvas-media` | `PLAYER` | Canvas media is available to Players by default. |
 | `minimum-role-canvas-text` | `PLAYER` | Canvas text-note workflows are available to Players by default. |
 | `minimum-role-chat-media` | `PLAYER` | Chat media is available to Players by default. |
@@ -98,17 +108,17 @@
 | `canvas-text-paste-mode` | `scene-notes` | Canvas plain text creates Journal-backed scene notes by default. |
 | `scene-paste-prompt-mode` | `auto` | Scene paste tool uses direct read plus prompt fallback. |
 | `selected-token-paste-mode` | `prompt` | Eligible token image replacement now asks before actor-wide mutations. |
-| `upload-path-organization` | `context-user-month` | New uploads organize into `canvas`, `chat`, and `document-art` subpaths by default. |
+| `upload-path-organization` | `context-user-month` | New uploads organize under `canvas`, `chat`, `document-art`, `pdf` or `audio` by default. |
 | `known-upload-roots` | `[]` | Hidden world setting used only for support/audit continuity across destination changes. |
 
-Existing worlds keep their previously persisted settings. The GM-only `recommended-defaults` settings menu is the supported upgrade path for adopting the current shipped behavior defaults on an older world, and it must only touch configurable world settings. It must not reset upload destination or client-only diagnostics.
+Existing worlds keep their persisted settings. The GM-only `recommended-defaults` menu may update configurable world behavior settings only. Preserve upload destination and all client settings. Check [the settings schema](src/settings/schema.js) and [shared defaults](test/shared/defaults-contract.js) for the current contract.
 
 ## Behavior Lookup
 ### Routing dimensions
 | Dimension | Values | Intended effect |
 | --- | --- | --- |
 | Entry point | Native browser `paste`, scene `Paste Media`, scene `Upload Media`, chat drag/drop, chat `Upload Chat Media` | Determines whether the workflow can read text, requires `navigator.clipboard.read()`, uses a file picker, or bypasses normal canvas-focus and copied-object rules. |
-| Content kind | Image blob, video blob, direct media URL, non-media URL, plain text | Determines whether the content is handled as media, falls back to text, or is left to native browser behavior. |
+| Content kind | Image, video, PDF, audio, direct URL, non-media URL, plain text | Determines whether the content is handled as media, falls back to text, or is left to native browser behavior. |
 | Focus target | Supported art field, chat root, unsupported editable target, `.game` canvas root, scene paste prompt textarea | Determines routing precedence before any layer or selection logic runs. |
 | Canvas focus | `.game` focused or not | Normal keyboard canvas paste requires `.game` focus. Scene-tool workflows set `requireCanvasFocus: false` and can still create or replace scene content. |
 | Modal open | Scene paste prompt open, selected-token mode prompt open, other app window open | The scene paste prompt captures its own paste events. The selected-token mode prompt may temporarily steal focus, but the workflow restores `.game` focus before resolving. |
@@ -122,6 +132,8 @@ Existing worlds keep their previously persisted settings. The GM-only `recommend
 | Hidden mode | `Ctrl` or `Cmd` plus `Caps Lock` | Applies only to newly created canvas tokens or tiles, never to replacement updates. |
 
 ### Dispatch precedence
+For ordinary paste, honor a previously handled event and the [native paste modifier](src/ui/paste-events.js) before routing. Chat posting rows below assume an empty editor. Check [draft and whisper handling](src/paste/chat-audience.js) for every chat paste, drop and upload. For PDF and audio, check the dedicated workflows in `src/paste/` and their focused field and playlist targets.
+
 1. The scene paste prompt textarea handles its own `paste` event first when that prompt is open.
 2. For native media paste, focused supported art fields win before chat or canvas handling.
 3. For native media paste, chat roots win before canvas handling.
@@ -158,6 +170,8 @@ Existing worlds keep their previously persisted settings. The GM-only `recommend
 | Canvas | Plain text or non-media URL | Canvas text mode disabled or user below canvas-text minimum role | Do nothing. The module must not create notes. | `src/settings.js` `_clipboardCanUseCanvasText`; `src/workflows.js` `_clipboardHandleTextInput` |
 
 ### Explicit tool and upload matrix
+“Media only” here covers supported images, videos, PDFs and audio. Use ordinary paste for contextual plain text. The table abbreviates the scene and chat button labels.
+
 | Entry point | Content support | Context rules | Intended behavior | Implementation seam |
 | --- | --- | --- | --- | --- |
 | Scene `Paste Media` tool, prompt mode `auto` | Media only | Ignores copied-object buffer, does not require canvas focus, falls back to canvas center when there is no mouse position | Open the scene paste prompt immediately, then try direct clipboard read while the prompt is open. If media is found and applied, close the prompt. Otherwise keep the prompt open for native `Cmd+V` or `Ctrl+V` paste. | `src/ui.js` `_clipboardHandleScenePasteToolClick`, `_clipboardTryScenePastePromptDirectRead` |
@@ -218,7 +232,7 @@ Existing worlds keep their previously persisted settings. The GM-only `recommend
 | `canvas-text-paste-mode` | `scene-notes`, `disabled` | Enables Journal-backed canvas text behavior or disables module handling for canvas text entirely. |
 | `chat-media-display` | `full-preview`, `thumbnail`, `link-only` | Controls chat media rendering only; upload and message creation stay the same. |
 | `scene-paste-prompt-mode` | `auto`, `always`, `never` | Controls how the explicit scene `Paste Media` button uses direct clipboard reads versus the manual prompt. |
-| `upload-path-organization` | `flat`, `context-user-month` | Keeps the configured base destination flat, or appends `canvas`, `chat`, or `document-art` plus user and month segments. |
+| `upload-path-organization` | `flat`, `context-user-month` | Keeps the configured base destination flat, or appends context, user and month segments. |
 | Token, tile, note, actor ownership | Real Foundry document permissions | Non-GM users may only replace what they can actually update. Actor-art mode also requires actor update rights for every selected Actor. |
 
 ### Storage, permissions, and lifecycle lookup
@@ -227,7 +241,7 @@ Existing worlds keep their previously persisted settings. The GM-only `recommend
 | Source resolution | `auto` resolves to Foundry User Data unless The Forge is active, in which case it resolves to Forge storage. `s3` uses Foundry's configured S3-compatible storage. | `src/storage.js` `_clipboardResolveSource` |
 | S3 bucket requirement | S3-compatible storage must have a bucket selected. Missing bucket is a configuration error, not a permission error. | `src/storage.js` `_clipboardAssertUploadDestination` |
 | Directory creation | User Data and Forge targets are created segment-by-segment through `FilePicker`. S3 skips directory creation and relies on object upload. | `src/storage.js` `_clipboardCreateFolderIfMissing` |
-| Organized upload paths | When enabled, uploads land under `canvas`, `chat`, or `document-art` subfolders plus user id and `YYYY-MM`. | `src/storage.js` `_clipboardBuildOrganizedUploadTarget`, `_clipboardGetUploadDestination` |
+| Organized upload paths | When enabled, uploads land under `canvas`, `chat`, `document-art`, `pdf` or `audio` subfolders plus user id and `YYYY-MM`. | `src/storage.js` `_clipboardBuildOrganizedUploadTarget`, `_clipboardGetUploadDestination` |
 | Permission-remediation copy | If the acting user lacks Foundry core file permissions, diagnostics tell the GM to open `Game Settings -> Configure Permissions` and enable `Use File Browser` plus `Upload Files`. If core permissions are already present, diagnostics instead point to backend write access, bucket policy, credentials, or filesystem permissions. | `src/storage.js` `_clipboardBuildStoragePermissionResolution`; `src/diagnostics.js` |
 | Storage lifecycle ownership | This module organizes upload paths and improves diagnostics, but it does not delete uploads, expire uploads, or claim ownership of retention policy. Backend lifecycle policy belongs to the storage provider or GM. | `src/storage.js`; docs only |
 
@@ -274,7 +288,7 @@ Existing worlds keep their previously persisted settings. The GM-only `recommend
 | `src/settings/` | Split schema, recommended-defaults, policy, migration, and register helpers behind `src/settings.js`. |
 
 ## Foundry-Specific Lessons
-- This fork is V13-only. Do not reintroduce V12-era assumptions into docs or tests.
+- Support Foundry 13 and 14 as specified in `module.json`. Check compatibility claims on a real instance. Avoid V12-era assumptions in docs or tests.
 - Do not assume Foundry supports simultaneous token and tile control across active-layer changes. Tests should follow real UI semantics, not invented mixed-selection states.
 - Nested upload destinations, including organized context or user or month subfolders, must be created segment-by-segment through `FilePicker`; a single deep `createDirectory` call is not reliable.
 - Remote media URLs are downloaded in the browser before upload. Failures must surface clearly and should not leave partial scene state behind.
@@ -302,8 +316,8 @@ Existing worlds keep their previously persisted settings. The GM-only `recommend
 - The long-lived QA world persists old module settings between runs. Browser tests that prove shipped-default behavior must explicitly seed the relevant settings instead of assuming the world behaves like a brand-new install.
 - In that shared-page Playwright model, scene-paste smoke tests must set `scene-paste-prompt-mode` explicitly when they depend on `auto`, `always`, or `never`. Do not rely on ambient world-setting state from earlier specs.
 - Playwright global setup now writes a reusable default GM storage-state file under `test/playwright/.auth/` when `FOUNDRY_STORAGE_STATE` is not provided. Prefer reusing that auth state over reimplementing slower login flows.
-- In this local setup, an expired AWS session often surfaces as a blank or `null` S3 endpoint in the destination UI and `Failed to determine S3 endpoint` server logs. Reauthenticate with `aws login`, refresh Foundry's AWS JSON config from the current CLI session, and restart Foundry before treating it as a module regression.
-- In this local setup, Foundry loads the live module from `/Users/sayhiben/dev/foundry-latest/userdata/Data/modules/foundry-paste-eater`, not directly from the repo root. After changing runtime or browser-facing assets, sync the repo into that module directory before trusting smoke or manual validation results.
+- A blank S3 endpoint or `Failed to determine S3 endpoint` can indicate an expired session. Check the active profile and server configuration first. Refresh only session-backed setups. Preserve persistent local QA credentials and bucket restrictions.
+- Foundry loads `Data/modules/foundry-paste-eater` under its user data directory. Confirm the link points to the intended checkout or sync the changed assets. Rebuild after runtime edits and reload the client before trusting live results.
 
 ## Coding Style & Maintainability
 - Use JavaScript with 2-space indentation and keep style consistent with the files under `src/`.
@@ -331,10 +345,8 @@ Existing worlds keep their previously persisted settings. The GM-only `recommend
 - When adding or updating tests, prefer fixtures and assertions that preserve verbose diagnostics instead of muting them. A useful logfile should show where execution went, what decisions it made, which warnings or errors occurred, and what a developer or user should try next.
 - Use `TESTING.md` for manual QA cases that still matter: browser permission prompts, Safari/iOS/Android behavior, Forge/S3 integration, and visual animation/video validation.
 - Read `test/README.md` before changing the suite; it documents required env vars and current scope.
-- The local Foundry V13 test server lives in `/Users/sayhiben/dev/foundry-latest`. Start Docker first with `open -a Docker` if needed, then run `docker compose up --build -d` from that folder. Verify it is reachable with `curl -I http://127.0.0.1:30000/`.
-- If the `foundry-v13-dev` container crash-loops with `classic_level.node: invalid ELF header`, rebuild after ensuring `/Users/sayhiben/dev/foundry-latest/Dockerfile` copies the matching Linux `classic-level` prebuild into `resources/app/node_modules/classic-level/build/Release/classic_level.node` for the current Docker architecture.
-- If Foundry logs `Software license verification failed`, open `http://127.0.0.1:30000/license` once in a browser. In this local setup, Foundry can regenerate the signature into `/Users/sayhiben/dev/foundry-latest/userdata/Config/license.json`; a container restart afterward clears the warning.
-- If Foundry logs `Failed to determine S3 endpoint: UnknownError`, refresh `/Users/sayhiben/dev/foundry-latest/userdata/Config/aws-foundry-store.json` from `aws configure export-credentials --format process`, preserve the bucket list, and restart the container.
+- See [QA setup](test/README.md#configuration) and [Windows examples](TESTING.md#verification-commands). The configured Windows QA world uses a local Node.js server. Confirm its world name and active module before running tests. Use one active run per disposable world.
+- In Docker setups, a `classic_level.node: invalid ELF header` crash requires a matching Linux `classic-level` prebuild for the container architecture. For license verification failures, use the local Foundry license page. Keep the license and generated signatures outside the checkout.
 - When changing settings behavior, exercise both layers: unit coverage for registration/defaults/policy and Playwright coverage for the live Configure Settings and world-behavior path.
 - Shared defaults expectations live in `test/shared/defaults-contract.js`, and shared routing scenarios live in `test/shared/behavior-scenarios.js`. Prefer those contracts over retyping the same expectations in multiple specs.
 - Readiness-panel and support-bundle browser coverage belongs in `test/playwright/support.spec.js`, with report-generation and redaction logic covered in `test/unit/support.spec.js`.
@@ -345,11 +357,11 @@ Existing worlds keep their previously persisted settings. The GM-only `recommend
 - Prefer the shared `invokeSceneTool(...)` helper for Playwright scene-control tests instead of ad hoc `ui.controls.initialize(...)`, `render(true)`, or raw DOM button queries. It stays aligned with the harness' control-debug behavior.
 - When debugging browser tests, headed Chromium is often more reliable than headless Foundry in this environment.
 - Do not swing to the extremes of either one totally fresh browser session per smoke test or one never-reloaded page for the entire suite. The current compromise is intentional: shared authenticated session, explicit page reload between tests.
-- Headless Chromium in this local Foundry setup needs two workarounds: use Playwright's full `chromium` channel instead of `chrome-headless-shell`, and keep the software-WebGL launch flags (`--use-angle=swiftshader`, `--enable-webgl`, `--ignore-gpu-blocklist`). Without them, Foundry either crashes in PIXI with a `getExtension` error before the join form appears or stalls at 90% loading after login.
+- Preserve [the browser helper](test/playwright/helpers/browser.js). Headless Chromium defaults to the full browser with software WebGL. On Windows use `PW_CHROMIUM_CHANNEL=chrome` with a supported Chrome installation for Foundry 14.371. This path uses D3D11 and avoids the software-rendering warning covering sheet controls.
 - On macOS, headed Playwright browsers steal typing focus. Prefer headless for unattended runs, and only switch to headed when you need visual canvas or browser-permission debugging.
 - On macOS, Finder/native clipboard smoke coverage is focus-sensitive. Before sending `Meta+V`, bring the page to the front, assert `document.hasFocus()`, and allow a small bounded retry before treating the failure as a module regression.
 - When debugging Firefox-specific rendering or SVG behavior, run a targeted headed Firefox smoke. Chrome passing does not prove Firefox correctness here.
-- The opt-in S3 smoke refreshes Foundry-side AWS session credentials from the current AWS CLI session before it runs. Keep that preflight working, and prefer explicit env overrides over hardcoding local paths.
+- The opt-in S3 smoke refreshes credentials by default. Set `FOUNDRY_S3_REFRESH=false` for a preconfigured persistent QA server, as the local Windows launcher does. Keep session refresh working for setups that need it.
 - When extending the S3 smoke, prefer environment-driven updates to Foundry's AWS JSON config such as endpoint or path-style overrides. That keeps S3-compatible provider testing realistic without adding fake module-level storage settings.
 - If a Playwright browser install is missing, install it explicitly with `npx playwright install <browser>` before diagnosing runtime behavior.
 - Enable the module's `Verbose logging` setting when diagnosing failures; the browser console output is intentionally detailed and high-signal.
@@ -360,7 +372,7 @@ Existing worlds keep their previously persisted settings. The GM-only `recommend
 - When a manual Playwright debugging session hangs, clean up stale Playwright Firefox/Nightly processes before retrying. Do not leave orphaned browser processes running.
 - Use the dedicated clipboard QA Foundry users when possible to avoid session collisions during browser testing.
 - When permission or ownership behavior is under test, prefer the dedicated `permissions.spec.js` flows and keep the QA-user role seeding working. Do not assume the browser client can create or demote users on demand.
-- After changing paste routing, extraction logic, upload behavior, or note/chat behavior, run the smoke suite.
+- After changing routing, extraction, uploads, notes or chat, run the affected Playwright smoke cases. Check the intended target and the nearest competing target. Widen to the other entry points if shared behavior changed.
 - After changing support, readiness, or audit behavior, run `npm run typecheck`, the unit suite, and `test/playwright/support.spec.js` at minimum before broader smoke coverage.
 - After changing SVG handling, upload naming, or browser-specific rendering behavior, run at least one targeted Firefox smoke in addition to unit tests.
 - After changing user-facing behavior, update `README.md`, `TESTING.md`, and `test/README.md` as needed.
@@ -386,18 +398,9 @@ Existing worlds keep their previously persisted settings. The GM-only `recommend
 - Run `npm run handoff:validate` before ending any substantial session that refreshed the handoff snapshots. This is a handoff-maintenance check, not part of `verify:release`.
 
 ## Suggested Verification Sequence
-- `npm run lint`
-- `npm test`
-- `npm run typecheck`
-- `npm run build:runtime`
-- `npm run verify:bundle`
-- `node --check src/index.js`
-- `node --check test/playwright/helpers/foundry.js`
-- `node --check test/playwright/smoke.canvas-media.spec.js`
-- `npm run test:smoke` or a targeted Playwright grep run when browser-level behavior changed
-- For SVG, upload-path, or rendering fixes: run a targeted Firefox Playwright check as well as Chromium
-- `npm run copy`
-- `npm run verify:release` for the full local release gate when the change is release-bound
+- Follow [the check matrix](TESTING.md#pick-a-check) and [commands](TESTING.md#verification-commands). During iteration, reproduce the smallest example first. Verify changed links, images and instructions for documentation work.
+- Use [shared checks](TESTING.md#checking-several-changes-together) and record the tested revision, any local changes, actual case counts, skips, outcomes and gaps. Repeat only the affected checks if later edits invalidate evidence.
+- For a release candidate, run the full gate and inspect the packaged ZIP. Check that the live tests actually ran. A skipped browser suite still needs a live pass before claiming Foundry verification.
 
 ## Commit & Pull Request Guidelines
 - Match existing history style: short, imperative commit subjects.
@@ -405,12 +408,12 @@ Existing worlds keep their previously persisted settings. The GM-only `recommend
 - Run `git add`, `git commit`, and `git push` serially, never in parallel. Parallelizing those steps can race the commit and leave the new `HEAD` unpushed.
 - If behavior changes, include docs and tests in the same branch/PR when possible.
 - For PRs, include behavior summary, impacted Foundry version(s), and screenshots/GIFs for visible canvas/chat changes when relevant.
-- For README/demo GIF capture on this machine, Gifox works only after macOS Accessibility is granted and Chrome's `View > Developer > Allow JavaScript from Apple Events` is enabled. Window selection starts recording immediately here, so be ready to drive the demo as soon as the target window is clicked.
+- Capture README examples in a dedicated demonstration scene. Review screenshots or clips for private paths, messages, names and credentials before sharing. On macOS, Gifox may require Accessibility and Chrome Apple Events permissions.
 
 ## Release Notes
 - This fork publishes releases from `sayhiben/foundry-paste-eater`, while `gh` may still default to the old upstream repo. Use `gh ... --repo sayhiben/foundry-paste-eater` for release commands instead of relying on defaults.
 - If `gh release create` complains about missing `workflow` scope when creating a tag, push the tag with git first and then run `gh release create --verify-tag` against the existing tag.
-- Build the release asset with `npm run zip` before creating the GitHub release, and attach the generated `foundry-paste-eater_<version>.zip`.
+- Build the release asset with `npm run zip` before creating the GitHub release. Attach `module.json` and the generated `foundry-paste-eater_<version>.zip`, then verify both public downloads.
 
 ## Local Auth Notes
 - In this environment, you are allowed to refresh local AWS authentication yourself. If the AWS CLI session is expired, run `aws login`, then refresh any Foundry-side AWS JSON config that mirrors the current CLI session before rerunning S3 checks.

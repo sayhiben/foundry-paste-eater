@@ -279,6 +279,7 @@ function loadRuntime(options = {}) {
     ["foundry-paste-eater.image-location-bucket", ""],
     ["foundry-paste-eater.known-upload-roots", "[]"],
     ["foundry-paste-eater.verbose-logging", false],
+    ["foundry-paste-eater.paste-bypass-modifier", "shift"],
     ["core.permissions", {FILES_BROWSE: [1, 2, 3, 4], FILES_UPLOAD: [1, 2, 3, 4]}],
     ["foundry-paste-eater.minimum-role-canvas-media", "PLAYER"],
     ["foundry-paste-eater.minimum-role-canvas-text", "PLAYER"],

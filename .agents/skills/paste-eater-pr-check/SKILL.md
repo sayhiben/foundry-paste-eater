@@ -1,0 +1,33 @@
+---
+name: paste-eater-pr-check
+description: Inspect Foundry Paste Eater PR readiness, choose focused tests, verify a change, diagnose failures or hand off reusable evidence.
+---
+
+# Verify a Paste Eater change
+
+Start readiness questions with inspection. Read the [contribution workflow](../../../CONTRIBUTING.md#prepare-a-pull-request) and [test plan](../../../TESTING.md#pick-a-check). Publishing a branch, opening or editing a PR, changing draft status, merging and releasing each depend on the user's request.
+
+## Identify the candidate
+
+- Check [related issues and reservations](../paste-eater-issue/SKILL.md#check-for-overlaps). Inspect the PR state, target, branch, head, changed files, checks, discussions and unresolved reviews. Use the GitHub integration or substitute the actual number below.
+
+  ```powershell
+  gh pr view 123 --repo sayhiben/foundry-paste-eater --json state,isDraft,baseRefName,baseRefOid,headRefName,headRefOid,files,statusCheckRollup,comments,reviews
+  git status --short --branch
+  git rev-parse HEAD
+  git diff --stat origin/main...HEAD
+  git diff --stat HEAD
+  ```
+
+- Substitute the real base if it differs from `origin/main`. Compare local refs with GitHub before relying on them. Read the diff and untracked inputs too. Keep local edits separate from the published candidate. For merged or closed work, report that state unless further checks were requested.
+
+## Find sufficient evidence
+
+For routing changes, compare the [affected inventory rows](../../../docs/paste-targets.md) with their nearest competing targets. Use the [platform guide](../../../docs/clipboard-platforms.md) to distinguish actual system paste from a synthetic event. Report the delivered formats and observed side effects without private payloads.
+
+1. **Plan.** Describe the paste behavior at risk, including what must stay unchanged. Pick the smallest applicable [test tier](../../../TESTING.md#pick-a-check). Look for matching results and work already running, including on other branches.
+2. **Verify.** Check the actual inputs and run only missing checks. For live cases, confirm the isolated world, loaded build, roles and storage target. [Share related runs](../../../TESTING.md#checking-several-changes-together) under one coordinator. Review screenshots of visible changes.
+3. **Diagnose.** Check actual case selection, skips and exit status. Reproduce the first failure narrowly. Distinguish permission, setup, stale build and browser failures from runtime regressions. Widen only for a specific risk or request.
+4. **Hand off.** Compare the tested inputs with the final diff. Check `git diff --check origin/main...HEAD` against the correct base and `git diff --check HEAD` for local edits. Inspect untracked files separately. Repeat changed tests and affected boundaries. Reuse evidence for unchanged behavior.
+
+Report results in [PR template](../../../.github/pull_request_template.md) order using [PR evidence](../../../TESTING.md#pr-evidence). Separate actual GitHub status from readiness advice. Name missing checks, risks and the next action when a review is blocked.

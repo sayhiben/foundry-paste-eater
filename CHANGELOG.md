@@ -1,5 +1,11 @@
 ### Unreleased
 
+### 1.4.2
+* Confirm the recipients of a file pasted, dropped, or uploaded during a whisper. Keep the draft unsent and stop before uploading if the recipients cannot be resolved.
+* Preserve the selected chat mode throughout uploads and audio prompts. Restrict Journal entries created for private PDFs and skip hidden messages during audio playback and media audits.
+* Keep pasted links in unfinished messages and block automatic file posts until the draft is sent or cleared.
+* Hold Shift during a normal paste to let Foundry or the browser handle it. Each user can choose Alt/Option or disable the shortcut.
+
 ### 1.4.1
 * Verify compatibility with Foundry VTT 14.371, including player permissions, actor sheets and S3 uploads.
 * Update Playwright coverage for the Foundry join form, player upload folders, actor sheets and hardware-accelerated Chrome on Windows.

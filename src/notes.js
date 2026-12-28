@@ -96,10 +96,18 @@ function _clipboardGetJournalPageUuid(entry, page) {
   return entry?.id ? `JournalEntry.${entry.id}` : "";
 }
 
-async function _clipboardCreatePdfJournalEntry({src, name = "Pasted PDF", previewSrc = "", external = false} = {}) {
+async function _clipboardCreatePdfJournalEntry({src, name = "Pasted PDF", previewSrc = "", external = false} = {}, readers = null) {
+  const ownership = _clipboardCreateSharedJournalOwnership();
+  if (readers) {
+    const observer = ownership.default;
+    ownership.default = _clipboardGetDocumentOwnershipLevel("NONE", 0);
+    for (const id of readers) {
+      if (id !== game.user.id) ownership[id] = observer;
+    }
+  }
   const journalEntry = await foundry.documents.JournalEntry.create({
     name,
-    ownership: _clipboardCreateSharedJournalOwnership(),
+    ownership,
     pages: [_clipboardCreatePdfPageData({src, name, previewSrc, external})],
   });
 

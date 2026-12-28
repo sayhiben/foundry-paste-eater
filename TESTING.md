@@ -1,10 +1,48 @@
 # Testing Guide
 
-Use this guide as the working manual-QA checklist for release validation and regression testing alongside the automated unit and Playwright suites.
+Start with the behavior that could break. Test one representative input and the closest case that must remain unaffected. Use the [release checklist](#release-checklist) for a release candidate or systematic regression pass.
+
+## Pick a check
+
+For clipboard work, choose the affected [target IDs](docs/paste-targets.md), [attachment cases](docs/attachments.md) and [client checks](docs/clipboard-platforms.md). Log the browser, input method and evidence level in [client verification](docs/attachment-verification.md). Run `node scripts/check-paste-targets.js` to check row structure, stable ID uniqueness, kinds and issue references. Add `--html` to generate both searchable local views. This offline check validates link structure only. Verify actual issue state on GitHub when filing or coordinating work.
+
+| Depth | When to use it | Typical warm run |
+| --- | --- | --- |
+| Targeted | One changed rule, a failed example or a documentation correction | Seconds |
+| Quick | Shared runtime or test infrastructure, before handing off a change | Aim for under a minute |
+| Integration | Browser events, focus, real documents, permissions or a storage boundary | Usually minutes for selected cases |
+| Full | Explicit request, periodic regression or release candidate | Allow time for the entire suite |
+
+These are planning estimates. Separate installation and server startup from test time. Keep checks running to completion. A focused pass is sufficient when it covers the identified risks.
+
+| What changed | First check | When to go further |
+| --- | --- | --- |
+| Markdown, screenshots, templates or skills | Check changed links, anchors and image paths, inspect the rendered result, compare examples to the code and check skill metadata. | Exercise changed commands or procedures. Refresh screenshots for changed UI. |
+| Classification, paste routing or focus | `test/unit/media-helpers.spec.js`, `paste-routing.spec.js` or `ui-and-hooks.spec.js` | Exercise the affected entry point and nearest competing target in a live spec. Cover an unsupported input or cancellation. |
+| Canvas, token art, fields or notes | `context.spec.js`, `field-targets.spec.js`, `workflows.spec.js` or `journal-and-upload.spec.js` | Select `smoke.canvas-media`, `smoke.art-fields`, `smoke.canvas-text` or `config`. Check focus and which documents actually changed. |
+| Chat, audio, PDF or direct URLs | `chat-privacy.spec.js`, `workflows.spec.js` or `media-helpers.spec.js` | Use `chat-drafts`, `smoke.chat` or `smoke.direct-urls` and the affected canvas or field spec. Check recipients and access from separate accounts for visibility changes. |
+| Settings, roles or permissions | `settings-schema.spec.js`, `settings-policy.spec.js` and the affected registration tests | Use `config` or `permissions` and try the changed UI manually. Verify both allowed and denied behavior. |
+| Uploads, browser rendering or storage | `journal-and-upload.spec.js` and relevant media helpers | Check the actual destination and rendered asset in Foundry. Add Firefox for SVG, unique upload names or rendering changes. Use live S3 only for the affected integration or an explicit run. |
+| Support, readiness, audit or errors | `support.spec.js` or `diagnostics.spec.js` | For support changes run `npm run typecheck`, `npm test` and the live `support.spec.js`. Use `error-reporting` for notifications or relay changes. Verify redaction. |
+| Build, packaging or manifest | Check version and asset paths, then `npm run verify:bundle` and `npm run copy` as applicable | Inspect packaged files. Validate actual startup on the claimed Foundry version before expanding compatibility. |
+
+Unit files live in `test/unit/`. Live specs live in `test/playwright/` and end in `.spec.js`. For shared changes, use the [verification commands](#verification-commands) below. Widen to another target, browser, user role or backend when there is a concrete risk. If only one case failed, repeat it first.
+
+## Checking several changes together
+
+Use one coordinator and one run for overlapping checks. Review active worktrees, matching CI results and known QA sessions first. Record the base and ordered commits or local changes in the combined checkout. Build once per runtime revision and share the same evidence across the issues it covers. Keep one Playwright worker and one run per QA world. Reserve the linked module directory, generated runtime, test users and storage prefix for that run.
+
+Repeat only the affected checks after a change. An edited assertion needs a rerun of that test. A routing change needs both sides of the changed decision. A prose edit can reuse runtime evidence. Split a batch to isolate failures or cover a missing case. Measure performance separately when a change makes a timing claim.
+
+## PR evidence
+
+Record the tested revision, any local inputs, commands, actual cases or manual observations and gaps in the [PR template](.github/pull_request_template.md). Include Foundry build, browser, roles and backend where relevant. For shared evidence, link the original result and explain why the candidate still matches. Keep screenshots and reports free of private content.
+
+Check the case names, counts and exit status. Report passes, failures, skips and blocked prerequisites separately. Keep pending checks distinct from completed runs. Count each unique test once across overlapping runs. Test discovery proves selection only. [CI](.github/workflows/ci.yml) checks lint, unit coverage, types, bundle parity and package construction. Live Foundry checks run separately.
 
 ## Automated Coverage
 
-This repository also ships a Playwright smoke suite under [test/README.md](./test/README.md), split across the `test/playwright/smoke.*.spec.js` domain files plus the dedicated `config`, `permissions`, `error-reporting`, and opt-in `s3` specs.
+The [Playwright setup guide](test/README.md) covers the `test/playwright/smoke.*.spec.js` domain files and the dedicated `chat-drafts`, `config`, `permissions`, `error-reporting`, `support` and opt-in `s3` specs.
 
 The automated suite is intended to cover stable browser-driven workflows such as:
 - Canvas image paste into tiles and tokens
@@ -15,6 +53,9 @@ The automated suite is intended to cover stable browser-driven workflows such as
 - Contextual text note creation, append, tile-linked notes, selected-note append, and multi-placeable text paste
 - Focused Actor, Item, and token-config art-field routing
 - Chat image and video paste, drag/drop, and upload
+- Chat drafts, private recipients, private PDF Journal access and native paste bypass
+- PDF handouts in chat, on the map and in focused Journal page fields
+- Ambient Sounds, Playlists, audio cards and focused sound fields
 - Chat non-media URL fallback
 - Direct media URL creation and replacement
 - HTML media URL extraction, hidden-mode paste, scene-control fallbacks, and copied-object priority
@@ -31,13 +72,13 @@ Keep the manual checklist for:
 
 ## Scene Isolation
 
-Use a disposable scene for manual QA, or clear existing tokens, tiles, and notes before each scenario.
+**Use a dedicated QA world.** Browser tests can modify QA users and world settings. By default `beginClipboardRun` clears the active scene's tokens, tiles and notes. Use a disposable scene and keep real campaign data out of this world.
 
 Many workflows choose between replacement and creation based on the current scene state. Stale placeables from an earlier test can change the result and make a regression look like a false failure.
 
 ## Test Environment
 
-Validate on a supported Foundry VTT `v13+` build as a GM with the module enabled.
+Validate on a supported Foundry VTT 13 or 14 build as a GM with the module enabled.
 
 For release validation, run this checklist against the newest supported build or builds you care about. At the time of writing, the manifest floor is v13 and the current verified build is `14.371`.
 
@@ -53,7 +94,7 @@ Prepare these sample inputs:
 - A large image that exceeds normal token or tile sizes
 - An animated `.gif`
 - An animated `.webp`
-- Browser-supported video media such as `.webm`, `.mp4`, `.m4v`, or `.ogg`
+- Browser-supported video media such as `.webm`, `.mp4`, `.m4v` or `.ogv`
 - A small `.pdf`
 - A direct media URL
 - A direct PDF URL
@@ -85,18 +126,38 @@ These flows should stay true across the test matrix:
 
 ## Verification Commands
 
-Use these commands as the normal maintainer verification ladder:
+Use a source checkout for the developer links and commands in this guide. Run from the project root after `npm ci`. Choose the relevant group. PowerShell users can substitute `npm.cmd` for `npm`.
 
-- `npm run lint`
-- `npm test`
-- `npm run typecheck`
-- `npm run build:runtime`
-- `npm run verify:bundle`
-- `npm run copy`
-- `npm run test:smoke`
-- `npm run verify:release`
+**Targeted.** Run one Vitest file or filter by test name. Preview Playwright selection offline before starting the server.
 
-`npm run verify:release` is the umbrella local gate. It reruns lint, unit tests, typecheck, bundle parity, packaging, and smoke tests when a local Foundry instance is reachable.
+```sh
+npm exec -- vitest run test/unit/paste-routing.spec.js
+npm exec -- vitest run test/unit/chat-privacy.spec.js -t "confirmed image"
+npm run test:list -- chat-drafts.spec.js -g "confirmed recipient"
+```
+
+For guide changes, check links and preview the affected sections at desktop and narrow widths. If an image or packaging path changed, run `npm run zip` once and open the extracted README offline. Check that each screenshot loads from `docs/screenshots/` and shows only demonstration data. Check `npm run copyWin` on Windows when changing that path.
+
+**Quick.** For shared runtime changes, run `npm run lint`, `npm test` and `npm run typecheck`. The unit command enforces project coverage. For runtime edits, regenerate the bundle before live checks. `npm run verify:bundle` rebuilds and compares the working file to its pre-run contents. Review the resulting diff. The optional pre-commit hooks also run lint and unit coverage.
+
+**Integration.** Configure the [QA environment](test/README.md#configuration). Verify the world, checkout and module version before starting. Run the applicable command below. On Windows with Foundry 14.371, use installed Chrome via `PW_CHROMIUM_CHANNEL=chrome`.
+
+```sh
+npm run build:runtime
+npm run test:smoke -- chat-drafts.spec.js -g "confirmed recipient"
+```
+
+On the configured Windows workstation the optional PowerShell 7 launcher lives outside this repository. It supplies the local server and browser settings, including opt-in S3. Use the explicit file and filter to avoid a full run.
+
+```powershell
+& ..\foundry-paste-eater-tools\Start-PasteEaterQA.ps1 -RunTests -TestFiles @('chat-drafts.spec.js', '-g', 'confirmed recipient')
+```
+
+For Firefox, set `PW_BROWSER=firefox` in the test environment and select the relevant rendering case. For live storage changes, use `npm run test:smoke:s3` with a dedicated test prefix, approved credentials and [S3 configuration](test/README.md#configuration). Verify upload, rendering and cleanup. Leave private configuration outside the checkout.
+
+**Full.** On a prepared release candidate, `npm run verify:release` runs lint, unit coverage, type checking, bundle verification, packaging and then Playwright if the configured server is reachable. Check the output for skipped smoke tests. If necessary, run the missing live suite with `npm run test:smoke` against the intended QA world. Record platform and optional storage gaps. Run the relevant [manual checks](#release-checklist), build `npm run zip` and inspect its contents before publication.
+
+If Windows reports `spawnSync npm ENOENT`, run the same checks individually using `npm.cmd`. For packaging use Git Bash as npm's script shell, for example `npm.cmd --script-shell="C:\Program Files\Git\bin\bash.exe" run zip` where installed. The ZIP command already performs the copy step. For the configured local Windows world, the launcher with `-RunTests` and no filter runs the complete browser suite including S3.
 
 ## Release Checklist
 
@@ -225,6 +286,8 @@ Leave the default `Canvas text paste mode = Scene notes` setting enabled before 
 
 ### 7. Chat Media
 
+Start each posting check with an empty editor. Clear any leftover text from URL fallback tests.
+
 1. Focus the chat input and paste a static image.
    Expected: chat posts a media message with a clickable thumbnail and an `Open full media` link.
 2. Focus the chat input and paste an animated `.gif` or `.webp`.
@@ -247,6 +310,20 @@ Leave the default `Canvas text paste mode = Scene notes` setting enabled before 
    Expected: if the URL is clearly audio-like, the chat audio card can use the original URL instead of creating an empty message.
 11. Use the chat `Upload Chat Media, PDF, or Audio` button.
    Expected: the file picker accepts image, video, PDF, and audio files and posts the selected content.
+
+### 7B. Private media and drafts
+
+1. In Public mode, enter `/w [Clipboard QA 2] clue` and paste an image. Check the recipient shown. Cancel, then repeat and confirm. Only the confirmed attempt should upload a file. Verify the image arrives in a separate whisper and the original draft is untouched.
+2. Repeat with a PDF. Verify the sender owns the Journal entry, the recipient has observer access, and the default is None. Sign in as a different Player and verify the message and Journal content are hidden.
+3. Check `/gm`, `/players`, `/reply`, a list containing an unknown name, and a user lacking whisper permission. Check that an unresolved or denied whisper stops before upload.
+4. Type an ordinary draft. Paste an image URL at the cursor, then try a local file, a drop, and the chat upload button. The URL should stay in the text. No file should upload or post.
+5. In an empty editor, choose Self, paste audio, switch back to Public during the prompt, then post the card. Only the sender should receive it.
+
+### 7C. Native paste modifier
+
+1. With the default Shift setting, hold Shift while pasting in chat, in a supported artwork field, and on the canvas. Verify that Paste Eater leaves the event to Foundry or the browser. Release Shift and check normal routing again.
+2. Change `Native paste modifier` to `Alt / Option`, then `Disabled`. Check the configured key, key release, and focus loss. Verify another client retains its own preference.
+3. Verify that drag and drop, explicit scene tools, and upload buttons still follow their normal paths.
 
 ### 8. Chat Plain Text
 

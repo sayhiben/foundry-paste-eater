@@ -1,0 +1,111 @@
+# Attachment inventory
+
+The [target inventory](paste-targets.md) starts from focus. This index starts from what someone copied. IDs stay stable when adding new cases. The target column points to examples in the inventory. A type in this index is a candidate to recognize, including things that should stay text or be declined.
+
+**Foundry 14.371 · Paste Eater 1.4.2 · 28 December 2026**
+
+[Link decisions](link-attachments.md) · [File and MIME support](file-attachments.md) · [GM controls](attachment-policy.md) · [Client verification](attachment-verification.md) · [Open issues](https://github.com/sayhiben/foundry-paste-eater/issues?q=is%3Aissue%20label%3Aenhancement)
+
+Run `node scripts/check-paste-targets.js --html` and open `docs/attachments.html` to filter by source, target, MIME or issue. The table records **proposed** behavior. Detailed guides above separate current handling from feature requests. This is an input checklist, not an allowlist. A missing or ambiguous MIME needs confirmation from the actual payload, receiver and browser.
+
+**Default rule.** A reference to a page stays an editable link. For eligible public messages, admins could enable a single removable preview. No page preview request in a draft, private message or signed link by default. A verified file follows its intended destination and storage rules. Preserve normal typing, browser shortcuts, native editor support and the selected audience. Use an explicit nearby action for an ambiguous import. A declined action must never fall through to the map.
+
+**Maintenance.** Keep IDs stable. Add a row, test each relevant focus ID against an incompatible neighbor, and link an independently actionable issue. Cross-check the [attachment client record](attachment-verification.md) before marking a platform verified. Update real-world evidence separately from automated probes.
+
+## Links and remote content
+
+| ID | Input or representation | Example targets | Proposed default | Verify | Issues |
+| --- | --- | --- | --- | --- | --- |
+| URL01 | Bare URL, text/uri-list, HTML anchor, URL plus caption, Markdown, multiple links | WI04 CH02 ED01 CA05 | Keep prose, selection and link labels intact. Promote only one unambiguous standalone asset. | Paste a headline, two links and a caption. Check caret, undo and zero posts. | [#4][4] [#5][5] [#20][20] |
+| URL02 | HTTP redirects, URL shorteners, extensionless or misleading files, query parameters, fragments, signed and negotiated representations | WI05 FS02 CH01 | Classify the final response within byte limits. Keep the source link separate from candidate assets. | Compare redirects, Accept variants, wrong suffix, HTML login and 404. | [#3][3] [#38][38] [#41][41] [#44][44] |
+| URL03 | Open Graph, social cards, oEmbed, multiple images and videos, JSON-LD, metadata conflicts or absence | CH01 ED06 JO04 | Offer one optional metadata card for a public page. Keep the source as the click target. | Two og:image tags plus a player. Verify one card and no active HTML. | [#43][43] |
+| URL04 | Normal article, current news, blog, wiki, paywall, changing headline, syndicated or multilingual pages | CH01 ED06 CA05 | Keep the headline and URL editable. If enabled, show a dated public snapshot without fetching the article body for display. | Test live updates, missing metadata, paywall, translated page and correction. | [#43][43] |
+| URL05 | GIPHY and Tenor shares, GIF search results, stickers, direct animated CDN assets | CH01 CA09 ED01 | Keep a provider permalink. Only an approved GIPHY integration may add its attributed preview. No Tenor API dependency. | Try search, sticker, expired share and direct CDN URL. No implicit rehosting. | [#47][47] |
+| URL06 | Reddit text, image, gallery, external post, comments, hosted video and sensitive or private threads | CH01 CH03 ED06 | Keep post, gallery or comment context. Treat external stories as distinct destinations. | Test removed post, spoiler, private community, album and video. | [#48][48] |
+| URL07 | X, Bluesky, Mastodon, Threads, Facebook, Instagram, TikTok, Pinterest, LinkedIn, private group and Discord/Slack links | CH01 CH03 ED06 | Keep social permalinks editable. No remote request for private posts, chat links or drafts. | Compare public post, login wall, tracking URL and deleted post. | [#41][41] [#48][48] |
+| URL08 | YouTube, Shorts, Vimeo, Twitch, livestreams, timestamps, playlist and embed URLs | JO06 CH01 ED02 | Preserve watch link and start time. Use a supported player only in an explicit compatible destination. | Check timestamp, playlist, live and blocked provider. No autoplay. | [#24][24] [#49][49] |
+| URL09 | Podcast pages and feeds, SoundCloud, Spotify, Bandcamp, music services and protected streams | AU03 CH01 ED06 | Keep service and episode links. Never extract a protected stream or auto-subscribe. | Distinguish service page, RSS and actual audio file. No playback. | [#49][49] |
+| URL10 | Image host album, Imgur, direct PNG/JPEG/SVG/AVIF or negotiated still, thumbnail versus original | CA07 AR01 JO05 CH01 | Import a verified permitted image only on a compatible target. Keep album and thumbnail distinct. | Try photo with no suffix, multiple candidates, animated original and a CDN link. | [#3][3] [#8][8] [#38][38] |
+| URL11 | Direct MP4/WebM, MP3/OGG, WAV, PDF or downloadable file link | CA09 JO06 AU03 JO07 CH01 | Route a true file by bytes, format, permission and target. Drafts keep editable links. | Check PNG, WebM with and without video, WAV and PDF in chat, field and canvas. | [#3][3] [#6][6] [#38][38] |
+| URL12 | Cloud sharing page, restricted download, Drive, OneDrive, Dropbox, VTT invite, map, calendar or collaborative document | CH03 ED06 WI05 | Preserve the link and audience. Keep restricted downloads and share tokens out of previews. | Paste expiring and workspace-only URLs in a whisper. Check logs and requests. | [#41][41] |
+| URL13 | Login, forbidden, timeout, CORS, offline, tracking pixel, expiring or private link, unsupported scheme and local endpoints | WI05 EX07 CH02 | Use the safe text path on blocked, private or unverifiable input. No implicit proxy or privilege change. | Test denied redirect, private destination, CORS, timeout and offline mode. | [#3][3] [#41][41] |
+| URL14 | Archive snapshot, map tile service, interactive embeds, model viewer, external HTML widget, HLS/DASH and player manifests | CH01 EX03 ED06 | Keep a link or use an explicit trusted integration. Never insert returned widget markup. | Verify no manifest traversal, iframe, automatic download or execution. | [#36][36] [#49][49] [#59][59] |
+
+## File and clipboard representations
+
+| ID | Input or representation | Example targets | Proposed default | Verify | Issues |
+| --- | --- | --- | --- | --- | --- |
+| FILE01 | Plain text, RTF, styled HTML, copied tables, Markdown, code, clipboard fragment, emoji, RTL and Unicode · text/plain, text/html, text/rtf, application/rtf, text/markdown | ED01 ED07 CH02 CA05 | Use the focused editor. Preserve formatting and Unicode where supported. Keep code literal. | Test RTL text, pasted cells and a paragraph with an image link. | [#4][4] [#20][20] [#23][23] [#33][33] |
+| FILE02 | URI lists, inline base64, data URLs, blob URLs, pasted web selections, mixed clipboard flavors, multiple files and directories · text/uri-list, Files | WI04 ED01 CH02 FS01 | Merge duplicate representations. Show an explicit choice for distinct compatible files. | PNG plus HTML plus URL, two independent files and a path-only paste. | [#5][5] [#20][20] |
+| FILE03 | Screenshot, PNG, JPEG, WebP, AVIF, BMP, TIFF, ICO, clipboard bitmap and empty MIME · image/png, image/jpeg, image/webp, image/avif, image/bmp, image/tiff, image/vnd.microsoft.icon | AR10 CA04 CH01 | Use validated type and display support. Retain transparency and account for orientation before resizing. | Compare named JPEG, unnamed PNG, ICO and a bitmap with missing MIME. | [#38][38] [#45][45] [#57][57] |
+| FILE04 | HEIC/HEIF, JPEG XL, DNG/RAW, PSD, layered or HDR art and Live Photos · image/heic, image/heif, image/jxl, image/vnd.adobe.photoshop | AR01 CH01 FS02 | Offer an approved local still conversion if available. Otherwise explain export options. | Try rotated HEIC, layered file and unsupported decoder. Never upload by renaming. | [#57][57] |
+| FILE05 | GIF, APNG, animated WebP/AVIF, transparent stickers, Lottie JSON and motion fallback · image/gif, image/apng, image/webp, image/avif | CH01 CA07 CA09 | Preserve animation when possible. Require an explicit fallback for lost motion. | Compare two frames, alpha and timing after reopening. Verify still-only field. | [#8][8] [#50][50] |
+| FILE06 | SVG, SVGZ, EPS, vector drawing, remote resources or scripts inside an image · image/svg+xml, application/postscript | SC01 CA04 ED01 | Validate passive vectors before rendering. Allow a safe raster derivative where appropriate. | Compare intrinsic-size SVG with external reference, script, complex or compressed vector. | [#51][51] [#58][58] |
+| FILE07 | MP4, WebM, OGV, M4V, MOV, AVI, MKV, MPEG, 3GP, HEVC, VP9, AV1, alpha and rotation · video/mp4, video/webm, video/ogg, video/quicktime, video/mpeg, video/x-matroska, video/x-msvideo, video/3gpp | JO06 CA09 CH01 | Check streams, container and codec. Use playable compatible originals or permitted derivatives. | Test rotation, alpha, muted loop, audio sync, unsupported codec and oversized source. | [#6][6] [#38][38] [#50][50] |
+| FILE08 | MP3, AAC, M4A, FLAC, OGG, WAV, Opus, MIDI, WebM, voice notes, AIFF, AMR, WMA and playlists · audio/mpeg, audio/mp4, audio/webm, audio/ogg, audio/wav, audio/x-wav, audio/opus, audio/flac, audio/aac, audio/midi | AU03 AU08 CH01 | Distinguish recordings, MIDI and playlists. Preserve format, channels and intended playback. | Compare voice note, unnamed WAV, score data, audio WebM and manifest. | [#6][6] [#50][50] [#59][59] |
+| FILE09 | VTT/SRT captions, transcript, cue sheets, subtitle tracks, podcasts, stream and playlist files · text/vtt, application/x-subrip, audio/x-mpegurl, application/vnd.apple.mpegurl, application/dash+xml | JO06 AU06 EX03 | Pair captions with a specific clip by choice. A manifest is never a raw audio recording. | Try subtitle, transcript, mismatched clip and remote playlist. No automatic requests. | [#59][59] |
+| FILE10 | PDF, PDF portfolio, scanned pages, password-protected handout, book, EPUB, comic archive and digital character sheet · application/pdf, application/epub+zip | JO07 CA13 CH03 | Prefer an intact PDF Journal. Offer approved non-PDF files as downloads only. | Check encrypted or signed PDF, preview failure, e-book, archive and private readers. | [#13][13] [#51][51] [#56][56] [#61][61] |
+| FILE11 | Word, Excel, PowerPoint, OpenDocument, presentations, exported documents, RTF, Pages, Numbers, Keynote · application/msword, application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/vnd.oasis.opendocument.text | CH01 ED03 FS07 | Only offer an allowed, verified download. Prefer a PDF export when core rejects the original. | Try DOCX, ODT, slideshow and macro-enabled variant. No active preview. | [#56][56] [#61][61] |
+| FILE12 | TXT, MD, CSV, TSV, XML, JSON, YAML, GeoJSON, PGN, logs and structured dice tables · text/csv, text/tab-separated-values, application/json, application/xml, application/yaml, application/geo+json | CT07 DI10 ED07 | Keep text native. Offer reviewed structured import or approved file download by explicit destination. | Validate quoted CSV, text with formulas and JSON in chat versus Import Data. | [#33][33] [#35][35] [#56][56] |
+| FILE13 | UUIDs, document exports, macros, D&D character data, compendium packs, Universal VTT maps, Foundry package manifests and system-specific interchange | DI10 DI12 EX02 EX03 | Use a typed selector or authorized importer. Never assume package installation or code execution. | Compare document link, exported character, map and Macro on unrelated targets. | [#31][31] [#35][35] [#36][36] |
+| FILE14 | Fonts, model assets, FBX, GLB/glTF, OBJ/MTL, STL, USDZ, BASIS/KTX2, spritesheets and companion files · image/ktx2, font/woff2, model/gltf-binary, model/gltf+json | FS05 FS06 FS07 EX03 | Require a typed picker or registered consumer. Keep dependencies explicit. | Try KTX2 on Tile versus portrait, missing model sidecar and WOFF2 in font settings. | [#22][22] [#36][36] [#37][37] [#38][38] [#51][51] |
+| FILE15 | Calendar ICS, contacts vCard, email EML/MSG, QR, location, GPX/KML, application-specific clipboards · text/calendar, text/vcard, message/rfc822 | ED08 CH02 EX02 | Protect personal details. Show only an intentional local review or ordinary text. | Check that location, contact and calendar data cause no automatic post or external request. | [#60][60] |
+| FILE16 | ZIP, RAR, 7z, tar, gzip, binary streams, encrypted content, empty or corrupt bytes and unknown types · application/zip, application/octet-stream, application/vnd.rar, application/x-7z-compressed, application/gzip | FS01 CH01 EX03 | Decline unknown or prohibited payloads. Do not expand archives in the paste path. | Empty, encrypted, renamed and large archives. No writes or extraction. | [#44][44] [#61][61] |
+| FILE17 | Script, executable, macro-bearing document, HTML template, shortcuts and OS-specific file promises or local paths · text/javascript, text/html | DI12 FS03 EX07 | Keep legitimate source text editable. Reject automatic execution, local file access and package installation. | Paste harmless shortcut or script into an editor and on the map. | [#19][19] [#35][35] [#61][61] |
+| FILE18 | Client clipboard representations, browser/OS keyboard, menu, touch, paste box, picker, drop, denial and timing | WI01 WI06 WI08 WI09 | Use what the user gesture actually supplies. Provide an accessible fallback without repeated permission prompts. | Record delivered types, input source, denial, late read and write count per client. | [#5][5] [#20][20] |
+
+## Administration and optimization
+
+| ID | Input or representation | Example targets | Proposed default | Verify | Issues |
+| --- | --- | --- | --- | --- | --- |
+| ADM01 | Server ceilings, GM world defaults, per-role, user, target, type, MIME and format rules, preview and override precedence | FS09 AR10 CH01 | Preview the effective rule, priorities, output and destination. Hard limits constrain all exceptions. | Compare broad image rules, avatar and role exceptions and a stricter server limit. | [#18][18] [#42][42] |
+| ADM02 | Ingress, stored bytes, batch and transfer limits, remote reads, dimensions, pixel count, length, frame count, CPU and decoded memory | WI04 WI05 FS01 | Bound source, decoded work, final output and aggregate cost independently. | Check each boundary below, at and above limit including an unbounded stream. | [#44][44] |
+| ADM03 | 10 MB portrait, avatar, thumbnail, icon, card, Token, alpha, orientation, metadata, automatic resize, quality floor and format conversion | AR10 AR02 CA07 CT09 | Process large portraits locally. Offer a 512 px and 256 KiB avatar preset with no original upload. | Decode the stored file, confirm dimensions and alpha, count bytes written and check fallback. | [#45][45] |
+| ADM04 | Map, handout, canvas geometry, artwork and text legibility, opt-in upscaling, aspect ratio, lossless and high-resolution exceptions | SC01 SC03 CA04 JO05 | Preserve map labels and grid alignment. Disable enlargement unless a specific rule requests it. | Compare a tall map, pixel sprite and low-resolution illustration. | [#7][7] [#46][46] |
+| ADM05 | Animated media, video and audio optimization, dimensions, bitrate, channels, sampling, duration and codec fallback | CA09 JO06 AU08 | Keep approved motion and audio. Apply per-type encoding budgets only with verified support. | Measure duration, channels, sync, frame rate and final bytes after playback. | [#50][50] |
+| ADM06 | PDF, SVG, document, model and specialist-file handling, previews, originals and derived artifacts | JO07 FS05 FS07 | Preserve authoritative documents. Track preview, derivative and original budgets separately. | Compare signed PDF, optional preview, vector and companion-file bundle. | [#51][51] [#58][58] |
+| ADM07 | Contextual destinations, paths, backend and bucket constraints, privacy, storage access, Forge and S3 | FS01 FS04 CH03 | Constrain approved paths by purpose and audience. Never widen file access on fallback. | Check private and public destinations, different buckets and a denied path. | [#52][52] |
+| ADM08 | Aggregate usage, server enforcement, concurrency, rate limits, reservations, rollback, deduplication and collisions | FS01 FS04 WI06 | Reserve quota before writing. Account for concurrent users, duplicates and failed writes. | Race two users for the last bytes, cancel and retry. Reconcile usage. | [#53][53] |
+| ADM09 | Retention, cleanup, stale references, audit, reporting, redaction, backup and restoration | FS10 DI07 CH07 | Keep reference reporting separate from deletion. Protect shared assets and backups. | Compare orphan candidates, shared references, stale reports and restore. | [#54][54] |
+| ADM10 | Enforcement boundaries across pasted, dropped, picked, native editor, linked, system and third-party uploads | ED01 WI07 FS02 EX01 | Identify which writes a trusted host actually checks. Mark client-only controls clearly. | Compare native, module, adapter, direct storage and disconnected policy service. | [#55][55] |
+
+[3]: https://github.com/sayhiben/foundry-paste-eater/issues/3
+[4]: https://github.com/sayhiben/foundry-paste-eater/issues/4
+[5]: https://github.com/sayhiben/foundry-paste-eater/issues/5
+[6]: https://github.com/sayhiben/foundry-paste-eater/issues/6
+[7]: https://github.com/sayhiben/foundry-paste-eater/issues/7
+[8]: https://github.com/sayhiben/foundry-paste-eater/issues/8
+[13]: https://github.com/sayhiben/foundry-paste-eater/issues/13
+[18]: https://github.com/sayhiben/foundry-paste-eater/issues/18
+[19]: https://github.com/sayhiben/foundry-paste-eater/issues/19
+[20]: https://github.com/sayhiben/foundry-paste-eater/issues/20
+[22]: https://github.com/sayhiben/foundry-paste-eater/issues/22
+[23]: https://github.com/sayhiben/foundry-paste-eater/issues/23
+[24]: https://github.com/sayhiben/foundry-paste-eater/issues/24
+[31]: https://github.com/sayhiben/foundry-paste-eater/issues/31
+[33]: https://github.com/sayhiben/foundry-paste-eater/issues/33
+[35]: https://github.com/sayhiben/foundry-paste-eater/issues/35
+[36]: https://github.com/sayhiben/foundry-paste-eater/issues/36
+[37]: https://github.com/sayhiben/foundry-paste-eater/issues/37
+[38]: https://github.com/sayhiben/foundry-paste-eater/issues/38
+[41]: https://github.com/sayhiben/foundry-paste-eater/issues/41
+[42]: https://github.com/sayhiben/foundry-paste-eater/issues/42
+[43]: https://github.com/sayhiben/foundry-paste-eater/issues/43
+[44]: https://github.com/sayhiben/foundry-paste-eater/issues/44
+[45]: https://github.com/sayhiben/foundry-paste-eater/issues/45
+[46]: https://github.com/sayhiben/foundry-paste-eater/issues/46
+[47]: https://github.com/sayhiben/foundry-paste-eater/issues/47
+[48]: https://github.com/sayhiben/foundry-paste-eater/issues/48
+[49]: https://github.com/sayhiben/foundry-paste-eater/issues/49
+[50]: https://github.com/sayhiben/foundry-paste-eater/issues/50
+[51]: https://github.com/sayhiben/foundry-paste-eater/issues/51
+[52]: https://github.com/sayhiben/foundry-paste-eater/issues/52
+[53]: https://github.com/sayhiben/foundry-paste-eater/issues/53
+[54]: https://github.com/sayhiben/foundry-paste-eater/issues/54
+[55]: https://github.com/sayhiben/foundry-paste-eater/issues/55
+[56]: https://github.com/sayhiben/foundry-paste-eater/issues/56
+[57]: https://github.com/sayhiben/foundry-paste-eater/issues/57
+[58]: https://github.com/sayhiben/foundry-paste-eater/issues/58
+[59]: https://github.com/sayhiben/foundry-paste-eater/issues/59
+[60]: https://github.com/sayhiben/foundry-paste-eater/issues/60
+[61]: https://github.com/sayhiben/foundry-paste-eater/issues/61

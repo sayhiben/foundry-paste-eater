@@ -2,6 +2,7 @@ module.exports = {
   ...require("./paste/workflow-runner"),
   ...require("./paste/token-modes"),
   ...require("./paste/canvas-media"),
+  ...require("./paste/chat-audience"),
   ...require("./paste/chat-media"),
   ...require("./paste/pdf-workflows"),
   ...require("./paste/audio-workflows"),

@@ -1600,7 +1600,7 @@ async function dispatchMixedPaste(page, {
 }
 
 async function dispatchTextPaste(page, {targetSelector, text, mimeType = "text/plain", html}) {
-  await page.evaluate(({targetSelector, text, mimeType, html}) => {
+  return page.evaluate(({targetSelector, text, mimeType, html}) => {
     const target = document.querySelector(targetSelector);
     if (!target) throw new Error(`Could not find paste target ${targetSelector}.`);
 
@@ -1614,6 +1614,7 @@ async function dispatchTextPaste(page, {targetSelector, text, mimeType = "text/p
       value: dataTransfer,
     });
     target.dispatchEvent(event);
+    return event.defaultPrevented;
   }, {targetSelector, text, mimeType, html});
 }
 

@@ -1,0 +1,93 @@
+# Attachment limits and optimization
+
+**Design proposal for [ADM01–ADM10](attachments.md).** Numerical presets below are starting points for administrators to test, not Foundry limits. One KiB is 1,024 bytes. One MiB is 1,048,576 bytes.
+
+## What exists
+
+In Paste Eater 1.4.2, [settings](../src/settings/schema.js) gate actions by role. [Destination selection](../src/storage/destination.js) supports User Data, Forge and configured S3 storage. [Uploads](../src/storage/upload.js) use versioned names. [Remote downloads](../src/storage/remote-url.js) read whole responses into blobs. [Media helpers](../src/media.js) handle placement dimensions, SVG dimensions and still GIF conversion. Shrinking a Tile on the map does **not** shrink the uploaded bytes. The [audit](../src/support/media-audit.js) counts known world references. It cannot certify free space or identify files safe to delete.
+
+Foundry 14.371 has [File Picker permissions](https://foundryvtt.com/article/file-picker/), [allowed extensions](https://foundryvtt.com/api/v14/variables/CONST.UPLOADABLE_FILE_EXTENSIONS.html) and a [picker API](https://foundryvtt.com/api/v14/classes/foundry.applications.apps.FilePicker.html). The installed picker checks writable locations and has handling for oversized requests. Actual upload limits also depend on the host, proxy, storage provider and account. No general Paste Eater quota or automatic avatar compressor was found.
+
+## ADM01 · Effective rules
+
+Add **Uploads** to the [GM policy panel](https://github.com/sayhiben/foundry-paste-eater/issues/18). Start with one recommended profile and a searchable exception list. Show an example file’s proposed output, storage location, maximum bytes, applicable authority and rule source. Support reset, export without secrets and a comparison before applying changes to existing worlds. Use one unobtrusive result for automatic work. Explain only decisions requiring intervention.
+
+- Configure the server ceiling, then world defaults, media family, validated format or MIME, destination type and specific field. Within a matching rule, allow scope by role or user. Apply the most specific preference, with explicit field plus format ahead of field alone. Reject contradictory ties when saving.
+- Distinguish inherited preferences from **hard** restrictions. Apply every matching hard restriction. The smallest maximum, largest minimum and intersection of allowed formats and destinations win. A deny wins. Reject impossible combinations. No GM exemption from server policy. Allow a high-resolution exception only inside the hard limits.
+- For each rule choose retain, optimize automatically, request review or decline. Set min/max dimensions, permitted scale direction, quality floor, codecs, byte budgets and original retention independently. Preserve intentional native editing and existing destination choices. A player cannot weaken a rule.
+
+## ADM02 · Input, output and work budgets
+
+Resolve target, permission and destination before expensive work. Limit individual source bytes, aggregate bytes and file count per gesture, downloaded bytes, stored bytes per artifact and total stored bytes including previews. A local 10 MB file can be allowed for **local processing** even when the upload ceiling is 256 KiB. Never upload the large original first.
+
+Read bounded headers before decoding. Cap width, height, pixel count, total animation frame pixels, duration, page count, processing time, parallel jobs and decoded memory including scratch buffers. For example, one 4,096 × 4,096 RGBA8 image already takes 64 MiB before resizing. Reject or defer safely if a required limit cannot be checked. Stop on cancellation and release resources.
+
+Treat response headers as hints. Count actual bytes from a [stream reader](https://developer.mozilla.org/en-US/docs/Web/API/ReadableStream/getReader) and [abort](https://developer.mozilla.org/en-US/docs/Web/API/AbortController/abort) on overflow or timeout. Check redirects and MIME changes. Apply the same rules to inline data, remote preview images, alternate clipboard representations and imported URLs. An external link may remain editable text. Never silently switch a denied upload to a remote embed.
+
+## ADM03 · Automatic avatar and portrait optimization
+
+| Example target | Local source maximum | Long edge | Stored maximum | Preferred result |
+| --- | ---: | ---: | ---: | --- |
+| Small icon or preview | 8 MiB | 256 px | 96 KiB | Transparent WebP or PNG |
+| User avatar (AR10) | 16 MiB | 512 px | 256 KiB | WebP |
+| Actor portrait or Token (AR02, CA07) | 16 MiB | 1,024 px | 512 KiB | WebP, preserve alpha |
+| Card face or illustrated handout (CT09, JO05) | 24 MiB | 2,048 px | 2 MiB | Favor legibility, allow lossless |
+
+These settings require an eligible receiver. [Portrait buttons](https://github.com/sayhiben/foundry-paste-eater/issues/26) remain a separate feature. A small compliant image can pass through unchanged if metadata rules permit.
+
+1. For a **10 MB, 4,000 × 3,000** still photo, validate type and work limits, apply [orientation once](https://developer.mozilla.org/en-US/docs/Web/API/Window/createImageBitmap), convert to a consistent display color space and remove GPS, camera details and embedded thumbnails. Preserve attribution where required.
+2. Fit within both axes without cropping or stretching. The avatar becomes **512 × 384** in landscape orientation. Use high-quality filtered resampling, such as [Lanczos3](https://sharp.pixelplumbing.com/api-resize/) where available, with alpha-aware filtering to avoid halos. Keep pixel art on a separate nearest-neighbor profile.
+3. Try [WebP with transparency](https://developers.google.com/speed/webp/docs/compression) at encoder quality 0.86, then 0.80 and 0.72. Measure actual output each time. Retry from the source at successively smaller dimensions down to a configured readability floor. Bound retries. Quality numbers vary by encoder.
+4. Check the [actual encoded MIME](https://developer.mozilla.org/en-US/docs/Web/API/HTMLCanvasElement/toBlob), bytes, dimensions, alpha and successful decode. Permit PNG for lossless or transparent fallback and JPEG only for opaque artwork. Upload one compliant result with matching extension. If none fits, explain the failing limit. Never fall back to the oversize original. Save through the normal form lifecycle.
+
+## ADM04 · Maps and legibility
+
+Use separate map and document profiles. Example map ceiling of 8,192 px per axis, 32 megapixels and 16 MiB stored, subject to lower client and work limits. Preserve aspect ratio, grid alignment, offsets and existing Token or Tile geometry. Let the GM require lossless output, choose minimum pixels per grid square or block scaling. Reject a resize that would make labels unreadable. [Initial placement](https://github.com/sayhiben/foundry-paste-eater/issues/7) remains separate from file processing.
+
+Disable enlargement by default. For an explicit minimum-size rule, let the GM choose rejection or bounded enlargement, for example at most 2×. Use integer nearest-neighbor for pixel art or bicubic for continuous-tone art. Avoid implying that upscaling recovers missing detail. Preserve small originals if no minimum applies.
+
+## ADM05 · Animation, clips and audio
+
+Detect actual tracks and frame count. Preserve animation, loop timing, alpha, rotation and audio sync within configured limits. Offer frame size, frame rate, duration and bitrate for video, and channel count, sample rate and bitrate for audio. Example profiles include 720p at up to 30 fps for a chat clip, 48 kHz mono Opus at 64 kb/s for voice, and stereo for ambience. Do not truncate, mute, flatten animation or downmix without a matching rule. Treat MIDI as event data. Keep [GIF playback](https://github.com/sayhiben/foundry-paste-eater/issues/8) and [WebM classification](https://github.com/sayhiben/foundry-paste-eater/issues/6) distinct.
+
+Prefer compatible originals. Probe [actual encoder support](https://developer.mozilla.org/en-US/docs/Web/API/VideoEncoder/isConfigSupported_static), an appropriate container writer and final playback. [WebCodecs](https://developer.mozilla.org/en-US/docs/Web/API/WebCodecs_API) alone does not supply the entire file conversion pipeline. If conversion is unavailable, keep a permitted original or decline. Offer administrator-controlled processing only if a trusted service exists. Never send content to an unapproved converter.
+
+## ADM06 · Documents and derivatives
+
+Keep a permitted PDF intact. Cap preview pages, pixels and bytes independently. Use a generic icon when a preview is optional and exceeds budget. Preserve signatures and selectable text. Limit SVG complexity and reject unsafe active content or external dependencies before rendering. Keep approved fonts, compressed textures and model bundles intact or decline them. Never apply photo conversion to an arbitrary binary file. Count every retained original, poster, preview and derivative. Default to no second stored original for optimized portraits.
+
+## ADM07 · Destinations and privacy
+
+Allow an approved source, bucket and prefix per context, including separate paths for chat, portraits, maps, audio and handouts. Validate the actual path and write permission. Respect an explicitly focused picker’s current directory when permitted. Stop on a conflicting destination. Preserve the old root for reporting without moving existing references.
+
+Confirm reader access separately from chat visibility. A private whisper cannot make a public object private. Require an access-controlled destination for protected media and its previews or block delivery. Keep credentials on the host. Check [S3 configuration](https://foundryvtt.com/article/aws-s3/) and [Forge asset allowances](https://forums.forge-vtt.com/t/the-assets-library/574) for the real deployment.
+
+## ADM08 · Concurrent usage and duplicates
+
+Set budgets per user, role, world and backend, plus burst rate, concurrent uploads and rolling transfer allowance. A trusted authority reserves enough for the full operation before writing. Commit actual bytes, release unused capacity and expire abandoned reservations. Make retry idempotent. On partial failure reconcile confirmed stored bytes and mark unattached objects for review.
+
+Use unique object keys and [conditional creation where supported](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes.html). Reuse identical final assets only within a verified common access and retention boundary. Count physical storage once, document references separately and transfer on each actual transfer. Never disclose whether a private file exists to an unrelated user.
+
+## ADM09 · Reporting and retention
+
+Keep current readiness and media audit read-only. Show tracked versus externally measured bytes, unknown coverage, update time, quota warnings and failed jobs. Keep clipboard contents, signed URLs, private names and storage secrets out of shared reports. Distinguish unreferenced here from safe to remove across other worlds, packs, sheets and backups.
+
+Default to report-only. Any future cleanup needs a separate authorized workflow with a preview, scope, grace period, recheck, backup and tested restore. Apply [provider lifecycle rules](https://docs.aws.amazon.com/AmazonS3/latest/userguide/intro-lifecycle-rules.html) only to isolated, explicitly disposable objects. Never expire live handouts or shared assets based on age alone.
+
+## ADM10 · Enforcement boundary
+
+Apply one policy to Paste Eater paste events, explicit reads, drop, chooser, imported links, previews and registered adapters. A client module can optimize early and refuse its own actions. Hard installation-wide enforcement requires a trusted upload authority that verifies identity, role, content, destination, byte limits and quota for every relevant path. A reverse proxy can limit request bodies independently. It cannot infer the intended portrait field from an ordinary file upload. See [upload validation guidance](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html).
+
+Label coverage for native File Picker, native rich-editor uploads, system and third-party modules and direct backend writers separately. Do not claim enforcement where integration is absent. Preserve native image handling without duplicate uploads. Fail closed for a required authority that is unavailable. Display advisory-only status clearly where a host cannot provide hard enforcement.
+
+## Acceptance checks
+
+| IDs | Test and expected observation |
+| --- | --- |
+| ADM01, ADM02 | Apply a broad image cap, stricter avatar rule and GM exception. Verify effective limits and denial at one byte over each bound. Test missing length, cancellation, excess decoded pixels and a multi-file batch. No unrelated writes. |
+| ADM03, ADM04 | Run the 10 MB portrait, a transparent icon, rotated phone photo, tiny pixel sprite and labeled map. Verify final bytes on storage, orientation, alpha edges, readability and unchanged placement. Reject an impossible quality floor. |
+| ADM05, ADM06 | Exercise multi-frame motion, audio-only WebM, stereo ambience, unsupported encoder, signed PDF and an oversized preview. Verify actual frames, duration, channels, intact originals and exact artifact counts. |
+| ADM07, ADM08 | Race two permitted users for the last available space, then cancel and retry. Check destination, duplicate accounting, access as a bystander, provider denial and failure between upload and document save. |
+| ADM09, ADM10 | Compare native and module routes. Simulate an unavailable quota service, a shared reference and a stale report. Verify no silent bypass of required checks, no unintended deletion and no sensitive diagnostics. |
+
+Record each browser and host separately using the [platform guide](clipboard-platforms.md). These are proposed checks. No client, backend or service is certified by this document.

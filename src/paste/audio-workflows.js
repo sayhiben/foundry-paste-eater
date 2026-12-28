@@ -30,6 +30,7 @@ const {
 } = require("../settings");
 const {_clipboardGetHiddenMode} = require("../state");
 const {_clipboardCreateAudioChatMessage} = require("../chat");
+const {_clipboardIsPrivateChatAudience} = require("./chat-audience");
 const {
   _clipboardGetFocusedAudioFieldTarget,
   _clipboardGetPlaylistTargetFromElement,
@@ -147,7 +148,7 @@ async function _clipboardResolveAudioResource(audioInput) {
   };
 }
 
-function _clipboardPromptChatAudioBehavior() {
+function _clipboardPromptChatAudioBehavior(audience) {
   return new Promise(resolve => {
     let settled = false;
     const settle = behavior => {
@@ -177,23 +178,24 @@ function _clipboardPromptChatAudioBehavior() {
         },
       },
       default: "card",
-      close: () => settle(defaultBehavior),
+      close: () => settle(_clipboardIsPrivateChatAudience(audience) ? null : defaultBehavior),
     }).render(true);
   });
 }
 
-async function _clipboardHandleChatAudioInput(audioInput) {
+async function _clipboardHandleChatAudioInput(audioInput, audience) {
   if (!_clipboardCanUseChatMedia()) return false;
 
   try {
-    const behavior = await _clipboardPromptChatAudioBehavior();
+    const behavior = await _clipboardPromptChatAudioBehavior(audience);
+    if (!behavior) return false;
     const audioData = await _clipboardResolveAudioResource(audioInput);
     if (!audioData?.src) return false;
 
     await _clipboardCreateAudioChatMessage({
       audioData,
       playOnceNow: Boolean(behavior?.playOnceNow),
-    });
+    }, audience);
     return true;
   } catch (error) {
     throw _clipboardAnnotateWorkflowError(error, {

@@ -263,6 +263,7 @@ function _clipboardCollectMediaAuditReport() {
   }
 
   for (const message of game?.messages?.contents || []) {
+    if (message.visible === false || message.isContentVisible === false) continue;
     const messageSound = message?.sound || "";
     const messageSoundRoot = _clipboardMatchUploadRoot(messageSound, uploadRoots);
     const messageSoundReference = _clipboardCreateAuditReference({

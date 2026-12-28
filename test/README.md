@@ -20,6 +20,8 @@ The suite is designed to cover the browser-driven flows that can be validated ag
 - HTML `img[src]` media URL extraction
 - Hidden-mode paste with `Caps Lock`
 - Chat media paste, video paste, drag/drop, and upload
+- Private chat recipients, PDF Journal ownership, cancellation, mode changes during audio prompts, and draft protection in `chat-drafts.spec.js`
+- Per-client native paste modifier settings and canvas event handling in `config.spec.js`
 - Chat plain-text and non-media URL fallback
 - Direct media URL paste for creation and replacement
 - Scene-control paste, upload, and manual-paste prompt fallbacks
