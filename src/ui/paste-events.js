@@ -25,7 +25,6 @@ const {
 } = require("../field-targets");
 const {_clipboardResolvePasteContext, _clipboardCanPasteToContext, _clipboardCanHandleCanvasGesture} = require("../context");
 const {
-  _clipboardCanUseCanvasMedia,
   _clipboardCanUseChatMedia,
   _clipboardShouldBypassPaste,
 } = require("../settings");
@@ -52,7 +51,6 @@ const {
   _clipboardExecutePasteWorkflow,
 } = require("../workflows");
 const {_clipboardGetMediaKind} = require("../media");
-const {_clipboardHasCoreFileUploadPermissions} = require("../storage");
 const {_clipboardHandleChatImageInputWithTextFallback, _clipboardWithChatUrlFallback, _clipboardChooseChatFile} = require("./chat");
 const {_clipboardTransferChoices, _clipboardChooseFile} = require("../paste/file-choice");
 
@@ -355,7 +353,9 @@ function _clipboardOnPaste(event) {
   const context = isCanvasTarget ? _clipboardResolvePasteContext() : null;
   const explicitAudioContext = Boolean(audioFieldTarget || playlistAudioTarget || (isCanvasTarget && canvas?.activeLayer === canvas?.sounds));
   const rule = kind => explainPasteRule(pasteTarget(owner, context, kind), kind).action;
-  const visualKind = input => _clipboardGetMediaKind({blob: input?.blob, filename: input?.blob?.name, src: input?.url}) || "image";
+  const visualKind = input => input.video ? "video" : _clipboardGetMediaKind({
+    blob: input.blob, filename: input.blob?.name, src: input.url, mimeType: /^data:([^;,]+)/i.exec(input.url)?.[1],
+  }) || "image";
   function forPaste(kind) {
     const action = rule(kind);
     if (context) context.pasteAction = action;
@@ -516,15 +516,19 @@ function _clipboardOnPaste(event) {
     _clipboardExtractImageInputFromDataTransfer(event.clipboardData);
   if (protectedLink(imageInput)) return;
   if (artFieldTarget?.fieldName === "src" && imageInput && !compatibleFormat(imageInput, "media", artFieldTarget)) return;
-  if (artFieldTarget && imageInput?.url && !imageInput.explicitMedia && !imageInput.fallbackBlob &&
-      /^https?:/i.test(imageInput.url) && !_clipboardGetMediaKind({src: imageInput.url}) && !textureExtension(imageInput)) return;
-  // Without an eligible media route, a plain HTTP link still belongs to
-  // the text workflow. Never reinterpret a recognized asset or file.
-  const plainLink = context && imageInput?.url && /^https?:/i.test(imageInput.url) &&
-    !imageInput.explicitMedia && !imageInput.fallbackBlob && !_clipboardGetMediaKind({src: imageInput.url}) &&
-    (!_clipboardCanUseCanvasMedia() || !_clipboardCanPasteToContext(context) || !_clipboardHasCoreFileUploadPermissions());
+  // A plain page reference on the canvas is text even when uploads are allowed.
+  // Chat may check a public page and discover its media type asynchronously.
+  const pageLink = imageInput?.url && /^https?:/i.test(imageInput.url) &&
+    !imageInput.explicitMedia && !imageInput.fallbackBlob && !_clipboardGetMediaKind({src: imageInput.url});
+  if (artFieldTarget && pageLink && !textureExtension(imageInput)) return;
+  const plainLink = isCanvasTarget && pageLink;
   if (imageInput && !plainLink) {
-    if (!forPaste(visualKind(imageInput))) return;
+    if (isChatTarget && pageLink) {
+      if (["image", "video", "audio"].every(kind => rule(kind) === "native")) return;
+    } else if (!forPaste(visualKind(imageInput))) return;
+    // Only ordinary paste carries these rules. A verified download or a
+    // fallback raster can have a different kind than the original URL.
+    imageInput.actionForBlob = blob => rule(blob.type === "audio/webm" ? "audio" : visualKind({blob}));
     if (!isCanvasTarget && !isChatTarget && !artFieldTarget) return;
     const route = _clipboardResolveNativePasteRoute({
       hasMediaInput: true,
