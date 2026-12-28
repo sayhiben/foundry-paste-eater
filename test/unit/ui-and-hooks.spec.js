@@ -595,6 +595,65 @@ describe("ui and hook integration helpers", () => {
       api._clipboardCloseScenePastePrompt(prompt);
     });
 
+    it.each(["denial", "other read error", "unreadable representation"])("keeps a single manual fallback after %s (WI06 FILE18)", async failure => {
+      const read = window.navigator.clipboard.read;
+      if (failure === "unreadable representation") {
+        read.mockResolvedValueOnce([{types: ["image/png"], getType: vi.fn().mockRejectedValue(new Error("no data"))}]);
+      } else {
+        read.mockRejectedValueOnce(failure === "denial" ? new DOMException("no", "NotAllowedError") : new Error("read failed"));
+      }
+      api._clipboardHandleScenePasteToolClick();
+      api._clipboardHandleScenePasteToolClick();
+      await flush();
+      const prompt = api._clipboardGetScenePastePrompt();
+      expect(read).toHaveBeenCalledOnce();
+      expect(prompt.querySelector("[data-role='message']").textContent).toContain("did not return usable");
+      expect(prompt.querySelector("[data-action='upload']")).toBeTruthy();
+      expect(document.activeElement).toBe(prompt.querySelector("textarea"));
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+      api._clipboardCloseScenePastePrompt(prompt);
+    });
+
+    it.each(["blur", "timeout"])("discards direct bytes delivered after %s without retry (WI08 FILE18)", async reason => {
+      vi.useFakeTimers();
+      const prompt = api._clipboardOpenScenePastePrompt();
+      try {
+        let finish;
+        const item = {types: ["application/pdf"], getType: vi.fn()};
+        window.navigator.clipboard.read.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+        const pending = api._clipboardTryScenePastePromptDirectRead(prompt);
+        if (reason === "timeout") await vi.advanceTimersByTimeAsync(10000);
+        else window.dispatchEvent(new Event("blur"));
+        await expect(pending).resolves.toBe(false);
+        finish([item]);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(item.getType).not.toHaveBeenCalled();
+        expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+        expect(api._clipboardGetScenePastePrompt()).toBe(prompt);
+      } finally {
+        vi.useRealTimers();
+        api._clipboardCloseScenePastePrompt(prompt);
+      }
+    });
+
+    it("accepts exactly one manual paste without keydown while a read is pending (WI06 FILE18)", async () => {
+      const prompt = api._clipboardOpenScenePastePrompt();
+      let finish;
+      window.navigator.clipboard.read.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+      const pending = api._clipboardTryScenePastePromptDirectRead(prompt);
+      const file = new File(["pdf"], "manual.pdf", {type: "application/pdf"});
+      const event = new Event("paste", {bubbles: true, cancelable: true});
+      Object.defineProperty(event, "clipboardData", {value: createDataTransfer({files: [file]})});
+      prompt.querySelector("textarea").dispatchEvent(event);
+      finish([{types: ["application/pdf"], getType: async () => file}]);
+      await expect(pending).resolves.toBe(false);
+      await flush();
+      expect(event.defaultPrevented).toBe(true);
+      expect(env.MockFilePicker.upload).toHaveBeenCalledOnce();
+      expect(canvas.scene.createEmbeddedDocuments).toHaveBeenCalledOnce();
+      expect(api._clipboardGetScenePastePrompt()).toBeNull();
+    });
+
     it("closes the scene paste prompt when direct read media succeeds", async () => {
       const restoreImage = withMockImage();
       window.navigator.clipboard.read.mockResolvedValueOnce([

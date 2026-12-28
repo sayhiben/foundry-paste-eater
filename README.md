@@ -134,12 +134,12 @@ In Foundry 14, Scene configuration shows the viewed Level for the open Scene and
 
 Look for two buttons on the **Tokens**, **Tiles** and **Sounds** toolbars. They accept images, video, PDFs and audio, skip plain text and bypass Foundry's copied-object buffer.
 
-- **Paste Media, PDF, or Audio** opens this prompt in **Auto** mode and tries a direct read. If nothing happens, paste once inside the box.
-- **Upload Media, PDF, or Audio** opens a file picker. Use it when a browser or desktop file manager only copies a filename.
+- **Paste Media, PDF, or Audio** opens this prompt in **Auto** mode and tries one direct read. If access fails, use the Paste menu, long-press Paste where available, or press Ctrl+V / Cmd+V in the box. A manual paste supersedes the pending read.
+- **Upload Media, PDF, or Audio** opens a file picker. Use it when a browser or desktop file manager only copies a filename. Paste Eater never opens a local path or file-manager shortcut from text.
 
 ![Manual paste box with keyboard instructions, an upload fallback and a Cancel button](docs/screenshots/paste-prompt.png)
 
-Direct clipboard access can require HTTPS or localhost and browser permission. The GM can set **Scene Paste Media prompt mode** to **Always show prompt** for manual paste or **Never show prompt** for direct reads only. If the pointer is unavailable, scene tools can use the center of the canvas.
+Direct clipboard access can require HTTPS or localhost and browser permission. The GM can set **Scene Paste Media prompt mode** to **Always show prompt** for manual paste or **Never show prompt** for direct reads only. In **Auto** and **Never show prompt**, leaving the window or waiting ten seconds stops the read. The paste box hides while Foundry asks how to use a file. Canceling the choice brings the box back for another paste. If the pointer is unavailable, scene tools can use the center of the canvas.
 
 <details>
 <summary>File formats, direct links and clipboard limits</summary>

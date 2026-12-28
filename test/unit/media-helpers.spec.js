@@ -776,6 +776,35 @@ describe("media helpers", () => {
   });
 
   describe("clipboard extraction helpers", () => {
+    it.each([
+      {"text/plain": "C:\\Private\\handout.pdf"},
+      {"text/plain": "\\\\host\\folder\\file.png"},
+      {"text/plain": "/home/gm/map.png"},
+      {"text/uri-list": "# comment\nfile:///secret\nfile:///other"},
+      {"text/plain": "copy\nfile:///tmp/x"},
+      {"x-special/gnome-copied-files": "cut\nfile:///tmp/x", "text/plain": "filename.pdf"},
+      {"text/html": "<p>file:///secret</p>"},
+    ])("does not turn local metadata into handouts (WI04 FILE17) %o", async data => {
+      const transfer = createDataTransfer({data});
+      expect(api._clipboardExtractTextInputFromDataTransfer(transfer)).toBeNull();
+      expect(api._clipboardExtractImageInputFromDataTransfer(transfer)).toBeNull();
+      await expect(api._clipboardExtractTextInput([createClipboardItem(data)])).resolves.toBeNull();
+      const pdf = new File(["pdf"], "handout.pdf", {type: "application/pdf"});
+      if (!data["text/html"]) {
+        expect(api._clipboardExtractPdfInputFromDataTransfer(createDataTransfer({files: [pdf], data})).blob).toBe(pdf);
+      }
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+    });
+
+    it("defers inaccessible virtual items without promoting shell metadata (WI04 FILE17)", () => {
+      const item = {kind: "file", getAsFile() { throw new Error("unavailable"); }};
+      const transfer = createDataTransfer({items: [item], data: {"text/plain": "map.png"}});
+      expect(api._clipboardExtractImageInputFromDataTransfer(transfer)).toBeNull();
+      expect(api._clipboardExtractTextInputFromDataTransfer(transfer)).toBeNull();
+      transfer.getData.mockImplementation(() => { throw new Error("unavailable"); });
+      expect(api._clipboardExtractAudioInputFromDataTransfer(transfer)).toBeNull();
+      expect(api._clipboardExtractPdfInputFromDataTransfer(transfer)).toBeNull();
+    });
     it("reads clipboard items successfully", async () => {
       const clipItems = [
         createClipboardItem({"image/png": new Blob(["x"], {type: "image/png"})}),

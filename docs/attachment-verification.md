@@ -4,6 +4,55 @@
 
 **Baseline on 28 December 2026.** Windows host, Foundry VTT 14.371, Universal Tabletop 1.2.1, GM account, local build of Paste Eater 1.4.2. Record newer results alongside their versions. Count a native check only for the exact producer, gesture, target, role and device tested. Keep failures and blocked cases visible. A blank platform history means pending.
 
+## PR 80 verification on 28 December 2026
+
+[PR #80](https://github.com/sayhiben/foundry-paste-eater/pull/80) for [#20](https://github.com/sayhiben/foundry-paste-eater/issues/20) · WI01, WI04, WI06–08, FILE18. **Initial verification failed.** Head `e1232fd27b`, base `1152b66630`. The targeted run passed all 504 existing tests in `ui-and-hooks`, `media-helpers`, `paste-routing`, `workflows` and `chat-privacy`. [GitHub CI](https://github.com/sayhiben/foundry-paste-eater/actions/runs/52338485556) passed. The extra checks below used a local test harness. No change to the candidate runtime or stylesheet.
+
+### Retest after the four fixes
+
+**Passed on `853832e`.** The JavaScript bundle had SHA-256 prefix `95866aa3c611`. The same Windows environment and local routes described below loaded that bundle and the updated CSS. All 1,028 unit tests passed with coverage. Lint, type checks, bundle parity and the target inventory passed. Playwright passed 11 distinct cases in Chrome, four in Edge and four in Firefox. The Chrome count includes the delayed-read case once across two runs.
+
+| Finding | Retest and result |
+| --- | --- |
+| Denied transfer access | Simulated exceptions on canvas paste, chat paste and chat drop produced no errors, network fetches or writes in unit tests. The unfinished draft survived. In all three browsers a simulated unreadable transfer produced no Note or upload. |
+| Filename without bytes | With a `Files` marker and no accessible bytes the simulated filename produced no Journal or Note. The plain-text control without the marker still created one of each in the unit test. |
+| Late direct read | Separate blur and timeout tests discarded a late PDF in **Never show prompt**. The immediate control succeeded. In Chrome a controlled PNG returned after a real tab blur and 10.5 seconds caused zero uploads or document changes. |
+| Covered audio dialog | Automated Ctrl+V with the Windows MP3 in the manual box opened the [unobstructed sound dialog](review/ambient-sound-choice.png) in Chrome. Confirming produced one upload and one Ambient Sound in each browser. Canceling a programmatic WAV restored focus to the box and retrying succeeded. |
+
+All three browsers repeated the Windows file, bitmap, text and private chat checks below with the same results. Chrome also repeated the menu, browser denial, cancellation, manual paste race and upload fallback checks. The extra client probes used a local harness. The WAV cancel and retry case is in [the smoke suite](../test/playwright/smoke.misc.spec.js).
+
+**Dependent [PR #81](https://github.com/sayhiben/foundry-paste-eater/pull/81).** Applied the changes from `e1232fd` through `5df4da9` over `853832e` in a separate checkout. The combined build (`63528dcabbbc`) passed all 1,060 unit tests with coverage, lint, type checks, bundle parity, inventory and five Chrome cases. The checks covered asynchronous choice, denied transfers, late reads and audio, plus a Windows file list. Two trusted Ctrl+V events delivered a PNG (25,658 bytes) and GIF (147 bytes) to the manual box. Cancel restored focus without writing. Retrying and choosing the PNG uploaded once and created one Tile.
+
+Both source trees passed the 12 Linux keyboard cases and the X11 PRIMARY check described below. These used actual Linux clipboards with Foundry stubbed. The outstanding platform checks below remain open.
+
+### Initial failures
+
+- **Unreadable formats.** A denied virtual file plus a throwing `getData` raised `NotAllowedError` during canvas paste, chat paste and chat drop. The protected-link check read data before the guarded extractor.
+- **Missing file bytes.** A transfer advertising `Files` and a plain filename with no accessible files created a Journal and Note. Without the file marker the same text correctly followed ordinary canvas text handling.
+- **Late reads.** In **Never show prompt**, a simulated PDF delivered after blur or 10,001 ms still caused one upload, one Journal and one Note each. The immediate PDF control passed. These six failures and two passing controls reproduced in jsdom on both the head and the base. In a live Chrome check with **Never show prompt**, a controlled PNG read returned after a trusted tab blur and a 10.5-second delay. It still uploaded once and created one Tile. The first attempt saw no blur under focus emulation. The confirmed run disabled focus emulation during the tab switch.
+- **Audio choice.** In Windows Chrome, Ctrl+V in the manual box delivered one MP3 (`audio/mpeg`, 2,298 bytes). Foundry opened **Create Ambient Sound** behind the paste box. The textarea intercepted the click on **Ambient sound** for the entire five-second attempt. A second run confirmed that the [paste prompt covered the dialog](review/pr80-audio-dialog.png) at the center of the button.
+
+### Initial Windows checks
+
+Windows build 26300, Foundry 14.371, Universal Tabletop 1.2.1, GM, User Data, Paste Eater 1.4.2 preview. The disposable world loaded the checkout's JavaScript (SHA-256 prefix `31c03cbe4c0b`) and CSS through local Playwright routes. A Windows Forms producer supplied harmless files, a bitmap or text. Playwright sent Ctrl+V in headed Chrome 159.0.8154.113, Edge 159.0.4402.78 and Firefox 146.0.1. Events were trusted and reached the intended editor. The system clipboard returned to its original empty state.
+
+| Input and focus | Result in all three browsers |
+| --- | --- |
+| Manual scene box, path or filename (`text/plain`), rich text (`text/html` and `text/plain`) | Pass. No uploads or document changes. The upload option stayed available. |
+| Same box, PNG file (25,658 bytes), bitmap as PNG (25,577 bytes on Chrome and Edge, 25,658 on Firefox), WebM (1,056 bytes) | Pass. Each gesture delivered one file and produced one upload and one Tile. |
+| Same box, PDF (586 bytes) | Pass. One upload, one Journal and one Note. No extra scene or chat writes. |
+| PNG in unfinished chat, PDF in a whisper canceled at confirmation | Pass. Both drafts remained intact with zero uploads, posts or document changes. |
+
+In Chrome the native browser **Paste** menu delivered one bitmap with no V keydown. With browser read permission denied, the inline fallback accepted Ctrl+V once. Both cases produced one upload and one Tile. In three separate Chrome checks using mocked reads, cancel discarded the delayed result, manual paste beat the delayed result and the upload picker worked after denial. Upload and Tile counts were 0, 1 and 1. The delayed items were never read.
+
+Harness notes. Clearing the pointer position initially caused a Foundry mouse-move error. Retesting used a valid position. The PDF assertion initially required an optional preview that this fixture did not produce. The first browser-denial test generated a folder name containing the word “permission” and hit the storage error classifier. A neutral name passed with browser denial unchanged. Initial attempts to target Chrome's native menu missed the control. The passing run used Windows UI Automation on the QA browser only.
+
+### Initial Linux browser checks
+
+Ubuntu 22.04.3 on WSL2, Playwright 1.58.2, headed Chrome for Testing 145.0.7632.6, source extractors from the PR with Foundry stubbed. Twelve Ctrl+V checks passed across isolated X11 (Xvfb 21.1.4, xclip 0.13) and Wayland (Weston 9.0.0 nested on Xvfb, wl-copy 2.0.0). Both preserved ordinary text, discarded a plain file path and a plain file URI, exposed one PNG for an actual file URI list and for raw image bytes, and produced no candidate for shell-only metadata. X11 middle-click delivered PRIMARY independently of Ctrl+V. Weston lacked PRIMARY support. These were Linux browser checks outside Foundry.
+
+**Pending or blocked** — macOS and Safari, native touch menus, Foundry desktop, Wayland PRIMARY, physical input and file managers. The Windows checks used automated input. They do not certify other roles, clients or producers.
+
 ## Review follow-up on 28 December 2026 (UTC)
 
 **Detached PDF sheet · WI02, WI03, JO07 · [#19](https://github.com/sayhiben/foundry-paste-eater/issues/19).** On Windows, headless Chrome for Testing 159.0.8154.6 ran Foundry 14.371 with Universal Tabletop 1.2.1, a GM and User Data. The bundle was `3188224` (SHA-256 prefix `5a7f950e49ab`). In the first probe the second window was still loading during the move. Waiting for its document before moving the sheet fixed the probe.

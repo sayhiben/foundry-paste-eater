@@ -1,5 +1,5 @@
 const {_clipboardEscapeHtml, _clipboardLog} = require("../diagnostics");
-const {_clipboardGetChatRootFromTarget} = require("../clipboard");
+const {_clipboardGetChatRootFromTarget, _clipboardReadDataTransferText} = require("../clipboard");
 const {_clipboardExecutePasteWorkflow} = require("./workflow-runner");
 
 // Paste routing and draft protection must agree on one composer. ProseMirror's
@@ -127,7 +127,7 @@ async function _clipboardConfirmPrivateChat(draft, action) {
 
 function _clipboardRunChatWorkflow(target, action, event) {
   const draft = _clipboardGetChatDraft(target);
-  if (draft !== "" && event?.clipboardData?.getData("text/plain") && !event.clipboardData.files?.length) {
+  if (draft !== "" && !event?.clipboardData?.files?.length && _clipboardReadDataTransferText(event?.clipboardData, "text/plain")) {
     // Leave native insertion, selection and undo intact for URLs pasted into a draft.
     return;
   }

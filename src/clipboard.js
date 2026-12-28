@@ -27,6 +27,7 @@ const {
   _clipboardExtractTextFromHtml,
   _clipboardParseClipboardHtml,
 } = require("./text");
+const {_clipboardReadDataTransferText} = require("./transfer-text");
 
 async function _clipboardReadClipboardItems() {
   let clipItems;
@@ -108,11 +109,11 @@ async function _clipboardExtractAudioBlob(clipItems, {explicitAudioContext = fal
 
 async function _clipboardReadClipboardText(clipItems, mimeType) {
   for (const clipItem of clipItems || []) {
-    if (!clipItem.types.includes(mimeType)) continue;
+    if (!clipItem.types.includes(mimeType) || _clipboardHasShellMetadata(clipItem)) continue;
 
     const textBlob = await clipItem.getType(mimeType);
     const text = await textBlob.text();
-    if (text?.trim()) return text;
+    if (text?.trim() && !_clipboardIsLocalPath(text)) return text;
   }
 
   return "";
@@ -504,10 +505,12 @@ function _clipboardUriLines(uriList) {
 }
 
 function _clipboardExtractTextInputFromValues({plainText = "", html = "", uriList = ""} = {}) {
+  if (_clipboardIsLocalPath(plainText) || _clipboardIsLocalPath(uriList)) return null;
   const normalizedPlainText = _clipboardNormalizePastedText(plainText);
   if (normalizedPlainText && !_clipboardExtractImageUrlFromText(normalizedPlainText)) return {text: normalizedPlainText};
   const lines = [...new Set(_clipboardUriLines(uriList))];
   const extractedText = _clipboardExtractTextFromHtml(html) || normalizedPlainText;
+  if (_clipboardIsLocalPath(extractedText)) return null;
   // HTML and plain text can describe just the first item in a URL selection.
   if (lines.length > 1 && (!extractedText || lines.includes(extractedText.trim()))) {
     return {text: lines.join("\n")};
@@ -672,11 +675,20 @@ async function _clipboardExtractPdfInput(clipItems) {
   });
 }
 
+function _clipboardGetTransferFile(item) {
+  try {
+    return item.getAsFile?.() || null;
+  } catch {
+    // A virtual item may describe a file without granting access to its bytes.
+    return null;
+  }
+}
+
 function _clipboardExtractImageBlobFromDataTransfer(dataTransfer) {
   for (const item of dataTransfer?.items || []) {
     if (item.kind !== "file") continue;
 
-    const file = item.getAsFile();
+    const file = _clipboardGetTransferFile(item);
     const typedFile = _clipboardCoerceMediaFile(file, {
       filename: file?.name,
       mimeType: item.type,
@@ -699,7 +711,7 @@ function _clipboardExtractPdfBlobFromDataTransfer(dataTransfer) {
   for (const item of dataTransfer?.items || []) {
     if (item.kind !== "file") continue;
 
-    const file = item.getAsFile();
+    const file = _clipboardGetTransferFile(item);
     const typedFile = _clipboardCoercePdfFile(file, {
       filename: file?.name,
       mimeType: item.type,
@@ -722,7 +734,7 @@ function _clipboardExtractAudioBlobFromDataTransfer(dataTransfer, {explicitAudio
   for (const item of dataTransfer?.items || []) {
     if (item.kind !== "file") continue;
 
-    const file = item.getAsFile();
+    const file = _clipboardGetTransferFile(item);
     const typedFile = _clipboardCoerceAudioFile(file, {
       filename: file?.name,
       mimeType: item.type,
@@ -751,19 +763,33 @@ function _clipboardExtractAudioBlobFromDataTransfer(dataTransfer, {explicitAudio
   return null;
 }
 
-function _clipboardReadDataTransferText(dataTransfer, mimeType) {
-  return dataTransfer?.getData?.(mimeType) || "";
+function _clipboardIsLocalPath(text) {
+  return /^[ \t]*(?:file:\/|[a-z]:[\\/]|\\\\|~?\/(?:\S+\/|\S+\.\w+\s*$))/im.test(text);
+}
+
+function _clipboardHasShellMetadata(source) {
+  return Array.from(source?.types || []).some(type => /gnome-copied-files|filepromise|filegroupdescriptor/i.test(type) ||
+    (type === "Files" && !source.files?.length));
+}
+
+// Shell metadata is neither a URL to fetch nor text to publish on the scene.
+// Real files supplied alongside it remain usable through the blob extractors.
+function _clipboardTransferText(dataTransfer) {
+  const plainText = _clipboardReadDataTransferText(dataTransfer, "text/plain", null);
+  const uriList = _clipboardReadDataTransferText(dataTransfer, "text/uri-list", null);
+  // A denied source may hide a private link. Never promote its HTML preview.
+  if (plainText === null || uriList === null) return {};
+  if (_clipboardIsLocalPath(plainText) || _clipboardIsLocalPath(uriList) ||
+      _clipboardHasShellMetadata(dataTransfer) ||
+      Array.from(dataTransfer?.items || []).some(item => item.kind === "file" && !_clipboardGetTransferFile(item))) return {};
+  return {plainText, uriList, html: _clipboardReadDataTransferText(dataTransfer, "text/html")};
 }
 
 function _clipboardExtractTextInputFromDataTransfer(dataTransfer) {
   // Keep real captions, but never turn a rejected file or virtual item into
   // a Note using its alternate path or URL representation.
   if (_clipboardHasTypedFile(dataTransfer) && !Array.from(dataTransfer.files || []).some(_clipboardIsMediaFileCandidate)) return null;
-  return _clipboardExtractTextInputFromValues({
-    uriList: _clipboardReadDataTransferText(dataTransfer, "text/uri-list"),
-    plainText: _clipboardReadDataTransferText(dataTransfer, "text/plain"),
-    html: _clipboardReadDataTransferText(dataTransfer, "text/html"),
-  });
+  return _clipboardExtractTextInputFromValues(_clipboardTransferText(dataTransfer));
 }
 
 function _clipboardExtractImageInputFromDataTransfer(dataTransfer) {
@@ -771,9 +797,7 @@ function _clipboardExtractImageInputFromDataTransfer(dataTransfer) {
   if (!blob && _clipboardHasTypedFile(dataTransfer)) return null;
   return _clipboardExtractImageInputFromValues({
     blob,
-    uriList: _clipboardReadDataTransferText(dataTransfer, "text/uri-list"),
-    html: _clipboardReadDataTransferText(dataTransfer, "text/html"),
-    plainText: _clipboardReadDataTransferText(dataTransfer, "text/plain"),
+    ..._clipboardTransferText(dataTransfer),
   }, {
     blobMessage: "Resolved media input from paste/drop file data",
     uriListMessage: "Resolved media input from paste/drop uri-list",
@@ -790,9 +814,7 @@ function _clipboardExtractPdfInputFromDataTransfer(dataTransfer) {
   if (!blob && _clipboardHasTypedFile(dataTransfer)) return null;
   return _clipboardExtractPdfInputFromValues({
     blob,
-    uriList: _clipboardReadDataTransferText(dataTransfer, "text/uri-list"),
-    html: _clipboardReadDataTransferText(dataTransfer, "text/html"),
-    plainText: _clipboardReadDataTransferText(dataTransfer, "text/plain"),
+    ..._clipboardTransferText(dataTransfer),
   }, {
     blobMessage: "Resolved PDF input from paste/drop file data",
     uriListMessage: "Resolved PDF input from paste/drop uri-list",
@@ -809,9 +831,7 @@ function _clipboardExtractAudioInputFromDataTransfer(dataTransfer, {explicitAudi
   if (!blob && _clipboardHasTypedFile(dataTransfer)) return null;
   return _clipboardExtractAudioInputFromValues({
     blob,
-    uriList: _clipboardReadDataTransferText(dataTransfer, "text/uri-list"),
-    html: _clipboardReadDataTransferText(dataTransfer, "text/html"),
-    plainText: _clipboardReadDataTransferText(dataTransfer, "text/plain"),
+    ..._clipboardTransferText(dataTransfer),
   }, {
     blobMessage: "Resolved audio input from paste/drop file data",
     uriListMessage: "Resolved audio input from paste/drop uri-list",
@@ -953,6 +973,7 @@ module.exports = {
   _clipboardExtractPdfBlobFromDataTransfer,
   _clipboardExtractAudioBlobFromDataTransfer,
   _clipboardReadDataTransferText,
+  _clipboardGetTransferFile,
   _clipboardExtractTextInputFromDataTransfer,
   _clipboardExtractImageInputFromDataTransfer,
   _clipboardExtractPdfInputFromDataTransfer,
