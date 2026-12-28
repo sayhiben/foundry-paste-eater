@@ -4,6 +4,20 @@
 
 **Baseline on 28 December 2026.** Windows host, Foundry VTT 14.371, Universal Tabletop 1.2.1, GM account, local build of Paste Eater 1.4.2. Record newer results alongside their versions. Count a native check only for the exact producer, gesture, target, role and device tested. Keep failures and blocked cases visible. A blank platform history means pending.
 
+## Review follow-up on 28 December 2026 (UTC)
+
+**Detached PDF sheet · WI02, WI03, JO07 · [#19](https://github.com/sayhiben/foundry-paste-eater/issues/19).** On Windows, headless Chrome for Testing 159.0.8154.6 ran Foundry 14.371 with Universal Tabletop 1.2.1, a GM and User Data. The bundle was `3188224` (SHA-256 prefix `5a7f950e49ab`). In the first probe the second window was still loading during the move. Waiting for its document before moving the sheet fixed the probe.
+
+Eight automated checks passed on a real, unsaved PDF sheet. Playwright sent Ctrl+V in the workspace, after detaching, beside a nonmodal dialog, after moving to a second detached window, after reattaching and after detaching again. Chromium's Paste editing command also worked in a detached window. Each of these seven actions delivered one trusted `text/plain` event, one blocked local PDF request and one staged URL change. Ctrl+V in the adjacent title field stayed native with no request. Foundry opened and closed three detached windows. No uploads, persisted document changes or page errors occurred. These actions used the isolated browser clipboard.
+
+**Browser menu with a substituted payload.** In Windows Chrome 159.0.8154.113, choosing **Find and edit → Paste** on the focused PDF path in the main window delivered one trusted paste event with no Ctrl+V keydown. The probe substituted a local `text/plain` PDF URL during capture to leave the system clipboard private. One request and one input/change pair staged that URL. There were no uploads, document count changes or page errors. The detached Edge window offered no context menu. Physical keyboard input and the unmodified OS clipboard payload remain unverified.
+
+**Region shapes · CA02 · [#21](https://github.com/sayhiben/foundry-paste-eater/issues/21).** Nine live checks passed as GM on Foundry 14.371 with Universal Tabletop 1.2.1, User Data and Windows headless Chrome 159. Playwright sent keyboard events using `5db0840` (bundle SHA-256 prefix `6f5144271a85`). The browser's isolated clipboard held an unrelated PNG throughout. Foundry handled the shortcuts before any DOM paste event.
+
+On both gridless and square-grid scenes, Ctrl+C followed by Ctrl+V, Ctrl+Shift+V or Ctrl+Alt+V added one shape. Ctrl+X followed by Ctrl+V moved one shape. Ctrl+Z restored the original geometry in all eight sequences. Plain and Alt paste snapped on the square grid, while Shift bypassed snapping. With no controlled Region, nothing changed. No extra Regions, non-Region count changes, uploads or page errors were observed. This checks Foundry's native operations with automated input. Physical shortcuts remain unverified.
+
+**Chat recovery · CH01, CH02, URL02 · [#3](https://github.com/sayhiben/foundry-paste-eater/issues/3).** On Windows Chrome 159.0.8154.113, Foundry 14.371, Universal Tabletop 1.2.1 and User Data, a GM ran five distinct Playwright checks with programmatic paste. In the first delayed-response test, ProseMirror inserted the URL as text before the module could make a request. Dispatching at the chat root with the actual editor focused exercised the module route. A delayed PDF 404 preserved the newer draft, its selection and focus. The [recovery control](review/chat-link-recovery.png) exposed the original link on request and dismissed without uploading, posting or creating a Journal. A blocked image link returned to the unchanged editor, and video with Sounds active posted only to chat. All three passed on `421c1ab` (bundle `92d2bd8e159f`). Two earlier checks on `1b6f326ee9c2` verified the unfinished draft bypass and no PDF request or document creation for linked prose. Only the recovery label and layout changed afterward in the runtime.
+
 ## Paste routing review series
 
 On 28 December 2026 (UTC), the review build started at `796be44` and applied #1, #2, #9, #10, #11, #19, #21, #4, #6 and #3 in that order. These results apply to the combined changes. The following release and platform sections retain the earlier 1.4.2 baseline.
@@ -17,7 +31,7 @@ On 28 December 2026 (UTC), the review build started at `796be44` and applied #1,
 
 **Isolated browser checks.** `node scripts/probe-attachments.js chrome msedge firefox webkit` on Windows used constructed clipboard data on Chrome 159, Edge 159 and Playwright WebKit 26.0, with the constructor workaround on Playwright Firefox 146.0.1. All four classified typed audio and video WebM separately, rejected HTML at a PNG address and a 404, and decoded the extensionless PNG. The probe now restricts its HTTP fixture interception to the fixture host so WebKit can load browser-created blob URLs.
 
-**Remaining checks.** Detached-window lifecycle was simulated with a second DOM document. Physical clipboard gestures, native Region copy, cut and undo, detached-window moves, v13, mobile devices, macOS and the complete codec matrix were outside this run.
+**Scope of the original run.** Detached-window lifecycle was simulated with a second DOM document. Physical clipboard gestures, native Region copy, cut and undo, detached-window moves, v13, mobile devices, macOS and the complete codec matrix were outside this run.
 
 ## 1.4.2 release verification
 
