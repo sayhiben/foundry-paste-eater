@@ -14,6 +14,7 @@ const {
 } = require("../clipboard");
 const {
   _clipboardGetUploadDestination,
+  _clipboardHasCoreFileUploadPermissions,
   _clipboardCreateFolderIfMissing,
   _clipboardResolvePdfInputBlob,
   _clipboardUploadBlob,
@@ -45,6 +46,12 @@ const {
 const {
   _clipboardAnnotateWorkflowError,
 } = require("./helpers");
+const {
+  _clipboardRequireJournalCreation,
+  _clipboardRequireNoteCreation,
+  _clipboardJournalSelectionGuard,
+  _clipboardApplyJournalSelection,
+} = require("./journal-targets");
 
 function _clipboardDescribePdfInput(pdfInput) {
   if (!pdfInput) return null;
@@ -173,7 +180,7 @@ async function _clipboardTryUploadPdfPreviewBlob(previewBlob, destination) {
   }
 }
 
-async function _clipboardResolvePdfResource(pdfInput) {
+async function _clipboardResolvePdfResource(pdfInput, {beforeUpload} = {}) {
   if (!pdfInput) return null;
 
   let blob = pdfInput.blob || null;
@@ -208,7 +215,9 @@ async function _clipboardResolvePdfResource(pdfInput) {
   const destination = _clipboardGetUploadDestination({
     uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF,
   });
+  beforeUpload?.();
   await _clipboardCreateFolderIfMissing(destination);
+  beforeUpload?.();
   const uploadPath = await _clipboardUploadPdfBlob(blob, destination);
   const previewBlob = await _clipboardTryCreatePdfPreviewBlob(pdfInput, blob, name);
   const previewSrc = await _clipboardTryUploadPdfPreviewBlob(previewBlob, destination);
@@ -231,8 +240,7 @@ async function _clipboardResolvePdfResource(pdfInput) {
 
 function _clipboardGetControlledSceneNoteDocuments() {
   return _clipboardGetControlledPlaceables(canvas?.notes)
-    .map(placeable => placeable.document)
-    .filter(Boolean);
+    .map(placeable => placeable.document);
 }
 
 function _clipboardCanPastePdfToCanvasContext(context, selectedNoteDocuments) {
@@ -241,21 +249,18 @@ function _clipboardCanPastePdfToCanvasContext(context, selectedNoteDocuments) {
   return _clipboardIsMouseWithinCanvas(context?.mousePos);
 }
 
-function _clipboardGetEligiblePdfSceneNoteDocuments(selectedNoteDocuments) {
-  if (!selectedNoteDocuments.length) return [];
-  const ineligible = selectedNoteDocuments.filter(document => !_clipboardCanUserModifyDocument(document, "update"));
-  if (ineligible.length) {
+function _clipboardCheckPdfDestination(document) {
+  if (!_clipboardCanUserModifyDocument(document)) {
     throw new Error("Selected scene notes must be editable before a pasted PDF can be attached to them.");
   }
-
-  const linkedEntryIneligible = selectedNoteDocuments.some(document => {
-    const entry = document?.entryId ? game.journal?.get?.(document.entryId) : null;
-    return entry && !_clipboardCanUserModifyDocument(entry, "update");
-  });
-  if (linkedEntryIneligible) {
+  if (!document.entryId) return _clipboardRequireJournalCreation();
+  if (!_clipboardCanUserModifyDocument(game.journal?.get?.(document.entryId))) {
     throw new Error("Selected scene notes must be linked to Journal entries you can update before a pasted PDF can be attached to them.");
   }
+}
 
+function _clipboardGetEligiblePdfSceneNoteDocuments(selectedNoteDocuments) {
+  selectedNoteDocuments.forEach(_clipboardCheckPdfDestination);
   return selectedNoteDocuments;
 }
 
@@ -265,7 +270,7 @@ async function _clipboardHandleCanvasPdfInput(pdfInput, options = {}) {
 
   try {
     const context = options.context || _clipboardResolvePasteContext(options.contextOptions);
-    const selectedNoteDocuments = _clipboardGetEligiblePdfSceneNoteDocuments(_clipboardGetControlledSceneNoteDocuments());
+    const selectedNoteDocuments = _clipboardGetControlledSceneNoteDocuments();
     if (!_clipboardCanPastePdfToCanvasContext(context, selectedNoteDocuments)) {
       _clipboardLog("info", "Skipping canvas PDF paste because the current context is not eligible", {
         context,
@@ -274,16 +279,35 @@ async function _clipboardHandleCanvasPdfInput(pdfInput, options = {}) {
       return false;
     }
 
-    const pdfData = await _clipboardResolvePdfResource(pdfInput);
+    const guard = _clipboardJournalSelectionGuard(selectedNoteDocuments, _clipboardCheckPdfDestination);
+    const checkSelection = () => {
+      guard();
+      const current = new Set(_clipboardGetControlledSceneNoteDocuments());
+      if (!_clipboardCanUseCanvasText() || current.size !== selectedNoteDocuments.length ||
+          selectedNoteDocuments.some(document => !current.has(document))) {
+        throw new Error("The selected Notes or paste permissions changed during PDF paste.");
+      }
+      if (!current.size) {
+        _clipboardRequireJournalCreation();
+        _clipboardRequireNoteCreation();
+      }
+    };
+    checkSelection();
+    const pdfData = await _clipboardResolvePdfResource(pdfInput, {
+      beforeUpload() {
+        checkSelection();
+        if (!_clipboardHasCoreFileUploadPermissions()) throw new Error("You need file browse and upload permissions to attach this PDF.");
+      },
+    });
     if (!pdfData?.src) return false;
 
     if (selectedNoteDocuments.length) {
-      for (const noteDocument of selectedNoteDocuments) {
-        await _clipboardAppendPdfPageToSceneNote(noteDocument, pdfData);
-      }
-      return true;
+      return await _clipboardApplyJournalSelection(selectedNoteDocuments, guard,
+        (document, writtenPages, beforePin) => _clipboardAppendPdfPageToSceneNote(document, pdfData, writtenPages, beforePin),
+        {uploaded: !pdfData.external, beforeWrite: checkSelection});
     }
 
+    checkSelection();
     await _clipboardCreateStandalonePdfNote(pdfData, context);
     return true;
   } catch (error) {

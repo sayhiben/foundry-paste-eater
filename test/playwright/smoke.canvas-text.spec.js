@@ -479,6 +479,67 @@ test("appends pasted text to a selected scene note", async ({foundryPage: page},
   }
 });
 
+test("CA13 FILE01 FILE10 shared pins append once per page and receive one PDF per Journal", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  try {
+    const position = await getSafeCanvasPoint(page, 9);
+    const {entryId, ids} = await page.evaluate(async ({x, y, name}) => {
+      const entry = await foundry.documents.JournalEntry.create({
+        name,
+        ownership: {default: 0},
+        pages: ["First", "Second"].map(title => ({
+          name: title, type: "text", text: {content: "<p>Seed</p>", format: CONST.JOURNAL_ENTRY_PAGE_FORMATS.HTML},
+        })),
+      });
+      const notes = await canvas.scene.createEmbeddedDocuments("Note", [0, 0, 1, 0].map((index, offset) => ({
+        entryId: entry.id,
+        pageId: entry.pages.contents[index].id,
+        text: name,
+        x: x + offset * 10,
+        y,
+        texture: {src: CONFIG.JournalEntry.noteIcons.Book},
+      })));
+      return {entryId: entry.id, ids: notes.map(note => note.id)};
+    }, {...position, name: `${run.prefix} Shared Journal`});
+    const original = await getJournalEntry(page, entryId);
+    const selected = ids.slice(0, 3).map(id => ({documentName: "Note", id}));
+    const untouched = await getNoteDocument(page, ids[3]);
+    const text = `${run.prefix} shared paragraph`;
+    await focusCanvas(page);
+    await setCanvasMousePosition(page, position);
+    for (const count of [1, 2]) {
+      await controlPlaceables(page, selected);
+      await dispatchTextPaste(page, {targetSelector: ".game", text});
+      await expect.poll(async () => {
+        const journal = await getJournalEntry(page, entryId);
+        return journal.pages.map(item => item.content.split(text).length - 1);
+      }).toEqual([count, count]);
+    }
+    for (const count of [1, 2]) {
+      await controlPlaceables(page, selected);
+      await dispatchFilePaste(page, {
+        targetSelector: ".game",
+        filename: `${run.prefix} handout.pdf`,
+        fixtureFilename: "test-document.pdf",
+        mimeType: "application/pdf",
+      });
+      await expect.poll(async () => {
+        const journal = await getJournalEntry(page, entryId);
+        const pdfs = journal.pages.filter(item => item.type === "pdf");
+        if (pdfs.length !== count) return false;
+        const notes = await Promise.all(selected.map(({id}) => getNoteDocument(page, id)));
+        return notes.every(note => note.pageId === pdfs.at(-1).id);
+      }).toBe(true);
+    }
+    const after = await getJournalEntry(page, entryId);
+    expect(after.ownership).toEqual(original.ownership);
+    expect(after.pages.slice(0, 2).map(item => item.id)).toEqual(original.pages.map(item => item.id));
+    expect(await getNoteDocument(page, ids[3])).toEqual(untouched);
+  } finally {
+    await cleanupClipboardRun(page, run);
+  }
+});
+
 test("applies pasted text to multiple selected tokens on the active layer", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
   try {
