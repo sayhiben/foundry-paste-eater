@@ -101,6 +101,21 @@ describe("URL02, URL10, URL11 • direct downloads on CA05, CA07, CH01 and JO07"
     expectNoWrites();
   });
 
+  it("rejects oversized tracks on metadata without waiting for a decoded frame", async () => {
+    const video = {
+      videoWidth: 20000, videoHeight: 128,
+      set src(_value) { queueMicrotask(() => this.onloadedmetadata()); },
+      removeAttribute: vi.fn(), load: vi.fn(),
+    };
+    const create = vi.spyOn(document, "createElement").mockReturnValueOnce(video);
+    onTestFinished(() => create.mockRestore());
+    globalThis.fetch.mockResolvedValueOnce(downloadFixture("test-video.webm", "video/webm"));
+    await expect(api._clipboardFetchImageUrl(fileUrl)).rejects.toThrow("long edge");
+    expect(video.preload).toBe("metadata");
+    expect(video.removeAttribute).toHaveBeenCalledWith("src");
+    expectNoWrites();
+  });
+
   it("releases a recording that cannot load metadata", async () => {
     const video = {
       set src(_value) { queueMicrotask(() => this.onerror()); },

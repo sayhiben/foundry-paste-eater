@@ -1,4 +1,6 @@
 const {prepareVisualFile} = require("./svg");
+const {checkFormat, textureExtension} = require("../storage/media-capabilities");
+const {verifyLocalFile} = require("../storage/media-response");
 const {
   CLIPBOARD_IMAGE_UPLOAD_CONTEXT_DOCUMENT_ART,
 } = require("../constants");
@@ -9,7 +11,6 @@ const {
 } = require("../diagnostics");
 const {
   _clipboardGetMediaKind,
-  _clipboardGetFileExtension,
   _clipboardGetFilenameExtension,
   _clipboardGetFilenameFromUrl,
   _clipboardIsGifMedia,
@@ -52,17 +53,11 @@ function _clipboardCheckArtField(target, mediaKind, blob, url) {
   if (target.wildcard) {
     throw new Error("Turn off wildcard images before pasting a single prototype texture.");
   }
-  if (blob || url) {
-    const extension = blob ? _clipboardGetFileExtension(blob) : _clipboardGetFilenameExtension(_clipboardGetFilenameFromUrl(url));
-    const formats = mediaKind === "video" ? CONST.VIDEO_FILE_EXTENSIONS : CONST.IMAGE_FILE_EXTENSIONS;
-    if ((blob && !mediaKind) || ["basis", "ktx2"].includes(extension) ||
-        (mediaKind && formats && !Array.isArray(formats) && !Object.hasOwn(formats, extension))) {
-      throw new Error("Choose an image or video supported by this Foundry picker.");
-    }
-  }
-  if (mediaKind && !mediaKinds.includes(mediaKind)) {
+  const texture = textureExtension({blob, url});
+  if (!texture && mediaKind && !mediaKinds.includes(mediaKind)) {
     throw new Error(`The focused ${fieldName} field does not support pasted ${mediaKind} media.`);
   }
+  if (blob || url) checkFormat({blob, url}, texture ? "texture" : "media", target);
 }
 
 async function _clipboardHandleArtFieldImageInput(imageInput, target) {
@@ -74,6 +69,7 @@ async function _clipboardHandleArtFieldImageInput(imageInput, target) {
   const destination = _clipboardGetUploadDestination({
     uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_DOCUMENT_ART,
   });
+  const texture = textureExtension(imageInput);
   let fieldValue = null;
   let mediaKind = _clipboardGetMediaKind({src: imageInput?.url, filename: imageInput?.blob?.name, mimeType: imageInput?.blob?.type});
 
@@ -82,13 +78,13 @@ async function _clipboardHandleArtFieldImageInput(imageInput, target) {
     if (!_clipboardHasCoreFileUploadPermissions()) {
       throw _clipboardWrapStoragePermissionError(new Error("Upload permission denied"), destination, "upload media");
     }
-    let blob = await _clipboardResolveImageInputBlob(imageInput);
+    let blob = await _clipboardResolveImageInputBlob(imageInput, {texture});
     if (!blob) return false;
 
     mediaKind = _clipboardGetMediaKind({blob, filename: blob.name});
     _clipboardCheckArtField(artFieldTarget, mediaKind, blob);
 
-    blob = await prepareVisualFile(blob);
+    blob = texture ? await verifyLocalFile(blob, "texture") : await prepareVisualFile(blob);
     if (!blob) return false;
 
     if (_clipboardFieldRequiresStaticTexture(artFieldTarget.fieldName) &&
@@ -97,11 +93,11 @@ async function _clipboardHandleArtFieldImageInput(imageInput, target) {
       mediaKind = _clipboardGetMediaKind({blob, filename: blob.name}) || mediaKind;
     }
 
-    _clipboardCheckArtField(artFieldTarget, mediaKind);
+    _clipboardCheckArtField(artFieldTarget, mediaKind, blob);
     require("../storage/budgets").checkOutput(blob);
     await _clipboardCreateFolderIfMissing(destination);
-    _clipboardCheckArtField(artFieldTarget, mediaKind);
-    const uploadPath = await _clipboardUploadBlob(blob, destination);
+    _clipboardCheckArtField(artFieldTarget, mediaKind, blob);
+    const uploadPath = await _clipboardUploadBlob(blob, destination, texture ? {coerceMedia: false, expected: "texture"} : {});
     fieldValue = _clipboardCreateFreshMediaPath(uploadPath);
   } catch (error) {
     const directMediaUrlFailure = _clipboardGetBlockedDirectMediaUrlError(imageInput, error);

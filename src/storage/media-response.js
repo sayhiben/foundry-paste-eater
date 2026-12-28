@@ -1,6 +1,8 @@
 const {bounded, checkBatch, checkDimensions, checkDuration, limits} = require("./budgets");
 const {preflightImage, checkPdfPages} = require("./preflight");
 const {inspectSvg} = require("./svg");
+const {checkFormat, textureExtension} = require("./media-capabilities");
+const {validateTexture} = require("./textures");
 const {_clipboardHasCoreFileUploadPermissions} = require("./permissions");
 const {
   _clipboardNormalizeMimeType,
@@ -70,7 +72,18 @@ async function checkPlayback(url, type) {
   try {
     await new Promise((resolve, reject) => {
       timer = setTimeout(() => reject(new Error("Timed out reading media tracks.")), Math.min(15000, limits().timeoutMs));
-      element.onloadedmetadata = resolve;
+      // Reject oversized tracks before asking the browser for the first frame.
+      element.onloadedmetadata = () => {
+        try {
+          checkDuration(element.duration);
+          if (element.videoWidth || element.videoHeight) checkDimensions(element.videoWidth, element.videoHeight);
+          element.preload = "auto";
+        } catch (error) {
+          reject(error);
+        }
+      };
+      // Metadata alone can be readable even when a codec is unavailable.
+      element.onloadeddata = resolve;
       element.onerror = () => reject(new Error("Cannot play this media. Export it in a supported format."));
       element.src = url;
     });
@@ -82,7 +95,7 @@ async function checkPlayback(url, type) {
     return type;
   } finally {
     clearTimeout(timer);
-    element.onloadedmetadata = element.onerror = null;
+    element.onloadedmetadata = element.onloadeddata = element.onerror = null;
     element.removeAttribute("src");
     element.load();
   }
@@ -184,7 +197,26 @@ function rejectedAttachment(message = "This attachment is unreadable or its cont
 async function verifyLocalFile(file, expected = "media") {
   if (!_clipboardHasCoreFileUploadPermissions()) throw rejectedAttachment("You need file browse and upload permissions. Ask your GM before trying again.");
   checkBatch([file]);
+  if (expected === "texture") {
+    checkFormat({blob: file}, expected);
+    const extension = textureExtension({blob: file});
+    const type = extension === "ktx2" ? "image/ktx2" : "application/octet-stream";
+    if (!file.size || /[\\/:?#\p{Cc}]/u.test(file.name) || (canonicalType(file.type) && canonicalType(file.type) !== type)) {
+      throw rejectedAttachment();
+    }
+    if (!verifiedFiles.has(file)) {
+      try {
+        await bounded(async () => validateTexture(file, await readBytes(file.slice(0, 4096)), extension, readBytes));
+      } catch (error) {
+        if (error?.clipboardBudget) throw error;
+        throw rejectedAttachment("Export a self-contained 2D texture or choose PNG instead.");
+      }
+    }
+    return rememberVerified(file.type === type ? file : new File([file], file.name, {type}));
+  }
   if (!_clipboardIsMediaFileCandidate(file)) throw rejectedAttachment();
+  checkFormat({blob: file}, expected);
+  if (/codecs\s*=/i.test(file.type) && !document.createElement("video").canPlayType(file.type)) throw rejectedAttachment();
   const hint = canonicalType(file.type) || _clipboardGetMimeTypeFromFilename(file.name);
   let type;
   try {

@@ -59,6 +59,20 @@ function rasterHeader(data, type) {
   }
   if (type === "image/bmp") return [view.getInt32(18, true), Math.abs(view.getInt32(22, true))];
   if (type === "image/x-icon") return [256, 256, u16(4)];
+  if (type === "image/tiff" && data.length >= 12) {
+    const le = data[0] === 73;
+    const directory = view.getUint32(4, le);
+    const count = view.getUint16(directory, le);
+    const size = [0, 0];
+    for (let i = 0; i < count; i++) {
+      const entry = directory + 2 + 12 * i;
+      const tag = view.getUint16(entry, le);
+      if (tag !== 256 && tag !== 257) continue;
+      size[tag - 256] = view.getUint16(entry + 2, le) === 3
+        ? view.getUint16(entry + 8, le) : view.getUint32(entry + 8, le);
+    }
+    if (!view.getUint32(directory + 2 + 12 * count, le)) return size;
+  }
   if (type === "image/avif") {
     const prefix = new TextDecoder("latin1").decode(data.subarray(0, 65536));
     const offset = prefix.indexOf("ispe");

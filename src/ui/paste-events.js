@@ -9,6 +9,7 @@ const {
 } = require("../diagnostics");
 const {
   _clipboardExtractImageInputFromDataTransfer,
+  _clipboardGetTransferFile,
   _clipboardExtractAudioInputFromDataTransfer,
   _clipboardExtractPdfInputFromDataTransfer,
   _clipboardExtractTextInputFromDataTransfer,
@@ -474,10 +475,14 @@ function _clipboardOnPaste(event) {
   }
 
   if (isCanvasTarget && !_clipboardCanHandleCanvasGesture()) return;
-  const imageInput = _clipboardExtractImageInputFromDataTransfer(event.clipboardData);
+  const {textureExtension} = require("../storage/media-capabilities");
+  const file = artFieldTarget && (event.clipboardData?.files?.[0] ||
+    _clipboardGetTransferFile(Array.from(event.clipboardData?.items || []).find(item => item.kind === "file")));
+  const imageInput = file && textureExtension({blob: file}) ? {blob: file} :
+    _clipboardExtractImageInputFromDataTransfer(event.clipboardData);
   if (protectedLink(imageInput)) return;
   if (artFieldTarget && imageInput?.url && !imageInput.explicitMedia && !imageInput.fallbackBlob &&
-      /^https?:/i.test(imageInput.url) && !_clipboardGetMediaKind({src: imageInput.url})) return;
+      /^https?:/i.test(imageInput.url) && !_clipboardGetMediaKind({src: imageInput.url}) && !textureExtension(imageInput)) return;
   // Without an eligible media route, a plain HTTP link still belongs to
   // the text workflow. Never reinterpret a recognized asset or file.
   const plainLink = context && imageInput?.url && /^https?:/i.test(imageInput.url) &&

@@ -175,7 +175,7 @@ describe("ADM02 WI04 WI05 FS01 CH01 attachment budgets", () => {
     bytes.writeUInt32BE(7, 20);
     expect(preflight.rasterHeader(bytes, "image/apng")).toEqual([8, 7, 8]);
     expect(() => budgets.checkDimensions(0, 1)).toThrow("dimensions");
-    expect(() => preflight.rasterHeader(bytes, "image/tiff")).toThrow("dimensions");
+    expect(() => preflight.rasterHeader(bytes.subarray(0, 4), "image/tiff")).toThrow("dimensions");
     bytes.writeUInt16LE(2, 4);
     expect(preflight.rasterHeader(bytes, "image/x-icon")).toEqual([256, 256, 2]);
     bytes.writeInt32LE(15, 18);

@@ -1414,7 +1414,7 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function _clipboardGetTransferFile(item) {
         try {
-          return item.getAsFile?.() || null;
+          return item?.getAsFile?.() || null;
         } catch {
           return null;
         }
@@ -1576,6 +1576,8 @@ var FoundryPasteEaterRuntime = (() => {
       function _clipboardGetFileExtension(blob) {
         const normalizedMimeType = _clipboardNormalizeMimeType(blob?.type);
         const extension = _clipboardGetFilenameExtension(blob?.name);
+        if (normalizedMimeType === "image/tiff") return "tiff";
+        if (normalizedMimeType === "image/jpg") return "jpg";
         if (_clipboardIsMediaMimeType(normalizedMimeType)) {
           const formats = _clipboardIsVideoMimeType(normalizedMimeType) ? CLIPBOARD_IMAGE_VIDEO_EXTENSIONS : CLIPBOARD_IMAGE_IMAGE_EXTENSIONS;
           if (formats.has(extension) && _clipboardGetMimeTypeFromFilename(blob.name) === normalizedMimeType) return extension;
@@ -1743,7 +1745,7 @@ var FoundryPasteEaterRuntime = (() => {
         if (blob instanceof File && blob.name === resolvedFilename && normalizedBlobType === resolvedMimeType) {
           return blob;
         }
-        return new File([typedBlob], resolvedFilename, { type: resolvedMimeType });
+        return new File([typedBlob], resolvedFilename, { type: typedBlob.type });
       }
       function _clipboardCoercePdfFile(blob, { filename = "", mimeType = "" } = {}) {
         if (!_clipboardIsMediaFileCandidate(blob) || !_clipboardIsPdfBlob(blob, { filename, mimeType })) return null;
@@ -2400,6 +2402,19 @@ var FoundryPasteEaterRuntime = (() => {
         }
         if (type === "image/bmp") return [view.getInt32(18, true), Math.abs(view.getInt32(22, true))];
         if (type === "image/x-icon") return [256, 256, u16(4)];
+        if (type === "image/tiff" && data.length >= 12) {
+          const le = data[0] === 73;
+          const directory = view.getUint32(4, le);
+          const count = view.getUint16(directory, le);
+          const size = [0, 0];
+          for (let i = 0; i < count; i++) {
+            const entry = directory + 2 + 12 * i;
+            const tag = view.getUint16(entry, le);
+            if (tag !== 256 && tag !== 257) continue;
+            size[tag - 256] = view.getUint16(entry + 2, le) === 3 ? view.getUint16(entry + 8, le) : view.getUint32(entry + 8, le);
+          }
+          if (!view.getUint32(directory + 2 + 12 * count, le)) return size;
+        }
         if (type === "image/avif") {
           const prefix = new TextDecoder("latin1").decode(data.subarray(0, 65536));
           const offset = prefix.indexOf("ispe");
@@ -2434,12 +2449,120 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/storage/textures.js
+  var require_textures = __commonJS({
+    "src/storage/textures.js"(exports, module) {
+      function textureDecoder(extension) {
+        return extension === "ktx2" ? foundry?.canvas?.KTX2Parser?.parse : globalThis.PIXI?.BasisParser?.transcode;
+      }
+      function textureDimensions(prefix, extension, size) {
+        const header = new DataView(prefix.buffer, prefix.byteOffset, prefix.byteLength);
+        if (extension === "ktx2") {
+          if (prefix.length < 104 || !String.fromCharCode(...prefix.subarray(0, 12)).startsWith("\xABKTX 20\xBB\r\n\n") || header.getUint32(28, true) || header.getUint32(32, true) || header.getUint32(36, true) !== 1 || header.getUint32(40, true) > 16) return null;
+          return { width: header.getUint32(20, true), height: header.getUint32(24, true) };
+        }
+        if (prefix.length < 77 || header.getUint16(0, true) !== 17011 || header.getUint16(4, true) !== 77 || header.getUint32(8, true) + 77 !== size || (header.getUint32(17, true) & 16777215) !== 1 || prefix[21] & 8 || prefix[23]) return null;
+        const offset = header.getUint32(65, true);
+        const slices = header.getUint32(14, true) & 16777215;
+        if (!slices || slices > 32 || offset < 77 || offset + 23 * slices > prefix.length) return null;
+        const width = header.getUint16(offset + 5, true);
+        const height = header.getUint16(offset + 7, true);
+        for (let index = offset; index < offset + 23 * slices; index += 23) {
+          if (header.getUint16(index + 5, true) > width || header.getUint16(index + 7, true) > height) return null;
+        }
+        return { width, height };
+      }
+      async function validateTexture(blob, prefix, extension, readBytes) {
+        const dimensions = textureDimensions(prefix, extension, blob.size);
+        const compressedError = new Error("Choose a self-contained 2D texture supported by this client or export PNG.");
+        if (!dimensions) throw compressedError;
+        const { width, height } = dimensions;
+        if (!width || !height || width > 8192 || height > 8192 || width * height > 24e6) throw compressedError;
+        require_budgets().checkDimensions(width, height);
+        const bytes = await readBytes(blob);
+        const resources = extension === "ktx2" ? [await foundry.canvas.KTX2Parser.parse(bytes)] : await globalThis.PIXI.BasisParser.transcode(bytes.buffer);
+        try {
+          if (resources.length !== 1 || resources[0].width !== width || resources[0].height !== height) throw compressedError;
+        } finally {
+          for (const resource of resources) resource.destroy();
+        }
+      }
+      module.exports = { textureDecoder, validateTexture };
+    }
+  });
+
+  // src/storage/media-capabilities.js
+  var require_media_capabilities = __commonJS({
+    "src/storage/media-capabilities.js"(exports, module) {
+      var {
+        _clipboardGetFilenameExtension,
+        _clipboardGetFilenameFromUrl,
+        _clipboardGetFileExtension,
+        _clipboardGetAudioExtensionFromMimeType,
+        _clipboardNormalizeMimeType,
+        _clipboardIsPdfMimeType
+      } = require_media();
+      var {
+        CLIPBOARD_IMAGE_IMAGE_EXTENSIONS: images,
+        CLIPBOARD_IMAGE_VIDEO_EXTENSIONS: videos,
+        CLIPBOARD_IMAGE_AUDIO_EXTENSIONS: sounds
+      } = require_constants();
+      var { textureDecoder } = require_textures();
+      function includesExtension(list, extension) {
+        if (!list) return true;
+        return Array.isArray(list) ? list.includes(extension) : Object.hasOwn(list, extension);
+      }
+      function allowed(category, extension) {
+        const extensions = CONST.FILE_CATEGORIES?.[category] ?? CONST[category + "_FILE_EXTENSIONS"];
+        if (!extensions && ["ico", "mpeg", "mpg"].includes(extension)) return false;
+        return includesExtension(extensions, extension);
+      }
+      function textureExtension({ blob = null, url = null }) {
+        const extension = _clipboardGetFilenameExtension(blob?.name || url && _clipboardGetFilenameFromUrl(url));
+        return ["ktx2", "basis"].includes(extension) ? extension : null;
+      }
+      function compatibleFormat({ blob, url }, expected = "media", target = null) {
+        const inline = url?.match(/^data:([^;,]+)/i);
+        const source = blob || inline && { type: inline[1] };
+        const mime = _clipboardNormalizeMimeType(source?.type);
+        let extension = source ? _clipboardGetFileExtension(source) : _clipboardGetFilenameExtension(_clipboardGetFilenameFromUrl(url));
+        if (mime.startsWith("audio/")) {
+          if (expected !== "audio") return false;
+          extension = _clipboardGetAudioExtensionFromMimeType(mime);
+        }
+        if (_clipboardIsPdfMimeType(mime)) extension = "pdf";
+        if (extension === "tif") extension = "tiff";
+        if (extension === "midi") extension = "mid";
+        const compressed = textureExtension({ blob, url });
+        if (compressed || expected === "texture") {
+          return Boolean(compressed && expected === "texture" && (!target || target.pickerType === "texture") && CONST.FILE_CATEGORIES?.TEXTURE && allowed("TEXTURE", compressed) && includesExtension(CONST.UPLOADABLE_FILE_EXTENSIONS, compressed) && textureDecoder(compressed));
+        }
+        if (!source && !images.has(extension) && !videos.has(extension) && !sounds.has(extension) && extension !== "pdf") {
+          return !/^(?:woff2?|ttf|otf|fbx|glb|gltf|obj|stl|mtl|usdz|json|xml|csv|mov|mkv|avi|3gp|heic|psd)$/.test(extension);
+        }
+        const kind = extension === "pdf" ? "PDF" : sounds.has(extension) && (extension !== "webm" || expected === "audio") ? "audio" : images.has(extension) ? "image" : videos.has(extension) ? "video" : null;
+        if (!kind || (expected === "media" ? !["image", "video"].includes(kind) : kind !== expected)) return false;
+        if (!allowed(kind === "PDF" ? "TEXT" : kind.toUpperCase(), extension)) return false;
+        if (target && (!target.mediaKinds.includes(kind) || target.pickerType === "texture" && !allowed("TEXTURE", extension))) return false;
+        return extension === "svg" || includesExtension(CONST.UPLOADABLE_FILE_EXTENSIONS, extension);
+      }
+      function checkFormat(input, expected = "media", target = null) {
+        if (!compatibleFormat(input, expected, target)) {
+          throw Object.assign(new Error("Choose a file supported by this Foundry picker. Export an image as PNG, a video as WebM, a recording as WAV or a document as PDF."), { clipboardFileRejected: true });
+        }
+      }
+      module.exports = { compatibleFormat, checkFormat, textureExtension };
+    }
+  });
+
   // src/storage/media-response.js
   var require_media_response = __commonJS({
     "src/storage/media-response.js"(exports, module) {
       var { bounded, checkBatch, checkDimensions, checkDuration, limits } = require_budgets();
       var { preflightImage, checkPdfPages } = require_preflight();
       var { inspectSvg } = require_svg();
+      var { checkFormat, textureExtension } = require_media_capabilities();
+      var { validateTexture } = require_textures();
       var { _clipboardHasCoreFileUploadPermissions } = require_permissions();
       var {
         _clipboardNormalizeMimeType,
@@ -2515,7 +2638,16 @@ var FoundryPasteEaterRuntime = (() => {
         try {
           await new Promise((resolve, reject) => {
             timer = setTimeout(() => reject(new Error("Timed out reading media tracks.")), Math.min(15e3, limits().timeoutMs));
-            element.onloadedmetadata = resolve;
+            element.onloadedmetadata = () => {
+              try {
+                checkDuration(element.duration);
+                if (element.videoWidth || element.videoHeight) checkDimensions(element.videoWidth, element.videoHeight);
+                element.preload = "auto";
+              } catch (error) {
+                reject(error);
+              }
+            };
+            element.onloadeddata = resolve;
             element.onerror = () => reject(new Error("Cannot play this media. Export it in a supported format."));
             element.src = url;
           });
@@ -2527,7 +2659,7 @@ var FoundryPasteEaterRuntime = (() => {
           return type;
         } finally {
           clearTimeout(timer);
-          element.onloadedmetadata = element.onerror = null;
+          element.onloadedmetadata = element.onloadeddata = element.onerror = null;
           element.removeAttribute("src");
           element.load();
         }
@@ -2614,7 +2746,26 @@ var FoundryPasteEaterRuntime = (() => {
       async function verifyLocalFile(file, expected = "media") {
         if (!_clipboardHasCoreFileUploadPermissions()) throw rejectedAttachment("You need file browse and upload permissions. Ask your GM before trying again.");
         checkBatch([file]);
+        if (expected === "texture") {
+          checkFormat({ blob: file }, expected);
+          const extension = textureExtension({ blob: file });
+          const type2 = extension === "ktx2" ? "image/ktx2" : "application/octet-stream";
+          if (!file.size || /[\\/:?#\p{Cc}]/u.test(file.name) || canonicalType(file.type) && canonicalType(file.type) !== type2) {
+            throw rejectedAttachment();
+          }
+          if (!verifiedFiles.has(file)) {
+            try {
+              await bounded(async () => validateTexture(file, await readBytes(file.slice(0, 4096)), extension, readBytes));
+            } catch (error) {
+              if (error?.clipboardBudget) throw error;
+              throw rejectedAttachment("Export a self-contained 2D texture or choose PNG instead.");
+            }
+          }
+          return rememberVerified(file.type === type2 ? file : new File([file], file.name, { type: type2 }));
+        }
         if (!_clipboardIsMediaFileCandidate(file)) throw rejectedAttachment();
+        checkFormat({ blob: file }, expected);
+        if (/codecs\s*=/i.test(file.type) && !document.createElement("video").canPlayType(file.type)) throw rejectedAttachment();
         const hint = canonicalType(file.type) || _clipboardGetMimeTypeFromFilename(file.name);
         let type;
         try {
@@ -2966,7 +3117,8 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardParseSupportedUrl,
         _clipboardEnsureFilenameExtension
       } = require_media();
-      var { validateDownload, acceptsType, rememberVerified } = require_media_response();
+      var { validateDownload, acceptsType, rememberVerified, verifyLocalFile } = require_media_response();
+      var { checkFormat } = require_media_capabilities();
       function invalidResponse(expected, error, ordinaryLink = false) {
         return Object.assign(error, {
           clipboardPdfUrlNotPdf: expected === "PDF",
@@ -3038,6 +3190,7 @@ var FoundryPasteEaterRuntime = (() => {
         if (ambiguous && !checkPage) {
           throw invalidResponse(expected, new Error("Keep this link as text or choose a direct link to supported media."), true);
         }
+        checkFormat({ url }, expected);
         const controller = new AbortController();
         const abort = () => controller.abort();
         if (signal?.aborted) throw new Error("Paste canceled.");
@@ -3066,7 +3219,11 @@ var FoundryPasteEaterRuntime = (() => {
             throw new Error(`Failed to download pasted ${expected} URL (${response.status}). Check the file link.`);
           }
           filename = _clipboardGetFilenameFromUrl(response.url || url);
-          declared = _clipboardNormalizeMimeType(response.headers.get("content-type"));
+          const contentType = response.headers.get("content-type");
+          declared = _clipboardNormalizeMimeType(contentType);
+          if (/^(?:audio|video)\/.*codecs\s*=/i.test(contentType) && !document.createElement("video").canPlayType(contentType)) {
+            throw new Error("Unsupported recording codec. Export WAV or WebM and try again.");
+          }
           if (_clipboardIsManifestMimeType(declared)) throw new Error("Keep this stream or feed as a link. Choose a recording to upload.");
           if (declared.startsWith("text/") || declared === "application/xhtml+xml") {
             throw invalidResponse(expected, new Error("The link returned text instead of supported media. Copy a direct file URL."), ambiguous);
@@ -3079,6 +3236,9 @@ var FoundryPasteEaterRuntime = (() => {
         if (signal?.aborted) refuse("Attachment download canceled.");
         if (!blob.size) throw new Error("The downloaded file is empty.");
         try {
+          if (expected === "texture") {
+            return await verifyLocalFile(new File([blob], filename, { type: declared || blob.type }), expected);
+          }
           const type = await validateDownload(blob, declared, expected);
           if (!acceptsType(expected, type) && !(allowWebmAudio && type === "audio/webm")) {
             throw new Error("The downloaded file is incompatible with this target. Choose a matching file.");
@@ -3086,7 +3246,9 @@ var FoundryPasteEaterRuntime = (() => {
           if (signal?.aborted) throw new Error("Paste canceled.");
           const data = blob.slice(0, blob.size, type);
           const name = _clipboardEnsureFilenameExtension(filename || "pasted_file", data);
-          return rememberVerified(new File([data], name, { type }));
+          const file = new File([data], name, { type });
+          checkFormat({ blob: file }, type === "audio/webm" ? "audio" : expected);
+          return rememberVerified(file);
         } catch (error) {
           throw invalidResponse(expected, error);
         }
@@ -3102,9 +3264,11 @@ var FoundryPasteEaterRuntime = (() => {
       }
       async function _clipboardResolveImageInputBlob(input, options) {
         if (input?.blob || !input?.url) return input?.blob || null;
+        const companionBytes = input.companionBytes ?? input.fallbackBlob?.size;
+        if (options?.texture) return download(input.url, "texture", { signal: input.signal, companionBytes });
         return _clipboardFetchImageUrl(input.url, {
           ...options,
-          companionBytes: input.companionBytes ?? input.fallbackBlob?.size,
+          companionBytes,
           checkPage: input.checkPage,
           signal: input.signal,
           explicitMedia: Boolean(input.explicitMedia || input.fallbackBlob)
@@ -6735,6 +6899,7 @@ var FoundryPasteEaterRuntime = (() => {
         if (!_clipboardCanPopulateArtField(documentName, path)) return null;
         const picker = target.closest("file-picker[name]");
         const pickerType = picker?.getAttribute("type");
+        if (fieldName === "img" && pickerType && !["image", "imagevideo"].includes(pickerType)) return null;
         let tokenOptions;
         if (documentName === "Token" || path.startsWith("prototypeToken.")) {
           if (pickerType && !["image", "imagevideo"].includes(pickerType)) return null;
@@ -6768,6 +6933,8 @@ var FoundryPasteEaterRuntime = (() => {
         const pageDocument = app?.document || app?.object || null;
         const documentName = pageDocument?.documentName || null;
         if (documentName !== "JournalEntryPage" || pageDocument?.type !== "pdf" || app.isView) return null;
+        const pickerType = field.closest("file-picker")?.getAttribute("type");
+        if (pickerType && !["text", "pdf"].includes(pickerType)) return null;
         const entry = pageDocument.parent;
         if (entry?.pages?.get && entry.pages.get(pageDocument.id) !== pageDocument) return null;
         if (entry?.id && !entry.pack && game.journal?.get?.(entry.id) !== entry) return null;
@@ -6793,6 +6960,8 @@ var FoundryPasteEaterRuntime = (() => {
         const audioDocument = _clipboardGetAudioDocumentFromApp(app);
         const documentName = audioDocument?.documentName || audioDocument?.constructor?.documentName || null;
         if (!_clipboardCanPopulateAudioField(documentName, fieldName)) return null;
+        const pickerType = field.closest("file-picker")?.getAttribute("type");
+        if (pickerType && pickerType !== "audio") return null;
         return {
           field,
           ownerDocument: field.ownerDocument,
@@ -9456,6 +9625,7 @@ var FoundryPasteEaterRuntime = (() => {
   var require_file_choice = __commonJS({
     "src/paste/file-choice.js"(exports, module) {
       var { _clipboardGetTransferFile } = require_clipboard();
+      var { compatibleFormat, textureExtension } = require_media_capabilities();
       var {
         _clipboardGetMediaKind,
         _clipboardGetFilenameFromUrl,
@@ -9483,6 +9653,7 @@ var FoundryPasteEaterRuntime = (() => {
       function fileChoice(file, type, explicitAudioContext) {
         const unsupported = { name: file?.name, type: file?.type || type };
         if (!file?.size) return unsupported;
+        if (textureExtension({ blob: file })) return { kind: "texture", input: { blob: file } };
         const metadata = { filename: file.name, mimeType: type, explicitAudioContext };
         const pdf = _clipboardCoercePdfFile(file, metadata);
         if (pdf) return { kind: "pdf", input: { blob: pdf } };
@@ -9494,6 +9665,8 @@ var FoundryPasteEaterRuntime = (() => {
       function compatible({ kind, input }, { owner, context }) {
         if (!input || input.blob && !_clipboardHasCoreFileUploadPermissions()) return false;
         const mediaKind = kind === "media" && _clipboardGetMediaKind({ blob: input.blob, filename: input.blob?.name, src: input.url });
+        if (kind === "texture") return owner?.artFieldTarget && compatibleFormat(input, kind, owner.artFieldTarget);
+        if (!compatibleFormat(input, kind === "pdf" ? "PDF" : kind, kind === "media" ? owner?.artFieldTarget : null)) return false;
         if (owner?.isChatTarget) return _clipboardCanUseChatMedia();
         if (owner?.artFieldTarget) return owner.artFieldTarget.mediaKinds.includes(mediaKind);
         if (owner?.pdfFieldTarget) return kind === "pdf";
@@ -9933,6 +10106,8 @@ var FoundryPasteEaterRuntime = (() => {
   var require_art_fields = __commonJS({
     "src/paste/art-fields.js"(exports, module) {
       var { prepareVisualFile } = require_svg2();
+      var { checkFormat, textureExtension } = require_media_capabilities();
+      var { verifyLocalFile } = require_media_response();
       var {
         CLIPBOARD_IMAGE_UPLOAD_CONTEXT_DOCUMENT_ART
       } = require_constants();
@@ -9943,7 +10118,6 @@ var FoundryPasteEaterRuntime = (() => {
       } = require_diagnostics();
       var {
         _clipboardGetMediaKind,
-        _clipboardGetFileExtension,
         _clipboardGetFilenameExtension,
         _clipboardGetFilenameFromUrl,
         _clipboardIsGifMedia,
@@ -9981,16 +10155,11 @@ var FoundryPasteEaterRuntime = (() => {
         if (target.wildcard) {
           throw new Error("Turn off wildcard images before pasting a single prototype texture.");
         }
-        if (blob || url) {
-          const extension = blob ? _clipboardGetFileExtension(blob) : _clipboardGetFilenameExtension(_clipboardGetFilenameFromUrl(url));
-          const formats = mediaKind === "video" ? CONST.VIDEO_FILE_EXTENSIONS : CONST.IMAGE_FILE_EXTENSIONS;
-          if (blob && !mediaKind || ["basis", "ktx2"].includes(extension) || mediaKind && formats && !Array.isArray(formats) && !Object.hasOwn(formats, extension)) {
-            throw new Error("Choose an image or video supported by this Foundry picker.");
-          }
-        }
-        if (mediaKind && !mediaKinds.includes(mediaKind)) {
+        const texture = textureExtension({ blob, url });
+        if (!texture && mediaKind && !mediaKinds.includes(mediaKind)) {
           throw new Error(`The focused ${fieldName} field does not support pasted ${mediaKind} media.`);
         }
+        if (blob || url) checkFormat({ blob, url }, texture ? "texture" : "media", target);
       }
       async function _clipboardHandleArtFieldImageInput(imageInput, target) {
         if (!_clipboardCanUseCanvasMedia()) return false;
@@ -9999,6 +10168,7 @@ var FoundryPasteEaterRuntime = (() => {
         const destination = _clipboardGetUploadDestination({
           uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_DOCUMENT_ART
         });
+        const texture = textureExtension(imageInput);
         let fieldValue = null;
         let mediaKind = _clipboardGetMediaKind({ src: imageInput?.url, filename: imageInput?.blob?.name, mimeType: imageInput?.blob?.type });
         try {
@@ -10006,21 +10176,21 @@ var FoundryPasteEaterRuntime = (() => {
           if (!_clipboardHasCoreFileUploadPermissions()) {
             throw _clipboardWrapStoragePermissionError(new Error("Upload permission denied"), destination, "upload media");
           }
-          let blob = await _clipboardResolveImageInputBlob(imageInput);
+          let blob = await _clipboardResolveImageInputBlob(imageInput, { texture });
           if (!blob) return false;
           mediaKind = _clipboardGetMediaKind({ blob, filename: blob.name });
           _clipboardCheckArtField(artFieldTarget, mediaKind, blob);
-          blob = await prepareVisualFile(blob);
+          blob = texture ? await verifyLocalFile(blob, "texture") : await prepareVisualFile(blob);
           if (!blob) return false;
           if (_clipboardFieldRequiresStaticTexture(artFieldTarget.fieldName) && _clipboardIsGifMedia({ blob, filename: blob?.name, mimeType: blob?.type })) {
             blob = await _clipboardConvertGifToStaticPng(blob);
             mediaKind = _clipboardGetMediaKind({ blob, filename: blob.name }) || mediaKind;
           }
-          _clipboardCheckArtField(artFieldTarget, mediaKind);
+          _clipboardCheckArtField(artFieldTarget, mediaKind, blob);
           require_budgets().checkOutput(blob);
           await _clipboardCreateFolderIfMissing(destination);
-          _clipboardCheckArtField(artFieldTarget, mediaKind);
-          const uploadPath = await _clipboardUploadBlob(blob, destination);
+          _clipboardCheckArtField(artFieldTarget, mediaKind, blob);
+          const uploadPath = await _clipboardUploadBlob(blob, destination, texture ? { coerceMedia: false, expected: "texture" } : {});
           fieldValue = _clipboardCreateFreshMediaPath(uploadPath);
         } catch (error) {
           const directMediaUrlFailure = _clipboardGetBlockedDirectMediaUrlError(imageInput, error);
@@ -10403,6 +10573,7 @@ var FoundryPasteEaterRuntime = (() => {
       } = require_diagnostics();
       var {
         _clipboardExtractImageInputFromDataTransfer,
+        _clipboardGetTransferFile,
         _clipboardExtractAudioInputFromDataTransfer,
         _clipboardExtractPdfInputFromDataTransfer,
         _clipboardExtractTextInputFromDataTransfer,
@@ -10815,9 +10986,11 @@ var FoundryPasteEaterRuntime = (() => {
           return;
         }
         if (isCanvasTarget && !_clipboardCanHandleCanvasGesture()) return;
-        const imageInput = _clipboardExtractImageInputFromDataTransfer(event.clipboardData);
+        const { textureExtension } = require_media_capabilities();
+        const file = artFieldTarget && (event.clipboardData?.files?.[0] || _clipboardGetTransferFile(Array.from(event.clipboardData?.items || []).find((item) => item.kind === "file")));
+        const imageInput = file && textureExtension({ blob: file }) ? { blob: file } : _clipboardExtractImageInputFromDataTransfer(event.clipboardData);
         if (protectedLink(imageInput)) return;
-        if (artFieldTarget && imageInput?.url && !imageInput.explicitMedia && !imageInput.fallbackBlob && /^https?:/i.test(imageInput.url) && !_clipboardGetMediaKind({ src: imageInput.url })) return;
+        if (artFieldTarget && imageInput?.url && !imageInput.explicitMedia && !imageInput.fallbackBlob && /^https?:/i.test(imageInput.url) && !_clipboardGetMediaKind({ src: imageInput.url }) && !textureExtension(imageInput)) return;
         const plainLink = context && imageInput?.url && /^https?:/i.test(imageInput.url) && !imageInput.explicitMedia && !imageInput.fallbackBlob && !_clipboardGetMediaKind({ src: imageInput.url }) && (!_clipboardCanUseCanvasMedia() || !_clipboardCanPasteToContext(context) || !_clipboardHasCoreFileUploadPermissions());
         if (imageInput && !plainLink) {
           if (!isCanvasTarget && !isChatTarget && !artFieldTarget) return;

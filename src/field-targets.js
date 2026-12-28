@@ -215,6 +215,7 @@ function _clipboardGetFocusedArtFieldTarget(target = document.activeElement) {
   if (!_clipboardCanPopulateArtField(documentName, path)) return null;
   const picker = target.closest("file-picker[name]");
   const pickerType = picker?.getAttribute("type");
+  if (fieldName === "img" && pickerType && !["image", "imagevideo"].includes(pickerType)) return null;
   let tokenOptions;
   if (documentName === "Token" || path.startsWith("prototypeToken.")) {
     if (pickerType && !["image", "imagevideo"].includes(pickerType)) return null;
@@ -255,6 +256,8 @@ function _clipboardGetFocusedPdfFieldTarget(target = document.activeElement) {
   const pageDocument = app?.document || app?.object || null;
   const documentName = pageDocument?.documentName || null;
   if (documentName !== "JournalEntryPage" || pageDocument?.type !== "pdf" || app.isView) return null;
+  const pickerType = field.closest("file-picker")?.getAttribute("type");
+  if (pickerType && !["text", "pdf"].includes(pickerType)) return null;
   const entry = pageDocument.parent;
   if (entry?.pages?.get && entry.pages.get(pageDocument.id) !== pageDocument) return null;
   if (entry?.id && !entry.pack && game.journal?.get?.(entry.id) !== entry) return null;
@@ -286,6 +289,8 @@ function _clipboardGetFocusedAudioFieldTarget(target = document.activeElement) {
   const audioDocument = _clipboardGetAudioDocumentFromApp(app);
   const documentName = audioDocument?.documentName || audioDocument?.constructor?.documentName || null;
   if (!_clipboardCanPopulateAudioField(documentName, fieldName)) return null;
+  const pickerType = field.closest("file-picker")?.getAttribute("type");
+  if (pickerType && pickerType !== "audio") return null;
 
   return {
     field,

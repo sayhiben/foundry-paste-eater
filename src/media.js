@@ -28,6 +28,8 @@ function _clipboardNormalizeAudioExtension(extension) {
 function _clipboardGetFileExtension(blob) {
   const normalizedMimeType = _clipboardNormalizeMimeType(blob?.type);
   const extension = _clipboardGetFilenameExtension(blob?.name);
+  if (normalizedMimeType === "image/tiff") return "tiff";
+  if (normalizedMimeType === "image/jpg") return "jpg";
   if (_clipboardIsMediaMimeType(normalizedMimeType)) {
     // Preserve compatible aliases such as .jpeg or .m4v. A mismatched suffix
     // would send the stored path to the wrong chat renderer.
@@ -265,7 +267,7 @@ function _clipboardCoerceMediaFile(blob, {filename = "", mimeType = ""} = {}) {
     return blob;
   }
 
-  return new File([typedBlob], resolvedFilename, {type: resolvedMimeType});
+  return new File([typedBlob], resolvedFilename, {type: typedBlob.type});
 }
 
 function _clipboardCoercePdfFile(blob, {filename = "", mimeType = ""} = {}) {

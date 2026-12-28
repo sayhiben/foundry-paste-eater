@@ -284,34 +284,42 @@ test("creates and opens a PDF Journal note when a PDF is pasted on canvas", asyn
   }
 });
 
-test("creates a standalone note when a non-media URL is pasted on canvas", async ({foundryPage: page}, testInfo) => {
+test("CA05 URL01 creates a standalone note when a non-media URL is pasted on canvas", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
+  const host = "https://example.org/**";
+  let requests = 0;
+  let uploads = 0;
+  const observe = request => {
+    if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/upload")) uploads++;
+  };
+  page.on("request", observe);
   try {
-    const url = `https://example.com/${run.runId}`;
-    const mouse = await getSafeCanvasPoint(page, 5);
-    await focusCanvas(page);
-    await setCanvasMousePosition(page, mouse);
-    await page.evaluate(() => {
-      canvas.tiles.activate();
-      canvas.tokens.releaseAll();
-      canvas.tiles.releaseAll();
+    await page.route(host, route => {
+      requests++;
+      return route.abort();
     });
-
-    const before = await getStateSnapshot(page);
-    await dispatchTextPaste(page, {
-      targetSelector: ".game",
-      text: url,
-      mimeType: "text/plain",
-    });
-
-    await expect.poll(async () => (await getStateSnapshot(page)).notes.length).toBe(before.notes.length + 1);
-    await expect.poll(async () => (await getStateSnapshot(page)).journals.length).toBe(before.journals.length + 1);
-    const after = await getStateSnapshot(page);
-    const [journal] = getNewDocuments(before, after, "journals");
-
-    expect(after.tiles.length).toBe(before.tiles.length);
-    expect(journal.pages[0].content).toContain(url);
+    await page.evaluate(() => canvas.tiles.activate());
+    for (const path of ["article", "stats.csv", "data.json"]) {
+      // The fixture's unique folder also identifies its Journals for cleanup.
+      const url = `https://example.org/${run.uploadFolder}/${path}`;
+      await releaseAllControlledPlaceables(page);
+      await focusCanvas(page);
+      await setCanvasMousePosition(page, await getSafeCanvasPoint(page, 5));
+      const before = await getStateSnapshot(page);
+      expect(await dispatchTextPaste(page, {targetSelector: ".game", text: url})).toBe(true);
+      await expect.poll(async () => (await getStateSnapshot(page)).notes.length).toBe(before.notes.length + 1);
+      const after = await getStateSnapshot(page);
+      const journals = getNewDocuments(before, after, "journals");
+      expect(journals).toHaveLength(1);
+      expect(journals[0].pages[0].content).toContain(url);
+      expect(getNewDocuments(before, after, "notes")[0].entryId).toBe(journals[0].id);
+      expect(after.tiles).toEqual(before.tiles);
+      expect(after.tokens).toEqual(before.tokens);
+    }
+    expect([requests, uploads]).toEqual([0, 0]);
   } finally {
+    page.off("request", observe);
+    await page.unroute(host);
     await cleanupClipboardRun(page, run);
   }
 });

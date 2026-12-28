@@ -16,7 +16,7 @@ function _clipboardParseClipboardHtml(html) {
 
 function _clipboardGetTransferFile(item) {
   try {
-    return item.getAsFile?.() || null;
+    return item?.getAsFile?.() || null;
   } catch {
     // A virtual item may describe a file without granting access to its bytes.
     return null;
