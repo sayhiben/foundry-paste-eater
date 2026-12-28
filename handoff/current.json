@@ -4,10 +4,10 @@
     "name": "foundry-paste-eater",
     "module_id": "foundry-paste-eater",
     "repo_path": ".",
-    "foundry_target": "v13-v14.359"
+    "foundry_target": "v13-v14.371"
   },
   "conversation": {
-    "intent": "Long-running coding, testing, support, release, CI-hardening, V14 compatibility, unreleased PDF paste support, and unreleased audio paste support thread for Foundry Paste Eater.",
+    "intent": "Maintain Foundry Paste Eater after publishing 1.4.1 with verified support for Foundry 14.371.",
     "tags": {
       "domain": [
         "foundry",
@@ -31,8 +31,7 @@
         "post-release",
         "handoff",
         "design-review",
-        "code-review",
-        "unreleased-development"
+        "code-review"
       ],
       "platform": [
         "foundry-v13",
@@ -41,7 +40,8 @@
         "finder",
         "chromium",
         "firefox",
-        "github-actions"
+        "github-actions",
+        "windows"
       ],
       "product": [
         "selected-token-modes",
@@ -85,87 +85,44 @@
   ],
   "repo_state": {
     "branch": "main",
-    "package_version": "1.3.1",
-    "latest_tag": "1.3.1",
-    "head_commit": "219eb0f",
-    "head_commit_subject": "Add PDF paste support",
-    "worktree_clean": false,
-    "modified_files": [
-      "CHANGELOG.md",
-      "README.md",
-      "TESTING.md",
-      "foundry-paste-eater.css",
-      "foundry-paste-eater.js",
-      "module.json",
-      "package.json",
-      "src/chat.js",
-      "src/clipboard.js",
-      "src/constants.js",
-      "src/field-targets.js",
-      "src/index.js",
-      "src/media.js",
-      "src/paste/chat-media.js",
-      "src/paste/scene-tools.js",
-      "src/settings/schema.js",
-      "src/storage/destination.js",
-      "src/storage/remote-url.js",
-      "src/storage/upload.js",
-      "src/support/media-audit.js",
-      "src/support/readiness.js",
-      "src/ui/chat.js",
-      "src/ui/paste-events.js",
-      "src/ui/scene-controls.js",
-      "src/workflows.js",
-      "test/playwright/helpers/core.js",
-      "test/playwright/smoke.art-fields.spec.js",
-      "test/playwright/smoke.canvas-media.spec.js",
-      "test/playwright/smoke.chat.spec.js",
-      "test/shared/behavior-scenarios.js",
-      "test/unit/diagnostics.spec.js",
-      "test/unit/field-targets.spec.js",
-      "test/unit/journal-and-upload.spec.js",
-      "test/unit/media-helpers.spec.js",
-      "test/unit/runtime/core.js",
-      "test/unit/runtime/documents.js",
-      "test/unit/support.spec.js",
-      "test/unit/ui-and-hooks.spec.js",
-      "test/unit/workflows.spec.js"
-    ],
-    "untracked_paths": [
-      "src/paste/audio-workflows.js",
-      "test/assets/test-audio.wav"
-    ],
-    "note": "Non-handoff repo state is intentionally dirty with unreleased audio paste support work on top of 219eb0f (Add PDF paste support). PDF paste support is now committed in 219eb0f. No new release has been created for this audio work. Handoff snapshot files under handoff/ remain excluded from repo-state parity checks."
+    "package_version": "1.4.1",
+    "latest_tag": "1.4.1",
+    "head_commit": "907a94a",
+    "head_commit_subject": "Release 1.4.1",
+    "worktree_clean": true,
+    "modified_files": [],
+    "untracked_paths": [],
+    "note": "The release commit includes the compatibility update, test harness changes, documentation and version bump. The generated runtime is unchanged."
   },
   "release_state": {
-    "released_version": "1.3.1",
-    "release_commit": "96868de",
-    "release_title": "Foundry Paste Eater 1.3.1",
-    "release_url": "https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.3.1",
+    "released_version": "1.4.1",
+    "release_commit": "907a94a",
+    "release_title": "Foundry Paste Eater 1.4.1",
+    "release_url": "https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.4.1",
     "manifest_url": "https://github.com/sayhiben/foundry-paste-eater/releases/latest/download/module.json",
-    "download_url": "https://github.com/sayhiben/foundry-paste-eater/releases/download/1.3.1/foundry-paste-eater_1.3.1.zip",
-    "post_release_note": "The release is published, the release commit CI run passed, and no functional post-release blocker is known from the V14 validation pass."
+    "download_url": "https://github.com/sayhiben/foundry-paste-eater/releases/download/1.4.1/foundry-paste-eater_1.4.1.zip",
+    "post_release_note": "Published Foundry Paste Eater 1.4.1 for Foundry 13 and 14 with 14.371 verified. The public installation manifest and ZIP matched the local release files by SHA-256."
   },
   "validation_state": {
     "latest_local_release_pass": {
-      "command": "npm run verify:release",
+      "command": "Individual release checks with npm.cmd and Git Bash on Windows",
       "lint": "passed",
-      "unit_tests": "641 passed",
+      "unit_tests": "648 passed",
       "typecheck": "passed",
-      "build_runtime": "passed via copy step",
+      "build_runtime": "passed",
       "verify_bundle": "passed",
-      "copy_package_zip": "copy step passed; zip was not created",
-      "smoke": "skipped because no reachable local Foundry runtime was found at http://127.0.0.1:30000",
-      "verify_release": "passed",
-      "foundry_target": "not reached in this environment",
-      "note": "This release gate was run for unreleased audio paste support on top of committed PDF paste support; it did not create a release."
+      "copy_package_zip": "passed, all 10 packaged files matched the checkout",
+      "smoke": "The full Foundry 14.371 suite passed 96 cases with four macOS Finder skips before the version bump. On 1.4.1 all three targeted checks passed for defaults, canvas paste and live S3 upload. Cleanup left the S3 test prefix empty.",
+      "verify_release": "The wrapper failed to spawn npm on Windows (ENOENT). Ran the checks individually.",
+      "foundry_target": "14.371",
+      "note": "Published Foundry Paste Eater 1.4.1 for Foundry 13 and 14 with 14.371 verified. The public installation manifest and ZIP matched the local release files by SHA-256."
     },
     "latest_local_unit": {
-      "tests_passed": 641,
+      "tests_passed": 648,
       "coverage": {
-        "statements": 99.61,
+        "statements": 99.59,
         "functions": 100,
-        "branches": 85.42
+        "branches": 85.6
       }
     },
     "latest_manual_v14_exercises": [
@@ -175,12 +132,12 @@
     ],
     "latest_handoff_validation": {
       "script": "npm run handoff:validate",
-      "status": "passed after the 30014 live-smoke handoff refresh"
+      "status": "passed for 1.4.1"
     },
     "ci": {
-      "latest_successful_run": 24157148547,
+      "latest_successful_run": 52220764431,
       "latest_status": "success",
-      "latest_head_commit": "96868de",
+      "latest_head_commit": "907a94a",
       "historical_coverage_margin_fix_commit": "f5ac610",
       "historical_handoff_validator_lint_fix_commit": "2dd3643"
     },
@@ -233,6 +190,12 @@
       "selector_fix": "The first live smoke run surfaced a Playwright selector ambiguity in test/playwright/smoke.canvas-media.spec.js; the Ambient sound dialog button selector now uses exact: true.",
       "release_created": false,
       "note": "This was a standalone live Foundry V14 smoke run for unreleased audio paste support, not a new release."
+    },
+    "latest_foundry_14_371": {
+      "system": "Universal Tabletop System 1.2.1",
+      "browser": "Chrome 159",
+      "world": "paste-eater-qa",
+      "result": "The final Chrome 159 run on Foundry 14.371 passed 96 of 100 Playwright cases with four macOS Finder skips and zero failures. The S3 test verified the upload, rendered texture and object metadata. The QA prefix was empty after cleanup. Packaging passed via Git Bash."
     }
   },
   "decisions": [
@@ -315,6 +278,10 @@
     {
       "type": "decision",
       "summary": "No audio Journal page type is added for this release path; canvas audio uses AmbientSound and playlist audio uses PlaylistSound."
+    },
+    {
+      "type": "testing",
+      "summary": "Select installed Chrome through PW_CHROMIUM_CHANNEL for Foundry 14.371. The pinned Chromium 145 is below the minimum of 146."
     }
   ],
   "implemented_changes": [
@@ -354,18 +321,16 @@
     "PlaylistSound add/update behavior, including fallback creation/reuse of a Pasted Audio playlist when only the playlist UI context is known",
     "Focused audio document field handling for PlaylistSound.path, AmbientSound.path, and ChatMessage.sound without hijacking arbitrary path/src fields",
     "Support/audit/readiness/docs updates for AmbientSound.path, PlaylistSound.path, ChatMessage.sound, chat audio-card references, and audio upload organization",
-    "Audio unit coverage, Playwright smoke coverage, a valid WAV fixture, and regenerated runtime artifact"
+    "Audio unit coverage, Playwright smoke coverage, a valid WAV fixture, and regenerated runtime artifact",
+    "Updated the verified build to 14.371 and adapted the test harness to the join form, Windows Chrome rendering, organized player uploads and current Actor sheets."
   ],
   "open_threads": [
+    "Track feedback and issues for 1.4.1.",
     "Possible future setting: only allow token replacement for tokens owned by the user.",
     "Possible future feature: scene drag/drop from Finder or Explorer.",
     "Possible future experiment: optional GIF to WebM conversion for canvas uploads.",
-    "Post-release watch: monitor 1.3.1 user feedback, CI, and release asset health; no known functional blocker is open from this validation pass.",
     "Possible future PDF enhancements: compendium curation/export, deduplication, page-range links, stronger thumbnail generation through bundled PDF.js, and text extraction.",
-    "Possible future Codex Skills or multi-agent review workflow for specialized review perspectives after the PDF review path is closed.",
-    "Audio support is implemented and has passed local validation plus live Foundry V14 smoke against http://127.0.0.1:30014.",
-    "Audio support remains unreleased; review, commit, and release planning are still pending.",
-    "PDF support is committed in 219eb0f but remains unreleased as part of the next release train with audio support."
+    "Possible future Codex Skills or multi-agent review workflow for specialized review perspectives after the PDF review path is closed."
   ],
   "files_to_read": [
     "AGENTS.md",
@@ -406,26 +371,20 @@
     "test/assets/test-audio.wav"
   ],
   "recent_commands": [
+    "npm ci",
     "npm run lint",
     "npm test",
     "npm run typecheck",
-    "npm run build:runtime",
     "npm run verify:bundle",
-    "git diff --check",
-    "node scripts/verify-release.js via npm run verify:release",
-    "git status --porcelain -- . :(exclude)handoff",
-    "node -e/fetch reachability check for http://127.0.0.1:30000",
-    "curl -I --max-time 5 http://127.0.0.1:30014/",
-    "FOUNDRY_URL=http://127.0.0.1:30014 npm run test:smoke",
-    "FOUNDRY_URL=http://127.0.0.1:30014 npx playwright test test/playwright/smoke.canvas-media.spec.js -g \"pastes audio as an AmbientSound on the canvas\"",
-    "FOUNDRY_URL=http://127.0.0.1:30014 npm run test:smoke",
+    "npm run copy",
+    "npm run test:smoke",
+    "npm run zip",
+    "git push origin main",
+    "git push origin refs/tags/1.4.1",
+    "gh release view 1.4.1 --repo sayhiben/foundry-paste-eater",
     "npm run handoff:validate"
   ],
   "recent_turns": [
-    {
-      "speaker": "user",
-      "summary": "Asked to continue previous compatibility efforts and first review the latest handoff documents."
-    },
     {
       "speaker": "user",
       "summary": "Asked for a deep Foundry audio research and design plan covering playlist, canvas, chat, fields, and context-sensitive audio paste behavior."
@@ -437,6 +396,34 @@
     {
       "speaker": "user",
       "summary": "Reported a Foundry runtime at port 30014 and asked to run the Playwright smoke suite."
+    },
+    {
+      "speaker": "user",
+      "summary": "Clone the latest sayhiben checkout."
+    },
+    {
+      "speaker": "user",
+      "summary": "Install dependencies for the latest stable Foundry."
+    },
+    {
+      "speaker": "user",
+      "summary": "Register the local server and keep the key outside the repository."
+    },
+    {
+      "speaker": "user",
+      "summary": "Set up the test world and run the full suite on 14.371."
+    },
+    {
+      "speaker": "user",
+      "summary": "Use the signed-in AWS account for the live storage test."
+    },
+    {
+      "speaker": "user",
+      "summary": "Keep the AWS test setup available locally for future sessions."
+    },
+    {
+      "speaker": "user",
+      "summary": "Commit and push the changes to sayhiben and publish 1.4.1."
     }
   ],
   "summary_lineage": [
@@ -489,6 +476,16 @@
       "id": "handoff-audio-live-smoke-30014",
       "kind": "unreleased-development-validation-refresh",
       "note": "This refresh records the follow-up live Foundry smoke pass against http://127.0.0.1:30014 and the exact-button selector fix for the AmbientSound prompt smoke test."
+    },
+    {
+      "id": "foundry-14-371-windows",
+      "kind": "live-validation",
+      "note": "The final Chrome 159 run on Foundry 14.371 passed 96 of 100 Playwright cases with four macOS Finder skips and zero failures. The S3 test verified the upload, rendered texture and object metadata. The QA prefix was empty after cleanup. Packaging passed via Git Bash."
+    },
+    {
+      "id": "release-1.4.1",
+      "kind": "release",
+      "note": "Published Foundry Paste Eater 1.4.1 for Foundry 13 and 14 with 14.371 verified. The public installation manifest and ZIP matched the local release files by SHA-256."
     }
   ],
   "compaction_protocol": {
@@ -503,5 +500,5 @@
       "Preserve facts, decisions, preferences, open questions, and risks as distinct categories."
     ]
   },
-  "resume_prompt": "Resume from main at commit 219eb0f (Add PDF paste support) with a deliberately dirty non-handoff worktree containing unreleased audio paste support on top of committed PDF paste support. Do not assume a new release was created: release_state remains 1.3.1. Start by checking git status and reviewing src/paste/audio-workflows.js, src/clipboard.js, src/media.js, src/chat.js, src/field-targets.js, src/storage/upload.js, src/storage/remote-url.js, src/ui/paste-events.js, and the audio unit/smoke tests. The audio work passed lint, unit coverage, typecheck, bundle parity, git diff --check, and npm run verify:release locally; standalone live Foundry smoke then passed against http://127.0.0.1:30014 with 98 passed and 1 skipped after fixing an exact-button selector in test/playwright/smoke.canvas-media.spec.js. If you edit handoff files again, append to handoff/history.ndjson and run npm run handoff:validate."
+  "resume_prompt": "Read AGENTS.md and the handoff snapshots, then inspect git status. Version 1.4.1 is published. The Windows Foundry 14.371 QA server loads the checkout through a junction."
 }
