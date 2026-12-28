@@ -145,10 +145,9 @@ async function _clipboardAppendTextToPage(page, text) {
   return page;
 }
 
-async function _clipboardAppendPdfPageToSceneNote(noteDocument, pdfData, writtenPages = new Map(), beforePin) {
-  const name = pdfData.name || noteDocument?.text || noteDocument?.name || "Pasted PDF";
-  const {entry} = _clipboardGetSceneNoteEntryAndPage(noteDocument);
-  const key = entry || noteDocument;
+async function _clipboardWritePdfPage(document, link, pdfData, name, writtenPages) {
+  const {entry} = _clipboardGetSceneNoteEntryAndPage(link);
+  const key = entry || document;
   let target = writtenPages.get(key);
   if (!target) {
     if (entry) {
@@ -165,6 +164,35 @@ async function _clipboardAppendPdfPageToSceneNote(noteDocument, pdfData, written
     writtenPages.set(key, target);
   }
 
+  return target;
+}
+
+async function _clipboardAttachPlaceablePdf(document, pdfData, writtenPages, beforePin) {
+  const link = _clipboardGetAssociatedTextNoteData(document);
+  const target = await _clipboardWritePdfPage(document, link, pdfData, pdfData.name, writtenPages);
+  beforePin(target);
+  // A handout is an additional page. Don't redirect the existing pin or
+  // overwrite the page ID where later prose needs to continue.
+  if (link?.noteId && canvas.scene.notes.get(link.noteId)) return;
+  const {entry, page} = target;
+  const pageId = entry.pages.get(link?.pageId)?.id || page.id;
+  const [pin] = await canvas.scene.createEmbeddedDocuments("Note", [
+    _clipboardCreateSceneNoteData({
+      entryId: entry.id, pageId,
+      position: _clipboardGetAssociatedNotePosition(document),
+      text: (document.name || document.documentName) + " Notes",
+    }),
+  ]);
+  beforePin(target);
+  if (!pin?.id) throw new Error("The linked handout needs a scene Note.");
+  await document.setFlag(CLIPBOARD_IMAGE_MODULE_ID, CLIPBOARD_IMAGE_TEXT_NOTE_FLAG, {
+    entryId: entry.id, pageId, noteId: pin.id,
+  });
+}
+
+async function _clipboardAppendPdfPageToSceneNote(noteDocument, pdfData, writtenPages = new Map(), beforePin) {
+  const name = pdfData.name || noteDocument?.text || noteDocument?.name || "Pasted PDF";
+  const target = await _clipboardWritePdfPage(noteDocument, noteDocument, pdfData, name, writtenPages);
   beforePin?.(target);
   await noteDocument.update({
     entryId: target.entry.id,
@@ -406,5 +434,6 @@ module.exports = {
   _clipboardAppendTextToSceneNote,
   _clipboardCreateStandaloneTextNote,
   _clipboardAppendPdfPageToSceneNote,
+  _clipboardAttachPlaceablePdf,
   _clipboardCreateStandalonePdfNote,
 };

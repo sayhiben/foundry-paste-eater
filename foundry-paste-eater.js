@@ -7380,10 +7380,9 @@ var FoundryPasteEaterRuntime = (() => {
         });
         return page;
       }
-      async function _clipboardAppendPdfPageToSceneNote(noteDocument, pdfData, writtenPages = /* @__PURE__ */ new Map(), beforePin) {
-        const name = pdfData.name || noteDocument?.text || noteDocument?.name || "Pasted PDF";
-        const { entry } = _clipboardGetSceneNoteEntryAndPage(noteDocument);
-        const key = entry || noteDocument;
+      async function _clipboardWritePdfPage(document2, link, pdfData, name, writtenPages) {
+        const { entry } = _clipboardGetSceneNoteEntryAndPage(link);
+        const key = entry || document2;
         let target = writtenPages.get(key);
         if (!target) {
           if (entry) {
@@ -7399,6 +7398,34 @@ var FoundryPasteEaterRuntime = (() => {
           }
           writtenPages.set(key, target);
         }
+        return target;
+      }
+      async function _clipboardAttachPlaceablePdf(document2, pdfData, writtenPages, beforePin) {
+        const link = _clipboardGetAssociatedTextNoteData(document2);
+        const target = await _clipboardWritePdfPage(document2, link, pdfData, pdfData.name, writtenPages);
+        beforePin(target);
+        if (link?.noteId && canvas.scene.notes.get(link.noteId)) return;
+        const { entry, page } = target;
+        const pageId = entry.pages.get(link?.pageId)?.id || page.id;
+        const [pin] = await canvas.scene.createEmbeddedDocuments("Note", [
+          _clipboardCreateSceneNoteData({
+            entryId: entry.id,
+            pageId,
+            position: _clipboardGetAssociatedNotePosition(document2),
+            text: (document2.name || document2.documentName) + " Notes"
+          })
+        ]);
+        beforePin(target);
+        if (!pin?.id) throw new Error("The linked handout needs a scene Note.");
+        await document2.setFlag(CLIPBOARD_IMAGE_MODULE_ID, CLIPBOARD_IMAGE_TEXT_NOTE_FLAG, {
+          entryId: entry.id,
+          pageId,
+          noteId: pin.id
+        });
+      }
+      async function _clipboardAppendPdfPageToSceneNote(noteDocument, pdfData, writtenPages = /* @__PURE__ */ new Map(), beforePin) {
+        const name = pdfData.name || noteDocument?.text || noteDocument?.name || "Pasted PDF";
+        const target = await _clipboardWritePdfPage(noteDocument, noteDocument, pdfData, name, writtenPages);
         beforePin?.(target);
         await noteDocument.update({
           entryId: target.entry.id,
@@ -7610,6 +7637,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardAppendTextToSceneNote,
         _clipboardCreateStandaloneTextNote,
         _clipboardAppendPdfPageToSceneNote,
+        _clipboardAttachPlaceablePdf,
         _clipboardCreateStandalonePdfNote
       };
     }
@@ -8375,6 +8403,7 @@ var FoundryPasteEaterRuntime = (() => {
           const link = document2.documentName === "Note" ? document2 : _clipboardGetAssociatedTextNoteData(document2);
           const { entry, page } = _clipboardGetSceneNoteEntryAndPage(link);
           const { entryId, pageId, noteId } = link || {};
+          const ownership = JSON.stringify(entry?.ownership);
           const parent = document2.parent;
           const pin = noteId && scene.notes.get(noteId);
           const pinEntryId = pin?.entryId;
@@ -8382,7 +8411,7 @@ var FoundryPasteEaterRuntime = (() => {
           return () => {
             const current = document2.documentName === "Note" ? document2 : _clipboardGetAssociatedTextNoteData(document2);
             const destination = _clipboardGetSceneNoteEntryAndPage(current);
-            if (current?.entryId !== entryId || current?.pageId !== pageId || current?.noteId !== noteId || destination.entry !== entry || destination.page !== page || noteId && scene.notes.get(noteId) !== pin || pin?.entryId !== pinEntryId || pin?.pageId !== pinPageId || document2.parent !== parent || parent && parent !== scene || scene.getEmbeddedDocument && scene.getEmbeddedDocument(document2.documentName, document2.id) !== document2) {
+            if (current?.entryId !== entryId || current?.pageId !== pageId || current?.noteId !== noteId || destination.entry !== entry || destination.page !== page || JSON.stringify(entry?.ownership) !== ownership || noteId && scene.notes.get(noteId) !== pin || pin?.entryId !== pinEntryId || pin?.pageId !== pinPageId || document2.parent !== parent || parent && parent !== scene || scene.getEmbeddedDocument && scene.getEmbeddedDocument(document2.documentName, document2.id) !== document2) {
               throw new Error("A selected document or its Journal destination changed during paste.");
             }
             checkDocument(document2);
@@ -8850,6 +8879,8 @@ var FoundryPasteEaterRuntime = (() => {
       } = require_settings();
       var {
         _clipboardAppendPdfPageToSceneNote,
+        _clipboardAttachPlaceablePdf,
+        _clipboardGetAssociatedTextNoteData,
         _clipboardCreatePdfJournalEntry,
         _clipboardCreateStandalonePdfNote
       } = require_notes();
@@ -9041,8 +9072,56 @@ var FoundryPasteEaterRuntime = (() => {
       function _clipboardCanPastePdfToCanvasContext(context, selectedNoteDocuments) {
         if (!_clipboardIsCurrentCanvasContext(context)) return false;
         if (context?.requireCanvasFocus && !_clipboardHasCanvasFocus()) return false;
-        if (selectedNoteDocuments.length) return true;
+        if (selectedNoteDocuments.length || selectedPdfObjects(context).length) return true;
         return _clipboardIsMouseWithinCanvas(context?.mousePos);
+      }
+      function selectedPdfObjects(context) {
+        const target = context?.replacementTarget;
+        if (!["Token", "Tile"].includes(target?.documentName)) return [];
+        return target.selectedDocuments || target.documents || [];
+      }
+      function checkHandoutTarget(document2) {
+        if (document2.locked || !_clipboardCanUserModifyDocument(document2)) {
+          throw new Error("Every selected Token or Tile must be editable to attach a handout.");
+        }
+        const link = _clipboardGetAssociatedTextNoteData(document2);
+        if (!link) _clipboardRequireJournalCreation();
+        else if (!link.entryId || !_clipboardCanUserModifyDocument(game.journal.get(link.entryId))) {
+          throw new Error("A linked Journal is missing or cannot be updated.");
+        }
+        const pin = link?.noteId && canvas.scene.notes.get(link.noteId);
+        if (!pin) _clipboardRequireNoteCreation();
+        else if (pin.entryId !== link.entryId || pin.locked || !_clipboardCanUserModifyDocument(pin)) {
+          throw new Error("Check each linked Note and its Journal before attaching the PDF.");
+        }
+      }
+      function chooseHandoutDestination(documents, context) {
+        if (typeof globalThis.Dialog !== "function") return null;
+        const count = documents.length;
+        const kind = context.replacementTarget.documentName;
+        const links = documents.map((doc) => _clipboardGetAssociatedTextNoteData(doc)?.entryId).filter(Boolean);
+        const existing = new Set(links).size;
+        const created = count - links.length;
+        const standalone = _clipboardIsMouseWithinCanvas(context.mousePos);
+        const scope = [
+          existing && "Add one page per linked Journal (" + existing + "). Existing access stays unchanged.",
+          created && "Create a linked Journal and Note for each unlinked object (" + created + ").",
+          standalone && "A separate handout creates one independent Journal and Note at the pointer.",
+          (created || standalone) && "<strong>New Journals give all players Observer access, including to future text pages.</strong>"
+        ].filter(Boolean);
+        return new Promise((resolve) => {
+          new globalThis.Dialog({
+            title: "Attach PDF handout",
+            content: "<p>" + count + " selected " + kind + (count === 1 ? "" : "s") + "</p><p>" + scope.join("</p><p>") + "</p>",
+            buttons: {
+              attach: { label: count === 1 ? "Attach to " + kind : "Attach to all", callback: () => resolve("attach") },
+              ...standalone && { separate: { label: "Create separately", callback: () => resolve("separate") } },
+              cancel: { label: "Cancel", callback: () => resolve(null) }
+            },
+            default: count === 1 && existing ? "attach" : "cancel",
+            close: () => resolve(null)
+          }, { width: 480 }).render(true);
+        });
       }
       function _clipboardCheckPdfDestination(document2) {
         if (document2.locked || !_clipboardCanUserModifyDocument(document2)) {
@@ -9070,26 +9149,39 @@ var FoundryPasteEaterRuntime = (() => {
             });
             return false;
           }
-          const guard = _clipboardJournalSelectionGuard(selectedNoteDocuments, _clipboardCheckPdfDestination);
+          const objects = selectedNoteDocuments.length ? [] : selectedPdfObjects(context);
+          if (!selectedNoteDocuments.length && context.replacementTarget && objects.length !== context.replacementTarget.requestedCount) return false;
+          const guard = objects.length ? _clipboardJournalSelectionGuard(objects, checkHandoutTarget) : _clipboardJournalSelectionGuard(selectedNoteDocuments, _clipboardCheckPdfDestination);
+          let attach = false;
+          if (objects.length) {
+            guard();
+            const choice = await chooseHandoutDestination(objects, context);
+            if (!choice) return false;
+            attach = choice === "attach";
+          }
           const checkSelection = () => {
             guard();
             const current = new Set(_clipboardGetControlledSceneNoteDocuments());
             if (!_clipboardIsCurrentCanvasContext(context) || !_clipboardCanUseCanvasText() || current.size !== selectedNoteDocuments.length || selectedNoteDocuments.some((document2) => !current.has(document2))) {
               throw new Error("The selected Notes or paste permissions changed during PDF paste.");
             }
-            if (!current.size) {
+            if (!_clipboardHasCoreFileUploadPermissions()) throw new Error("You need file browse and upload permissions to attach this PDF.");
+            if (!current.size && !attach) {
               _clipboardRequireJournalCreation();
               _clipboardRequireNoteCreation();
             }
           };
           checkSelection();
-          const pdfData = await _clipboardResolvePdfResource(pdfInput, {
-            beforeUpload() {
-              checkSelection();
-              if (!_clipboardHasCoreFileUploadPermissions()) throw new Error("You need file browse and upload permissions to attach this PDF.");
-            }
-          });
+          const pdfData = await _clipboardResolvePdfResource(pdfInput, { beforeUpload: checkSelection });
           if (!pdfData?.src) return false;
+          if (attach) {
+            return await _clipboardApplyJournalSelection(
+              objects,
+              guard,
+              (document2, writtenPages, beforePin) => _clipboardAttachPlaceablePdf(document2, pdfData, writtenPages, beforePin),
+              { uploaded: !pdfData.external, beforeWrite: checkSelection }
+            );
+          }
           if (selectedNoteDocuments.length) {
             return await _clipboardApplyJournalSelection(
               selectedNoteDocuments,
