@@ -4,6 +4,14 @@
 
 **Baseline on 28 December 2026.** Windows host, Foundry VTT 14.371, Universal Tabletop 1.2.1, GM account, local build of Paste Eater 1.4.2. Record newer results alongside their versions. Count a native check only for the exact producer, gesture, target, role and device tested. Keep failures and blocked cases visible. A blank platform history means pending.
 
+## Review follow-up on 28 December 2026 (UTC)
+
+**Detached PDF sheet · WI02, WI03, JO07 · [#19](https://github.com/sayhiben/foundry-paste-eater/issues/19).** On Windows, headless Chrome for Testing 159.0.8154.6 ran Foundry 14.371 with Universal Tabletop 1.2.1, a GM and User Data. The bundle was `3188224` (SHA-256 prefix `5a7f950e49ab`). In the first probe the second window was still loading during the move. Waiting for its document before moving the sheet fixed the probe.
+
+Eight automated checks passed on a real, unsaved PDF sheet. Playwright sent Ctrl+V in the workspace, after detaching, beside a nonmodal dialog, after moving to a second detached window, after reattaching and after detaching again. Chromium's Paste editing command also worked in a detached window. Each of these seven actions delivered one trusted `text/plain` event, one blocked local PDF request and one staged URL change. Ctrl+V in the adjacent title field stayed native with no request. Foundry opened and closed three detached windows. No uploads, persisted document changes or page errors occurred. These actions used the isolated browser clipboard.
+
+**Browser menu with a substituted payload.** In Windows Chrome 159.0.8154.113, choosing **Find and edit → Paste** on the focused PDF path in the main window delivered one trusted paste event with no Ctrl+V keydown. The probe substituted a local `text/plain` PDF URL during capture to leave the system clipboard private. One request and one input/change pair staged that URL. There were no uploads, document count changes or page errors. The detached Edge window offered no context menu. Physical keyboard input and the unmodified OS clipboard payload remain unverified.
+
 ## 1.4.2 release verification
 
 On 28 December 2026 (UTC), the full Playwright suite ran on Windows Chrome 159.0.8154.113 with Foundry 14.371 and Universal Tabletop 1.2.1. **104 passed, four macOS Finder cases skipped, zero failures.** The 11 Chrome cases below overlap this run. Paste events used programmatic inputs. Native keyboard, menu and touch verification remains pending.
