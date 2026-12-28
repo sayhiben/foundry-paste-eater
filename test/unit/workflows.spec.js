@@ -1635,9 +1635,11 @@ describe("paste and handler workflows", () => {
       const selectedToken = env.createControlledPlaceable("Token", {id: "token-pdf"});
       globalThis.canvas.tokens.controlled = [selectedToken];
 
-      await expect(api._clipboardHandleCanvasPdfInput({
+      const paste = api._clipboardHandleCanvasPdfInput({
         blob: new File(["pdf"], "map-handout.pdf", {type: "application/pdf"}),
-      })).resolves.toBe(true);
+      });
+      env.dialogInstances.at(-1).data.buttons.separate.callback();
+      await expect(paste).resolves.toBe(true);
 
       expect(globalThis.canvas.scene.updateEmbeddedDocuments).not.toHaveBeenCalled();
       expect(globalThis.canvas.scene.createEmbeddedDocuments).toHaveBeenCalledWith("Note", [

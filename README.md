@@ -33,7 +33,7 @@ Use **Ctrl+V** on Windows or Linux and **Cmd+V** on macOS. Click the field or ch
 | Selected Token or Tile | New art | Replace the texture in place. |
 | Selected Note | An image | Change its map icon. |
 | Canvas or selected object | A sentence or ordinary web link | Create a Journal-backed Note or append to an existing one. |
-| Canvas or selected Note | A PDF | Pin a handout or add a page to the selected Note's Journal. |
+| Canvas, Token, Tile or Note | A PDF | Pin a handout or add a page to the linked Journal. |
 | Canvas or Playlists | An audio clip | Place an Ambient Sound or add music to a Playlist. |
 | Empty chat editor | An image, video, PDF or sound | Post a preview, a Journal link or an audio card. |
 | Supported file field | A compatible file | Fill the field for review before saving. |
@@ -71,7 +71,9 @@ The GM can enable text notes independently of Token and Tile art settings. You n
 
 ![A Note on Ashwing opens the Ashwing Notes Journal with three separate pasted clues on one page](docs/screenshots/linked-notes.png)
 
-**For a PDF handout**, paste the file on the canvas. Paste Eater creates a Journal with a PDF page and pins a Note. A selected Token or Tile keeps its art and gets a separate handout. To add a page to an existing Journal, select its **Note** first. Each selected pin opens the new page and the Journal keeps its existing permissions. Pins sharing one Journal add a single PDF page per paste. Text appends once per distinct destination page. A read-only target blocks the group.
+**For a PDF handout**, paste the file on the canvas. On an empty map, Paste Eater creates a Journal and pins a Note. With Tokens or Tiles selected, **Attach** adds one PDF page per linked Journal and preserves the existing text page and pin. An unlinked object gets its own Journal and pin. Later text stays in that Journal. **Create separately** places one independent handout at the pointer. Cancel before upload to leave everything alone.
+
+A selected **Note** takes priority. Each selected pin opens the new page and the Journal keeps its existing permissions. Pins sharing one Journal add a single PDF page per paste. Text appends once per distinct destination page. A read-only target blocks the group.
 
 Appending to an existing text page leaves its pin alone. If another user relinks a pin while a new page is being created, Paste Eater keeps that change and reports how many pages it wrote. Check the Journal before retrying.
 
@@ -196,7 +198,7 @@ Open **Game Settings → Configure Settings → Module Settings → Foundry Past
 ### Troubleshooting
 
 - **A player can paste text but cannot upload.** Open **Readiness & Support**. Check file permissions, the active storage destination and write access. The panel reports configuration without uploading a test file.
-- **Paste changes an unexpected object.** Check the focused field, active layer, selection and copied Foundry objects. Clear the selection to place something new. To update a Journal with a PDF, select its Note.
+- **Paste changes an unexpected object.** Check the focused field, active layer, selection and copied Foundry objects. Clear the selection to place something new. To open the new PDF directly from an existing pin, select the Note before pasting.
 - **You need to trace an upload.** **Uploaded Media Audit** lists current world references under known upload roots. It cannot inventory a bucket, identify every orphan or delete files.
 - **You need help reproducing a problem.** Download a support bundle from **Readiness & Support**. Enable client **Verbose logging** only while troubleshooting. Review reports for world names, paths and private details before sharing them.
 

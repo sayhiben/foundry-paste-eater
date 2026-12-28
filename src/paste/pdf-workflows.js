@@ -37,6 +37,8 @@ const {
 } = require("../settings");
 const {
   _clipboardAppendPdfPageToSceneNote,
+  _clipboardAttachPlaceablePdf,
+  _clipboardGetAssociatedTextNoteData,
   _clipboardCreatePdfJournalEntry,
   _clipboardCreateStandalonePdfNote,
 } = require("../notes");
@@ -270,8 +272,59 @@ function _clipboardGetControlledSceneNoteDocuments() {
 function _clipboardCanPastePdfToCanvasContext(context, selectedNoteDocuments) {
   if (!_clipboardIsCurrentCanvasContext(context)) return false;
   if (context?.requireCanvasFocus && !_clipboardHasCanvasFocus()) return false;
-  if (selectedNoteDocuments.length) return true;
+  if (selectedNoteDocuments.length || selectedPdfObjects(context).length) return true;
   return _clipboardIsMouseWithinCanvas(context?.mousePos);
+}
+
+function selectedPdfObjects(context) {
+  const target = context?.replacementTarget;
+  if (!["Token", "Tile"].includes(target?.documentName)) return [];
+  return target.selectedDocuments || target.documents || [];
+}
+
+function checkHandoutTarget(document) {
+  if (document.locked || !_clipboardCanUserModifyDocument(document)) {
+    throw new Error("Every selected Token or Tile must be editable to attach a handout.");
+  }
+  const link = _clipboardGetAssociatedTextNoteData(document);
+  if (!link) _clipboardRequireJournalCreation();
+  else if (!link.entryId || !_clipboardCanUserModifyDocument(game.journal.get(link.entryId))) {
+    throw new Error("A linked Journal is missing or cannot be updated.");
+  }
+  const pin = link?.noteId && canvas.scene.notes.get(link.noteId);
+  if (!pin) _clipboardRequireNoteCreation();
+  else if (pin.entryId !== link.entryId || pin.locked || !_clipboardCanUserModifyDocument(pin)) {
+    throw new Error("Check each linked Note and its Journal before attaching the PDF.");
+  }
+}
+
+function chooseHandoutDestination(documents, context) {
+  if (typeof globalThis.Dialog !== "function") return null;
+  const count = documents.length;
+  const kind = context.replacementTarget.documentName;
+  const links = documents.map(doc => _clipboardGetAssociatedTextNoteData(doc)?.entryId).filter(Boolean);
+  const existing = new Set(links).size;
+  const created = count - links.length;
+  const standalone = _clipboardIsMouseWithinCanvas(context.mousePos);
+  const scope = [
+    existing && "Add one page per linked Journal (" + existing + "). Existing access stays unchanged.",
+    created && "Create a linked Journal and Note for each unlinked object (" + created + ").",
+    standalone && "A separate handout creates one independent Journal and Note at the pointer.",
+    (created || standalone) && "<strong>New Journals give all players Observer access, including to future text pages.</strong>",
+  ].filter(Boolean);
+  return new Promise(resolve => {
+    new globalThis.Dialog({
+      title: "Attach PDF handout",
+      content: "<p>" + count + " selected " + kind + (count === 1 ? "" : "s") + "</p><p>" + scope.join("</p><p>") + "</p>",
+      buttons: {
+        attach: {label: count === 1 ? "Attach to " + kind : "Attach to all", callback: () => resolve("attach")},
+        ...(standalone && {separate: {label: "Create separately", callback: () => resolve("separate")}}),
+        cancel: {label: "Cancel", callback: () => resolve(null)},
+      },
+      default: count === 1 && existing ? "attach" : "cancel",
+      close: () => resolve(null),
+    }, {width: 480}).render(true);
+  });
 }
 
 function _clipboardCheckPdfDestination(document) {
@@ -304,7 +357,19 @@ async function _clipboardHandleCanvasPdfInput(pdfInput, options = {}) {
       return false;
     }
 
-    const guard = _clipboardJournalSelectionGuard(selectedNoteDocuments, _clipboardCheckPdfDestination);
+    const objects = selectedNoteDocuments.length ? [] : selectedPdfObjects(context);
+    if (!selectedNoteDocuments.length && context.replacementTarget &&
+        objects.length !== context.replacementTarget.requestedCount) return false;
+    const guard = objects.length
+      ? _clipboardJournalSelectionGuard(objects, checkHandoutTarget)
+      : _clipboardJournalSelectionGuard(selectedNoteDocuments, _clipboardCheckPdfDestination);
+    let attach = false;
+    if (objects.length) {
+      guard();
+      const choice = await chooseHandoutDestination(objects, context);
+      if (!choice) return false;
+      attach = choice === "attach";
+    }
     const checkSelection = () => {
       guard();
       const current = new Set(_clipboardGetControlledSceneNoteDocuments());
@@ -312,19 +377,21 @@ async function _clipboardHandleCanvasPdfInput(pdfInput, options = {}) {
           selectedNoteDocuments.some(document => !current.has(document))) {
         throw new Error("The selected Notes or paste permissions changed during PDF paste.");
       }
-      if (!current.size) {
+      if (!_clipboardHasCoreFileUploadPermissions()) throw new Error("You need file browse and upload permissions to attach this PDF.");
+      if (!current.size && !attach) {
         _clipboardRequireJournalCreation();
         _clipboardRequireNoteCreation();
       }
     };
     checkSelection();
-    const pdfData = await _clipboardResolvePdfResource(pdfInput, {
-      beforeUpload() {
-        checkSelection();
-        if (!_clipboardHasCoreFileUploadPermissions()) throw new Error("You need file browse and upload permissions to attach this PDF.");
-      },
-    });
+    const pdfData = await _clipboardResolvePdfResource(pdfInput, {beforeUpload: checkSelection});
     if (!pdfData?.src) return false;
+
+    if (attach) {
+      return await _clipboardApplyJournalSelection(objects, guard,
+        (document, writtenPages, beforePin) => _clipboardAttachPlaceablePdf(document, pdfData, writtenPages, beforePin),
+        {uploaded: !pdfData.external, beforeWrite: checkSelection});
+    }
 
     if (selectedNoteDocuments.length) {
       return await _clipboardApplyJournalSelection(selectedNoteDocuments, guard,
