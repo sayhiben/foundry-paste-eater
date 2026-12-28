@@ -1201,12 +1201,13 @@ test("rejects external SVGs and converts a self-contained SVG once with alpha in
     await paste(portrait);
     const dialog = page.locator(".foundry-paste-eater-svg-dialog");
     await expect(dialog).toBeVisible();
-    await testInfo.attach("SVG format choice", {body: await dialog.screenshot(), contentType: "image/png"});
+    await dialog.screenshot({path: testInfo.outputPath("svg-format.png")});
     await dialog.getByRole("button", {name: "Cancel", exact: true}).click();
     await expect(dialog).toHaveCount(0);
     expect((await getStateSnapshot(page)).tiles).toEqual(before.tiles);
     await paste(portrait);
     await dialog.getByRole("button", {name: "Transparent PNG"}).click();
+    await expect(dialog).toHaveCount(0);
     await expect.poll(async () => (await getTileDocument(page, tile.id)).textureSrc).toContain(run.uploadFolder);
     const after = await getStateSnapshot(page);
     const changed = after.tiles.find(entry => entry.id === tile.id);
@@ -1234,6 +1235,8 @@ test("rejects external SVGs and converts a self-contained SVG once with alpha in
       document.body.append(app);
       return '[data-appid="svg-image-field"] input';
     });
+    await page.locator(selector).focus();
+    await expect(page.locator(selector)).toBeFocused();
     await paste(portrait, selector);
     await dialog.getByRole("button", {name: "Keep SVG"}).click();
     await expect(page.locator(selector)).toHaveValue(/\.svg(?:\?|$)/);
