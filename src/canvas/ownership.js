@@ -58,9 +58,11 @@ function _clipboardIsCurrentCanvasContext(context, {kind = "media", checkSelecti
   // releases the selection. Never redirect that operation to a different document.
   const pinned = allowPinned && context.requireCanvasFocus === false && context.replacementTarget;
   if (!pinned && owner.layer !== canvas.activeLayer) return false;
-  const current = pinned ? Array.from(owner.selection) : selectedDocuments();
-  return current.length === owner.selection.size && current.every(doc =>
-    owner.selection.has(doc) && (!doc.parent || doc.parent === canvas.scene) &&
+  const current = selectedDocuments();
+  if ((!pinned || current.length) &&
+      (current.length !== owner.selection.size || current.some(doc => !owner.selection.has(doc)))) return false;
+  return Array.from(owner.selection).every(doc =>
+    (!doc.parent || doc.parent === canvas.scene) &&
     (!canvas.level || doc.includedInLevel?.(canvas.level.id) !== false));
 }
 

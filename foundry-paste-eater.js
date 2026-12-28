@@ -3808,8 +3808,9 @@ var FoundryPasteEaterRuntime = (() => {
         if (!owner) return true;
         const pinned = allowPinned && context.requireCanvasFocus === false && context.replacementTarget;
         if (!pinned && owner.layer !== canvas.activeLayer) return false;
-        const current = pinned ? Array.from(owner.selection) : selectedDocuments();
-        return current.length === owner.selection.size && current.every((doc) => owner.selection.has(doc) && (!doc.parent || doc.parent === canvas.scene) && (!canvas.level || doc.includedInLevel?.(canvas.level.id) !== false));
+        const current = selectedDocuments();
+        if ((!pinned || current.length) && (current.length !== owner.selection.size || current.some((doc) => !owner.selection.has(doc)))) return false;
+        return Array.from(owner.selection).every((doc) => (!doc.parent || doc.parent === canvas.scene) && (!canvas.level || doc.includedInLevel?.(canvas.level.id) !== false));
       }
       function _clipboardCanCreateOnScene(documentName) {
         if (game.user?.isGM) return true;
@@ -6145,7 +6146,7 @@ var FoundryPasteEaterRuntime = (() => {
         });
         return page;
       }
-      async function _clipboardAppendPdfPageToSceneNote(noteDocument, pdfData, writtenPages = /* @__PURE__ */ new Map()) {
+      async function _clipboardAppendPdfPageToSceneNote(noteDocument, pdfData, writtenPages = /* @__PURE__ */ new Map(), beforePin) {
         const name = pdfData.name || noteDocument?.text || noteDocument?.name || "Pasted PDF";
         const { entry } = _clipboardGetSceneNoteEntryAndPage(noteDocument);
         const key = entry || noteDocument;
@@ -6164,6 +6165,7 @@ var FoundryPasteEaterRuntime = (() => {
           }
           writtenPages.set(key, target);
         }
+        beforePin?.(target);
         await noteDocument.update({
           entryId: target.entry.id,
           pageId: target.page.id,
@@ -6211,7 +6213,7 @@ var FoundryPasteEaterRuntime = (() => {
         const target = await _clipboardWriteTextPage(document2, link, text, name, writtenPages);
         return { ...target, noteId: link?.noteId || null };
       }
-      async function _clipboardEnsurePlaceableTextNote(document2, text, fallbackPosition = null, writtenPages = /* @__PURE__ */ new Map()) {
+      async function _clipboardEnsurePlaceableTextNote(document2, text, fallbackPosition = null, writtenPages = /* @__PURE__ */ new Map(), beforePin) {
         const owner = _clipboardCaptureCanvasOwner();
         const position = _clipboardGetAssociatedNotePosition(document2, fallbackPosition);
         const label = `${document2.name || document2.documentName} Notes`;
@@ -6222,9 +6224,12 @@ var FoundryPasteEaterRuntime = (() => {
         if (!_clipboardIsCurrentCanvasContext(owner)) {
           throw new Error("The Journal was updated, but the Scene or selection changed before the Note could be saved.");
         }
+        beforePin?.({ entry, page });
         const existingNote = noteId ? canvas.scene?.notes?.get?.(noteId) : null;
         let note = existingNote;
-        if (existingNote) {
+        if (existingNote?.entryId === entry.id && existingNote.pageId === page.id) {
+          if (document2.getFlag?.(CLIPBOARD_IMAGE_MODULE_ID, CLIPBOARD_IMAGE_TEXT_NOTE_FLAG)) return true;
+        } else if (existingNote) {
           await existingNote.update({
             x: position.x,
             y: position.y,
@@ -6276,9 +6281,12 @@ var FoundryPasteEaterRuntime = (() => {
         const page = noteDocument?.pageId ? entry?.pages?.get?.(noteDocument.pageId) : null;
         return { entry, page };
       }
-      async function _clipboardEnsureSceneNoteTextPage(noteDocument, text, writtenPages = /* @__PURE__ */ new Map()) {
+      async function _clipboardEnsureSceneNoteTextPage(noteDocument, text, writtenPages = /* @__PURE__ */ new Map(), beforePin) {
         const name = noteDocument.text || noteDocument.name || `${CLIPBOARD_IMAGE_TEXT_NOTE_JOURNAL_PREFIX}: ${_clipboardGetTextPreview(text)}`;
+        const { page } = _clipboardGetSceneNoteEntryAndPage(noteDocument);
         const target = await _clipboardWriteTextPage(noteDocument, noteDocument, text, name, writtenPages);
+        if (page === target.page) return target;
+        beforePin?.(target);
         if (!noteDocument.entryId) {
           await noteDocument.update({ entryId: target.entry.id, pageId: target.page.id, text: name });
         } else if (noteDocument.pageId !== target.page.id) {
@@ -6286,8 +6294,8 @@ var FoundryPasteEaterRuntime = (() => {
         }
         return target;
       }
-      async function _clipboardAppendTextToSceneNote(noteDocument, text, writtenPages) {
-        const { entry, page } = await _clipboardEnsureSceneNoteTextPage(noteDocument, text, writtenPages);
+      async function _clipboardAppendTextToSceneNote(noteDocument, text, writtenPages, beforePin) {
+        const { entry, page } = await _clipboardEnsureSceneNoteTextPage(noteDocument, text, writtenPages, beforePin);
         _clipboardLog("info", "Created or updated text for a selected scene note", {
           noteId: noteDocument?.id || null,
           entryId: entry.id,
@@ -7022,7 +7030,7 @@ var FoundryPasteEaterRuntime = (() => {
   // src/paste/journal-targets.js
   var require_journal_targets = __commonJS({
     "src/paste/journal-targets.js"(exports, module) {
-      var { _clipboardCanUserModifyDocument } = require_context();
+      var { _clipboardCanUserModifyDocument, _clipboardCaptureCanvasOwner, _clipboardIsCurrentCanvasContext } = require_context();
       var { _clipboardGetAssociatedTextNoteData, _clipboardGetSceneNoteEntryAndPage } = require_notes();
       function _clipboardRequireJournalCreation() {
         const entryClass = CONFIG.JournalEntry?.documentClass || foundry.documents.JournalEntry;
@@ -7063,23 +7071,29 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function _clipboardJournalSelectionGuard(documents, checkDocument) {
         const scene = canvas.scene;
-        const level = canvas.level;
+        const owner = _clipboardCaptureCanvasOwner();
         const checks = documents.map((document2) => {
           if (!document2) throw new Error("A selected document is no longer available.");
           const link = document2.documentName === "Note" ? document2 : _clipboardGetAssociatedTextNoteData(document2);
           const { entry, page } = _clipboardGetSceneNoteEntryAndPage(link);
           const { entryId, pageId, noteId } = link || {};
+          const parent = document2.parent;
+          const pin = noteId && scene.notes.get(noteId);
+          const pinEntryId = pin?.entryId;
+          const pinPageId = pin?.pageId;
           return () => {
             const current = document2.documentName === "Note" ? document2 : _clipboardGetAssociatedTextNoteData(document2);
             const destination = _clipboardGetSceneNoteEntryAndPage(current);
-            if (current?.entryId !== entryId || current?.pageId !== pageId || current?.noteId !== noteId || destination.entry !== entry || destination.page !== page || document2.parent && (document2.parent !== scene || scene.getEmbeddedDocument(document2.documentName, document2.id) !== document2)) {
+            if (current?.entryId !== entryId || current?.pageId !== pageId || current?.noteId !== noteId || destination.entry !== entry || destination.page !== page || noteId && scene.notes.get(noteId) !== pin || pin?.entryId !== pinEntryId || pin?.pageId !== pinPageId || document2.parent !== parent || parent && parent !== scene || scene.getEmbeddedDocument && scene.getEmbeddedDocument(document2.documentName, document2.id) !== document2) {
               throw new Error("A selected document or its Journal destination changed during paste.");
             }
             checkDocument(document2);
           };
         });
         return (index) => {
-          if (!canvas.ready || canvas.scene !== scene || canvas.level !== level) throw new Error("The active Scene changed during paste.");
+          if (!_clipboardIsCurrentCanvasContext(owner)) {
+            throw new Error("The active Scene, Level or selection changed during paste.");
+          }
           if (index === void 0) checks.forEach((check) => check());
           else checks[index]();
         };
@@ -7091,7 +7105,13 @@ var FoundryPasteEaterRuntime = (() => {
           beforeWrite?.();
           for (const document2 of documents) {
             guard(completed);
-            await write(document2, writtenPages);
+            const beforePin = ({ entry, page }) => {
+              guard(completed);
+              if (game.journal.get(entry.id) !== entry || entry.pages.get(page.id) !== page) {
+                throw new Error("The Journal page changed before the Note could be saved.");
+              }
+            };
+            await write(document2, writtenPages, beforePin);
             completed++;
           }
           return true;
@@ -7175,8 +7195,8 @@ var FoundryPasteEaterRuntime = (() => {
             const { documents } = context.replacementTarget;
             const guard = _clipboardJournalSelectionGuard(documents, _clipboardCheckTextDestination);
             guard();
-            return await _clipboardApplyJournalSelection(documents, guard, (document2, writtenPages) => {
-              return document2.documentName === "Note" ? _clipboardAppendTextToSceneNote(document2, text, writtenPages) : _clipboardEnsurePlaceableTextNote(document2, text, context.mousePos, writtenPages);
+            return await _clipboardApplyJournalSelection(documents, guard, (document2, writtenPages, beforePin) => {
+              return document2.documentName === "Note" ? _clipboardAppendTextToSceneNote(document2, text, writtenPages, beforePin) : _clipboardEnsurePlaceableTextNote(document2, text, context.mousePos, writtenPages, beforePin);
             });
           }
           _clipboardLog("info", "Creating a standalone text note from pasted text", {
@@ -7748,7 +7768,7 @@ var FoundryPasteEaterRuntime = (() => {
             return await _clipboardApplyJournalSelection(
               selectedNoteDocuments,
               guard,
-              (document2, writtenPages) => _clipboardAppendPdfPageToSceneNote(document2, pdfData, writtenPages),
+              (document2, writtenPages, beforePin) => _clipboardAppendPdfPageToSceneNote(document2, pdfData, writtenPages, beforePin),
               { uploaded: !pdfData.external, beforeWrite: checkSelection }
             );
           }
