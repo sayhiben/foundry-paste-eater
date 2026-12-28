@@ -59,6 +59,8 @@ When several layers have selections, artwork favors the active type, then the re
 
 ## Build a Journal as you play
 
+The GM can enable text notes independently of Token and Tile art settings. You need permission to edit the selected documents and their linked Journal pages, or to create any new Journal and Note. A locked selection or associated Note stops the entire paste before any changes.
+
 1. Select a Token or Tile and paste a line of text, such as *Ashwing guards the forge.*
 2. Keep it selected and paste another clue. Open the Note on the map to see both entries on one page.
 3. Select the Note itself to append more text. Clear the selection to start a standalone Note at the pointer.

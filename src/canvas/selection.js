@@ -55,6 +55,7 @@ function _clipboardResolveReplacementTargetFromCandidates(activeDocumentName = _
     return {
       documentName,
       documents,
+      ...(candidate.selectedDocuments && {selectedDocuments: candidate.selectedDocuments}),
       requestedCount,
       blocked: documents.length < 1,
     };
@@ -84,7 +85,7 @@ function _clipboardGetReplacementTarget(activeDocumentName = _clipboardGetActive
       controlledIds: controlledPlaceables.map(placeable => placeable.document?.id || placeable.id || null),
       controlledObjectsSize: layer?.controlledObjects?.size ?? null,
     });
-    if (!documents.length) continue;
+    if (!controlledPlaceables.length) continue;
 
     const eligibleDocuments = documents.filter(document => _clipboardCanReplaceDocument(documentName, document));
     _clipboardLog("debug", "Resolved eligible replacement documents", {
@@ -96,7 +97,8 @@ function _clipboardGetReplacementTarget(activeDocumentName = _clipboardGetActive
     });
     replacementCandidates[documentName] = {
       documents: eligibleDocuments,
-      requestedCount: documents.length,
+      selectedDocuments: documents,
+      requestedCount: controlledPlaceables.length,
     };
   }
 
