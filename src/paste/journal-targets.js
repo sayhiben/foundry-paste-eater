@@ -38,7 +38,7 @@ function _clipboardCheckTextDestination(document) {
     const pin = link?.noteId && canvas.scene.notes.get(link.noteId);
     if (!pin) _clipboardRequireNoteCreation();
     else if (pin.locked || !_clipboardCanUserModifyDocument(pin)) {
-      throw new Error("You need permission to update every associated scene Note.");
+      throw new Error("Every associated scene Note must be unlocked and editable to receive pasted text.");
     }
   }
 }
