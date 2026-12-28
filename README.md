@@ -154,6 +154,8 @@ Foundry, the browser and the clipboard source determine what can actually be dec
 
 Social posts and private channels stay links, even on approved hosts. Paste Eater keeps a Reddit comment or gallery URL intact and skips companion thumbnails, embedded players and outbound stories. It recognizes common federated post paths. Use native paste for other sites when in doubt.
 
+Hosted video, music and podcast pages stay editable, including timestamps and playlists. Paste a supported video link directly into the Journal video source for Foundry to handle. Paste Eater skips feeds, streaming manifests, known viewer pages and map templates. To import a recording, use a local file or a direct file URL you have permission to use.
+
 Ordinary page links follow text handling. In **Public chat web links**, GMs can opt into **Ask before checking** or **Check approved hosts** for an empty public editor. List exact HTTPS hostnames in **Approved public link hosts**. A successful check posts a compatible image or video. A page stays editable. No provider or preview service is used.
 
 Paste Eater skips requests for private messages, drafts, recognized shares, invites, signed links and local destinations. It accepts direct public HTTPS files and same-origin Foundry static assets, rejects redirects and omits credentials and referrers. Use a local file if the address needs sign-in or redirects. Public link checks read up to 8 MiB, inline data up to 16 MiB and direct transfers up to 64 MiB, with a 30-second transfer timeout.

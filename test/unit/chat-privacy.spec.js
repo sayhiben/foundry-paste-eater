@@ -102,6 +102,23 @@ describe("chat attachment privacy", () => {
     expectNoPublication();
   });
 
+  it.each([
+    "youtube.com/watch?v=abc123&t=2m12s&list=test", "youtu.be/abc?t=49", "www.youtube.com/shorts/abc",
+    "www.youtube.com/live/abc", "www.youtube-nocookie.com/embed/xyz", "vimeo.com/42", "player.twitch.tv/abc",
+    "music.apple.com/album/song", "open.spotify.com/track/abc", "soundcloud.com/artist/track",
+    "podcast.example/feed/rss", "podcast.example/show.atom", "media.example/stream.m3u8", "media.example/file.mpd",
+    "media.example/radio.pls", "archive.org/details/show", "sketchfab.com/models/example",
+    "www.google.com/maps/place/example", "example.org/tiles/{z}/{x}/{y}.png",
+  ])("URL08 URL09 URL14 keep the original player or feed %s", async path => {
+    const url = "https://" + path;
+    env.settingsValues.set("foundry-paste-eater.public-link-checks", "ask");
+    paste({data: {"text/plain": url, "text/html": '<a href="' + url + '"><img src="https://example.org/poster.png"></a>'}});
+    await flush();
+    expect(editor.textContent).toBe(url);
+    expectNoPublication();
+    expect(confirmSend).not.toHaveBeenCalled();
+  });
+
   it("keeps the original invitation instead of its public thumbnail", async () => {
     const url = "https://discord.gg/secret-code";
     paste({data: {"text/plain": url, "text/html": '<a href="' + url + '"><img src="https://example.org/a.png"></a>'}, files: [image()]});

@@ -13,6 +13,22 @@ const SOCIAL_HOSTS = [
   "discord.com", "discordapp.com", "discordapp.net", "slack.com", "slack-files.com", "slack-edge.com",
 ];
 
+const SERVICE_HOSTS = [
+  "youtube.com", "youtu.be", "youtube-nocookie.com", "ytimg.com", "googlevideo.com",
+  "vimeo.com", "vimeocdn.com", "twitch.tv", "twitchcdn.net", "ttvnw.net",
+  "spotify.com", "spotify.link", "spotifycdn.com", "soundcloud.com", "sndcdn.com",
+  "bandcamp.com", "music.apple.com", "podcasts.apple.com", "deezer.com", "tidal.com",
+  "mixcloud.com", "podbean.com", "anchor.fm", "feeds.buzzsprout.com",
+  "archive.org", "sketchfab.com", "maps.google.com", "openstreetmap.org", "mapbox.com",
+];
+
+function isService(host, path) {
+  return matchesHost(host, SERVICE_HOSTS) ||
+    /(?:\.(?:m3u8?|mpd|pls|xspf|asx|ism[cl]?|f4m|rss|atom|xml|opml)|\/(?:feed|feeds|rss|atom|manifest))(?:\/|$)/i.test(path) ||
+    (host === "www.google.com" && path.startsWith("/maps/")) ||
+    /\{(?:x|y|z|quadkey)\}/i.test(path);
+}
+
 function matchesHost(host, domains) {
   return domains.some(domain => host === domain || host.endsWith("." + domain));
 }
@@ -45,7 +61,7 @@ function isPrivateLink(value) {
   if (url.origin === globalThis.location?.origin && /^\/(?:modules|systems|icons|sounds)\//.test(path)) return false;
   const host = url.hostname.replace(/\.$/, "");
   return url.protocol !== "https:" || Boolean(url.port) || !host.includes(".") ||
-    host.startsWith("[") || /^[0-9.]+$/.test(host) || PRIVATE_HOST.test(host) || isPost(host, path);
+    host.startsWith("[") || /^[0-9.]+$/.test(host) || PRIVATE_HOST.test(host) || isPost(host, path) || isService(host, path);
 }
 
 // Page checks only apply to blank public chat. Direct files have an explicit

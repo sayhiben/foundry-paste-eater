@@ -715,3 +715,28 @@ test("URL06 keeps a gallery link instead of importing its companion PNG", async 
     await cleanupClipboardRun(page, run);
   }
 });
+
+test("URL08 and URL14 preserve watch time and decline stream imports", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  const previous = await setModuleSettings(page, {"public-link-checks": "ask"});
+  const watch = "https://www.youtube.com/watch?v=example&t=90&list=example";
+  const stream = "https://stream.example.test/video.m3u8";
+  let requests = 0;
+  const intercept = route => { requests++; return route.abort(); };
+  const hosts = /^https:\/\/(?:www\.youtube\.com|stream\.example\.test)\//;
+  await page.route(hosts, intercept);
+  try {
+    const before = await getStateSnapshot(page);
+    await focusCanvas(page);
+    expect(await dispatchTextPaste(page, {targetSelector: ".game", text: stream})).toBe(false);
+    const chat = await focusChatInput(page);
+    await dispatchTextPaste(page, {targetSelector: chat, text: watch});
+    await expect.poll(() => getChatInputText(page, chat)).toBe(watch);
+    expect(await getStateSnapshot(page)).toEqual(before);
+    expect(requests).toBe(0);
+  } finally {
+    await page.unroute(hosts, intercept);
+    await restoreModuleSettings(page, previous);
+    await cleanupClipboardRun(page, run);
+  }
+});
