@@ -2,6 +2,7 @@ const {
   CLIPBOARD_IMAGE_CHAT_UPLOAD_ACTION,
   CLIPBOARD_IMAGE_CHAT_ROOT_ATTRIBUTE,
 } = require("../constants");
+const {openDraftAttachment} = require("./draft-attachment");
 const {CLIPBOARD_IMAGE_BOUND_CHAT_ROOTS} = require("../state");
 const {_clipboardTransferChoices, _clipboardChooseFile} = require("../paste/file-choice");
 const {
@@ -165,7 +166,7 @@ function _clipboardSyncChatUploadButton(root) {
   const mountRoot = chatControls || form || root;
   const existingButtons = Array.from(mountRoot?.querySelectorAll?.(`[data-action="${CLIPBOARD_IMAGE_CHAT_UPLOAD_ACTION}"]`) || []);
   if (!_clipboardCanUseChatUploadButton()) {
-    for (const button of ownerDocument.querySelectorAll(`[data-action="${CLIPBOARD_IMAGE_CHAT_UPLOAD_ACTION}"]`)) {
+    for (const button of ownerDocument.querySelectorAll(`[data-action="${CLIPBOARD_IMAGE_CHAT_UPLOAD_ACTION}"], .foundry-paste-eater-attach`)) {
       button.remove();
     }
     const temporaryContainers = Array.from(ownerDocument.querySelectorAll(".foundry-paste-eater-chat-buttons"));
@@ -175,7 +176,9 @@ function _clipboardSyncChatUploadButton(root) {
     return;
   }
 
-  if (existingButtons.length) return;
+  // Core hides its GM controls in the notification layout. Move our existing
+  // buttons with the composer without revealing core's controls or rebinding.
+  if (existingButtons.length && (!chatControls || !existingButtons[0].parentElement.hidden)) return;
 
   let mount = mountRoot;
   if (chatControls) {
@@ -187,6 +190,11 @@ function _clipboardSyncChatUploadButton(root) {
     }
   }
 
+  if (existingButtons.length) {
+    mount.append(...existingButtons, ...chatControls.querySelectorAll(".foundry-paste-eater-attach"));
+    return;
+  }
+
   const button = ownerDocument.createElement("button");
   button.type = "button";
   button.className = "ui-control icon fa-solid fa-file-arrow-up foundry-paste-eater-chat-upload";
@@ -195,7 +203,12 @@ function _clipboardSyncChatUploadButton(root) {
   button.title = "Upload Chat Media, PDF, or Audio";
   button.ariaLabel = "Upload Chat Media, PDF, or Audio";
   button.addEventListener("click", () => _clipboardHandleChatUploadAction(button));
-  mount.append(button);
+  const attach = ownerDocument.createElement("button");
+  attach.type = "button";
+  attach.className = "ui-control icon fa-solid fa-paperclip foundry-paste-eater-attach";
+  attach.title = attach.ariaLabel = "Attach to draft";
+  attach.addEventListener("click", () => openDraftAttachment(attach));
+  mount.append(button, attach);
 }
 
 function _clipboardAttachChatUploadButton(root) {

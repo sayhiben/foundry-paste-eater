@@ -8139,7 +8139,7 @@ var FoundryPasteEaterRuntime = (() => {
           });
         }
       }
-      async function _clipboardPostChatImage(blob, audience, check) {
+      async function _clipboardStoreChatImage(blob, check) {
         const destination = _clipboardGetUploadDestination({
           uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CHAT
         });
@@ -8149,12 +8149,18 @@ var FoundryPasteEaterRuntime = (() => {
         require_budgets().checkOutput(blob);
         await _clipboardCreateFolderIfMissing(destination);
         check?.();
-        const path = _clipboardCreateFreshMediaPath(await _clipboardUploadBlob(blob, destination));
+        return _clipboardCreateFreshMediaPath(await _clipboardUploadBlob(blob, destination));
+      }
+      async function _clipboardPostChatImage(blob, audience, check) {
+        const path = await _clipboardStoreChatImage(blob, check);
+        if (!path) return false;
         check?.();
         await _clipboardCreateChatMessage(path, audience);
         return true;
       }
       module.exports = {
+        _clipboardSendChatCard,
+        _clipboardStoreChatImage,
         _clipboardCreateChatMediaContent,
         _clipboardCreateJournalPageContentLink,
         _clipboardCreateChatPdfContent,
@@ -9910,7 +9916,7 @@ var FoundryPasteEaterRuntime = (() => {
           dialog.showModal();
         });
       }
-      module.exports = { _clipboardTransferChoices, _clipboardChooseFile };
+      module.exports = { _clipboardTransferChoices, _clipboardChooseFile, fileChoice, compatible };
     }
   });
 
@@ -10437,6 +10443,279 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/paste/draft-attachment.js
+  var require_draft_attachment = __commonJS({
+    "src/paste/draft-attachment.js"(exports, module) {
+      var {
+        _clipboardGetChatAudience,
+        _clipboardGetChatDraft,
+        _clipboardResolveChatComposer,
+        _clipboardResolveWhisperRecipients,
+        _clipboardGetChatJournalReaders
+      } = require_chat_audience();
+      var { _clipboardRequireJournalCreation } = require_journal_targets();
+      var { _clipboardCanUseChatUploadButton } = require_settings();
+      var { _clipboardHasCoreFileUploadPermissions } = require_storage();
+      var {
+        _clipboardStoreChatImage,
+        _clipboardCreateChatMediaContent,
+        _clipboardCreateChatPdfContent,
+        _clipboardCreateChatAudioContent,
+        _clipboardSendChatCard
+      } = require_chat();
+      var { _clipboardCreatePdfJournalEntry } = require_notes();
+      var { _clipboardResolvePdfResource } = require_pdf_workflows();
+      var { _clipboardResolveAudioResource } = require_audio_workflows();
+      async function resolveDraft(draft) {
+        const mode = _clipboardGetChatAudience();
+        const visibility = mode.options?.messageMode || mode.options?.rollMode;
+        let audience = mode;
+        let caption = draft;
+        let label = "Everyone";
+        if (draft.startsWith("/")) {
+          const recipients = await _clipboardResolveWhisperRecipients(draft);
+          if (!recipients.length) return null;
+          audience = { whisper: recipients.map((user) => user.id) };
+          caption = draft.replace(/^\/(?:(?:w|whisper)\s+(?:\[[^[\]\n]+\]|[^\s[\]]+)|gm|players|reply)(?:\s+|$)/i, "");
+          label = recipients.map((user) => user.name).join(", ");
+        } else if (["gm", "gmroll", "blind", "blindroll", "self", "selfroll"].includes(visibility)) {
+          const readers = _clipboardGetChatJournalReaders(mode);
+          const names = readers.map((id) => game.users.get(id)?.name);
+          if (!names.length || names.some((name) => !name)) return null;
+          label = (visibility.startsWith("blind") ? "Blind \xB7 " : "") + names.join(", ");
+        } else if (!["ic", "public", "publicroll"].includes(visibility)) return null;
+        return { caption, audience, label, visibility, readers: _clipboardGetChatJournalReaders(audience) };
+      }
+      function currentDraft(target, owner, editor, raw) {
+        return target.isConnected && target.ownerDocument === owner && !owner.defaultView?.closed && editor?.isConnected && _clipboardResolveChatComposer(target).editor === editor && !editor.closest("[readonly], :disabled, [inert], [aria-disabled=true]") && !editor.querySelector("img, video, audio, hr, [data-uuid], [contenteditable=false]") && (editor.value ?? editor.innerHTML) === raw;
+      }
+      async function captureDraft(target) {
+        const owner = target.ownerDocument;
+        const { editor } = _clipboardResolveChatComposer(target);
+        const draft = _clipboardGetChatDraft(target);
+        if (!editor || draft === null || !_clipboardCanUseChatUploadButton()) return null;
+        const raw = editor.value ?? editor.innerHTML;
+        const sender = game.user.id;
+        const originalMode = JSON.stringify(_clipboardGetChatAudience());
+        const review = await resolveDraft(draft);
+        const current = () => currentDraft(target, owner, editor, raw);
+        if (!review || !current()) return null;
+        function check() {
+          if (!current() || game.user.id !== sender || !_clipboardCanUseChatUploadButton() || JSON.stringify(_clipboardGetChatAudience()) !== originalMode) throw new Error("Draft changed");
+        }
+        async function recheck() {
+          const latest = await resolveDraft(draft);
+          check();
+          if (JSON.stringify(latest) !== JSON.stringify(review)) throw new Error("Audience changed");
+        }
+        function clear() {
+          if (!current()) return;
+          if (editor.matches("textarea")) editor.value = "";
+          else editor.textContent = "";
+          editor.dispatchEvent(new owner.defaultView.Event("input", { bubbles: true }));
+        }
+        return { ...review, check, recheck, clear };
+      }
+      function captionHtml(caption) {
+        if (!caption) return "";
+        const paragraph = document.createElement("p");
+        paragraph.textContent = caption.replace(/\[(?=\[)|@(?=\w+\[)/g, "$&\u200B");
+        return paragraph.outerHTML.replaceAll("\n", "<br>");
+      }
+      function verifyJournal({ entry, page }, readers, src) {
+        if (!entry || !page || page.src !== src || entry.pages.get(page.id) !== page || game.journal.get(entry.id) !== entry) throw new Error("Handout changed");
+        const levels = CONST.DOCUMENT_OWNERSHIP_LEVELS;
+        const expected = { default: readers ? levels.NONE : levels.OBSERVER };
+        for (const id of readers || []) expected[id] = levels.OBSERVER;
+        expected[game.user.id] = levels.OWNER;
+        const ownership = entry.ownership;
+        if (Object.keys({ ...expected, ...ownership }).some((key) => ownership[key] !== expected[key]) || Object.values(page.ownership || {}).some((level) => level !== levels.INHERIT)) throw new Error("Handout access changed");
+      }
+      async function sendDraftAttachment(review, attachment, isOpen) {
+        const { kind, input } = attachment;
+        const check = () => {
+          review.check();
+          if (input.blob.type === "image/svg+xml" && require_svg().svgMode() === "ask") throw new Error("SVG choice required");
+          if (!isOpen() || !_clipboardHasCoreFileUploadPermissions()) throw new Error("Upload unavailable");
+          if (kind === "pdf") _clipboardRequireJournalCreation();
+        };
+        await review.recheck();
+        check();
+        let card;
+        if (kind === "pdf") {
+          const { readers } = review;
+          attachment.pdfData ||= await _clipboardResolvePdfResource(input, { beforeUpload: check, preview: false });
+          await review.recheck();
+          check();
+          attachment.journal ||= await _clipboardCreatePdfJournalEntry(attachment.pdfData, readers);
+          await review.recheck();
+          check();
+          verifyJournal(attachment.journal, readers, attachment.pdfData.src);
+          card = _clipboardCreateChatPdfContent({ ...attachment.journal, pdfData: attachment.pdfData });
+        } else {
+          if (kind === "audio") {
+            attachment.audio ||= await _clipboardResolveAudioResource(input, { beforeUpload: check });
+            card = _clipboardCreateChatAudioContent(attachment.audio);
+          } else {
+            attachment.path ||= await _clipboardStoreChatImage(input.blob, check);
+            if (!attachment.path) return false;
+            card = _clipboardCreateChatMediaContent(attachment.path);
+          }
+          await review.recheck();
+          check();
+        }
+        attachment.committed = true;
+        const created = await _clipboardSendChatCard({ content: captionHtml(review.caption) + card }, review.audience);
+        if (!created) throw new Error("Delivery unconfirmed");
+        review.clear();
+        return true;
+      }
+      module.exports = { captureDraft, sendDraftAttachment };
+    }
+  });
+
+  // src/ui/draft-attachment.js
+  var require_draft_attachment2 = __commonJS({
+    "src/ui/draft-attachment.js"(exports, module) {
+      var { CLIPBOARD_IMAGE_MEDIA_FILE_ACCEPT } = require_constants();
+      var { captureDraft, sendDraftAttachment } = require_draft_attachment();
+      var { fileChoice, compatible } = require_file_choice();
+      var { _clipboardGetTransferFile } = require_clipboard();
+      var { protectedTransferLink } = require_link_policy();
+      var { checkBatch } = require_budgets();
+      var { svgMode } = require_svg();
+      var { _clipboardExecutePasteWorkflow } = require_workflow_runner();
+      function pasteFiles(transfer) {
+        if (!transfer || protectedTransferLink(transfer)) return [];
+        const items = Array.from(transfer.items || []).filter((item) => item.kind === "file");
+        return items.length > transfer.files.length ? items.map(_clipboardGetTransferFile) : Array.from(transfer.files);
+      }
+      async function openDraftAttachment(target) {
+        const review = await captureDraft(target).catch(() => null);
+        if (!review) {
+          ui.notifications.warn("Use a plain caption or a whisper with known recipients. Check chat permissions and try again.");
+          return;
+        }
+        const owner = target.ownerDocument;
+        if (owner.querySelector(".foundry-paste-eater-draft")) return;
+        const dialog = owner.createElement("dialog");
+        dialog.className = "foundry-paste-eater-draft";
+        dialog.setAttribute("aria-label", "Attach to draft");
+        dialog.innerHTML = `
+    <h2>Attach to draft</h2>
+    <div>Send to <strong></strong></div>
+    <blockquote></blockquote>
+    <label>Paste one file here or choose an image, video, PDF or recording.
+      <input type="file" autofocus>
+    </label>
+    <div class="attachment-preview" hidden><span></span><button type="button" name="remove">Remove</button></div>
+    <small>Files are uploaded only when you send. Anyone with access to storage may still open a private file.</small>
+    <div role="status"></div>
+    <footer>
+      <button type="button" name="cancel">Cancel</button>
+      <button type="button" name="send" disabled>Send together</button>
+    </footer>`;
+        dialog.querySelector("strong").textContent = review.label;
+        dialog.querySelector("blockquote").textContent = review.caption || "No caption";
+        const picker = dialog.querySelector("input");
+        picker.accept = CLIPBOARD_IMAGE_MEDIA_FILE_ACCEPT;
+        const preview = dialog.querySelector(".attachment-preview");
+        const remove = dialog.querySelector("[name=remove]");
+        const cancel = dialog.querySelector("[name=cancel]");
+        const send = dialog.querySelector("[name=send]");
+        const status = dialog.querySelector("[role=status]");
+        let attachment;
+        let busy = false;
+        let thumbnailURL;
+        function revokeThumbnail() {
+          if (thumbnailURL) URL.revokeObjectURL(thumbnailURL);
+          thumbnailURL = null;
+          preview.querySelector("img")?.remove();
+        }
+        async function previewImage(choice) {
+          const { blob } = choice.input;
+          if (!/^image\/(png|jpeg|webp|avif)$/i.test(blob.type)) return;
+          try {
+            review.check();
+            const verified = await require_media_response().verifyLocalFile(blob);
+            if (!dialog.open || attachment !== choice) return;
+            const image = owner.createElement("img");
+            thumbnailURL = image.src = URL.createObjectURL(verified);
+            image.alt = "Local attachment preview";
+            preview.prepend(image);
+          } catch {
+          }
+        }
+        function clear() {
+          revokeThumbnail();
+          attachment = null;
+          picker.value = "";
+          preview.hidden = true;
+          preview.querySelector("span").textContent = "";
+          status.textContent = "";
+          send.disabled = true;
+        }
+        function stage(files) {
+          if (busy) return;
+          clear();
+          try {
+            checkBatch(files);
+            if (files.length !== 1 || !files[0]) throw new Error();
+            const file = files[0];
+            const choice = fileChoice(file, file.type, false);
+            if (!compatible(choice, { owner: { isChatTarget: true } })) throw new Error();
+            if (choice.input.blob.type === "image/svg+xml" && svgMode() === "ask") {
+              status.textContent = "Export a PNG or use the separate upload button to choose an SVG format.";
+              return;
+            }
+            attachment = choice;
+            void previewImage(choice);
+            preview.querySelector("span").textContent = [file.name, file.type, file.size + " bytes"].filter(Boolean).join(" \xB7 ");
+            preview.hidden = false;
+            send.disabled = false;
+          } catch {
+            status.textContent = "Choose one supported local file within the upload limits.";
+          }
+        }
+        remove.addEventListener("click", clear);
+        picker.addEventListener("change", () => stage(Array.from(picker.files)));
+        dialog.addEventListener("paste", (event) => {
+          if (event.defaultPrevented || event.isComposing || require_paste_events().bypassPaste(owner, event)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          stage(pasteFiles(event.clipboardData));
+        });
+        cancel.addEventListener("click", () => dialog.close());
+        dialog.addEventListener("cancel", (event) => {
+          if (busy) event.preventDefault();
+        });
+        dialog.addEventListener("close", () => {
+          revokeThumbnail();
+          dialog.remove();
+        }, { once: true });
+        send.addEventListener("click", async () => {
+          if (busy || !attachment || attachment.committed) return;
+          busy = picker.disabled = send.disabled = remove.disabled = cancel.disabled = true;
+          status.textContent = "Checking the audience and sending\u2026";
+          const sent = await _clipboardExecutePasteWorkflow(async () => {
+            try {
+              return await sendDraftAttachment(review, attachment, () => dialog.open && dialog.isConnected);
+            } catch {
+              return false;
+            }
+          }, { respectCopiedObjects: false, privateChat: true });
+          if (sent) return dialog.close();
+          busy = cancel.disabled = false;
+          picker.disabled = send.disabled = remove.disabled = Boolean(attachment.committed);
+          status.textContent = attachment.committed ? "Delivery is uncertain. Check chat before sending again." : "Could not send. Check the draft, recipients, permissions and file format. An upload may already exist.";
+        });
+        owner.body.append(dialog);
+        dialog.showModal();
+      }
+      module.exports = { openDraftAttachment };
+    }
+  });
+
   // src/ui/chat.js
   var require_chat2 = __commonJS({
     "src/ui/chat.js"(exports, module) {
@@ -10444,6 +10723,7 @@ var FoundryPasteEaterRuntime = (() => {
         CLIPBOARD_IMAGE_CHAT_UPLOAD_ACTION,
         CLIPBOARD_IMAGE_CHAT_ROOT_ATTRIBUTE
       } = require_constants();
+      var { openDraftAttachment } = require_draft_attachment2();
       var { CLIPBOARD_IMAGE_BOUND_CHAT_ROOTS } = require_state();
       var { _clipboardTransferChoices, _clipboardChooseFile } = require_file_choice();
       var {
@@ -10594,7 +10874,7 @@ var FoundryPasteEaterRuntime = (() => {
         const mountRoot = chatControls || form || root;
         const existingButtons = Array.from(mountRoot?.querySelectorAll?.(`[data-action="${CLIPBOARD_IMAGE_CHAT_UPLOAD_ACTION}"]`) || []);
         if (!_clipboardCanUseChatUploadButton()) {
-          for (const button2 of ownerDocument.querySelectorAll(`[data-action="${CLIPBOARD_IMAGE_CHAT_UPLOAD_ACTION}"]`)) {
+          for (const button2 of ownerDocument.querySelectorAll(`[data-action="${CLIPBOARD_IMAGE_CHAT_UPLOAD_ACTION}"], .foundry-paste-eater-attach`)) {
             button2.remove();
           }
           const temporaryContainers = Array.from(ownerDocument.querySelectorAll(".foundry-paste-eater-chat-buttons"));
@@ -10603,7 +10883,7 @@ var FoundryPasteEaterRuntime = (() => {
           }
           return;
         }
-        if (existingButtons.length) return;
+        if (existingButtons.length && (!chatControls || !existingButtons[0].parentElement.hidden)) return;
         let mount = mountRoot;
         if (chatControls) {
           mount = chatControls.querySelector(".foundry-paste-eater-chat-buttons, .control-buttons:not([hidden])");
@@ -10613,6 +10893,10 @@ var FoundryPasteEaterRuntime = (() => {
             chatControls.append(mount);
           }
         }
+        if (existingButtons.length) {
+          mount.append(...existingButtons, ...chatControls.querySelectorAll(".foundry-paste-eater-attach"));
+          return;
+        }
         const button = ownerDocument.createElement("button");
         button.type = "button";
         button.className = "ui-control icon fa-solid fa-file-arrow-up foundry-paste-eater-chat-upload";
@@ -10621,7 +10905,12 @@ var FoundryPasteEaterRuntime = (() => {
         button.title = "Upload Chat Media, PDF, or Audio";
         button.ariaLabel = "Upload Chat Media, PDF, or Audio";
         button.addEventListener("click", () => _clipboardHandleChatUploadAction(button));
-        mount.append(button);
+        const attach = ownerDocument.createElement("button");
+        attach.type = "button";
+        attach.className = "ui-control icon fa-solid fa-paperclip foundry-paste-eater-attach";
+        attach.title = attach.ariaLabel = "Attach to draft";
+        attach.addEventListener("click", () => openDraftAttachment(attach));
+        mount.append(button, attach);
       }
       function _clipboardAttachChatUploadButton(root) {
         _clipboardSyncChatUploadButton(root);
@@ -11092,9 +11381,12 @@ var FoundryPasteEaterRuntime = (() => {
         }
         return { route: "ignore-empty" };
       }
+      function bypassPaste(owner, event) {
+        return _clipboardShouldBypassPaste(pasteModifiers.get(owner) || event);
+      }
       function _clipboardOnPaste(event) {
         if (event.defaultPrevented) return;
-        if (_clipboardShouldBypassPaste(pasteModifiers.get(event.currentTarget || document) || event)) {
+        if (bypassPaste(event.currentTarget || document, event)) {
           _clipboardLog("debug", "Leaving paste to Foundry or the browser while the native paste modifier is held.");
           return;
         }
@@ -11317,6 +11609,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardSetHiddenMode(hiddenMode);
       }
       module.exports = {
+        bypassPaste,
         _clipboardConsumePasteEvent,
         _clipboardCanHandleCanvasPasteContext,
         _clipboardGetGameRoot,

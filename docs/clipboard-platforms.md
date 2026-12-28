@@ -74,6 +74,7 @@ Compare each change under review with the 1.4.2 baseline. Use the [target IDs](p
 | [#19](https://github.com/sayhiben/foundry-paste-eater/issues/19) | WI02 WI03 ED08 · FILE03 | Move a sheet between windows. Paste into a supported field, search and a read-only control. Only the editable field should receive media. |
 | [#21](https://github.com/sayhiben/foundry-paste-eater/issues/21) | CA01 CA02 CA16 · FILE03 FILE10 | Copy a placeable or Region shape. Check for one native operation and no module writes. Repeat with explicit Paste Media. |
 | [#4](https://github.com/sayhiben/foundry-paste-eater/issues/4) | WI04 CH02 CA05 · URL01 FILE02 | Pair HTML, text and URI lists. Keep a caption with its links and line breaks. Compare a single linked image. |
+| [#16](https://github.com/sayhiben/foundry-paste-eater/issues/16) | CH02 CH03 CH05 CH06 · FILE01 FILE03 FILE07 FILE08 FILE10 | Open Attach to draft. Try local paste, choose, remove and cancel in docked and detached chat. Compare a captioned PDF whisper as sender, recipient and bystander. |
 | [#6](https://github.com/sayhiben/foundry-paste-eater/issues/6) | CH01 CH06 AU03 · FILE07 FILE08 | Compare typed WebM by paste, drop and upload with Sounds active. Check one route per file and the extension of an unnamed WAV. |
 | [#3](https://github.com/sayhiben/foundry-paste-eater/issues/3) | WI05 CH01 CA05 · URL02 URL11 URL13 | Compare an ordinary page and extensionless image with an HTML login, partial download and denied upload. Verify chat retains failed links and no unrelated Note appears. |
 

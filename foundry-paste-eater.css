@@ -109,6 +109,7 @@
   gap: 0.2rem;
 }
 
+.foundry-paste-eater-attach,
 .foundry-paste-eater-chat-upload {
   flex: 0 0 auto;
   margin: 0;
@@ -124,6 +125,7 @@
   outline-offset: 2px;
 }
 
+.foundry-paste-eater-draft[open],
 .foundry-paste-eater-file-choice[open] {
   display: grid;
   gap: 1rem;
@@ -140,10 +142,60 @@
   box-shadow: 0 8px 24px #0007;
 }
 
+.foundry-paste-eater-draft::backdrop,
 .foundry-paste-eater-file-choice::backdrop {
   background: #0f0a08a8;
 }
 
+.foundry-paste-eater-draft {
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+.foundry-paste-eater-draft blockquote {
+  white-space: pre-wrap;
+  max-height: 8rem;
+  overflow: auto;
+  margin: 0;
+  padding-inline-start: 0.8rem;
+  border-inline-start: 3px solid var(--color-warm-2, #935629);
+}
+
+.foundry-paste-eater-draft input {
+  display: block;
+  width: 100%;
+  margin-top: 0.5rem;
+}
+
+.foundry-paste-eater-draft [role="status"]:empty {
+  display: none;
+}
+
+.foundry-paste-eater-draft footer,
+.foundry-paste-eater-draft .attachment-preview:not([hidden]) {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.foundry-paste-eater-draft .attachment-preview button {
+  flex: none;
+  white-space: nowrap;
+}
+
+.foundry-paste-eater-draft .attachment-preview img {
+  width: 4rem;
+  height: 4rem;
+  object-fit: contain;
+}
+
+.foundry-paste-eater-draft button {
+  min-height: 2.5rem;
+  padding-inline: 0.9rem;
+}
+
+.foundry-paste-eater-draft h2,
 .foundry-paste-eater-file-choice h2 {
   font-size: 1.3rem;
   margin: 0;
