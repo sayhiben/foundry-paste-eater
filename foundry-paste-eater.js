@@ -3706,6 +3706,7 @@ var FoundryPasteEaterRuntime = (() => {
           return {
             documentName,
             documents,
+            ...candidate.selectedDocuments && { selectedDocuments: candidate.selectedDocuments },
             requestedCount,
             blocked: documents.length < 1
           };
@@ -3732,7 +3733,7 @@ var FoundryPasteEaterRuntime = (() => {
             controlledIds: controlledPlaceables.map((placeable) => placeable.document?.id || placeable.id || null),
             controlledObjectsSize: layer?.controlledObjects?.size ?? null
           });
-          if (!documents.length) continue;
+          if (!controlledPlaceables.length) continue;
           const eligibleDocuments = documents.filter((document2) => _clipboardCanReplaceDocument(documentName, document2));
           _clipboardLog("debug", "Resolved eligible replacement documents", {
             activeDocumentName,
@@ -3743,7 +3744,8 @@ var FoundryPasteEaterRuntime = (() => {
           });
           replacementCandidates[documentName] = {
             documents: eligibleDocuments,
-            requestedCount: documents.length
+            selectedDocuments: documents,
+            requestedCount: controlledPlaceables.length
           };
         }
         return _clipboardResolveReplacementTargetFromCandidates(activeDocumentName, replacementCandidates);
@@ -4098,11 +4100,11 @@ var FoundryPasteEaterRuntime = (() => {
           mousePos && mousePos.x >= 0 && mousePos.y >= 0 && mousePos.x <= canvas.dimensions.width && mousePos.y <= canvas.dimensions.height
         );
       }
-      function _clipboardCanPasteToContext(context) {
+      function _clipboardCanPasteToContext(context, { requireCreateStrategy = true } = {}) {
         if (context.requireCanvasFocus && !_clipboardHasCanvasFocus()) return false;
         if (context.replacementTarget?.documents?.length) return true;
         if (context.replacementTarget?.blocked) return false;
-        if (Object.hasOwn(context, "createStrategy") && !context.createStrategy) return false;
+        if (requireCreateStrategy && Object.hasOwn(context, "createStrategy") && !context.createStrategy) return false;
         return _clipboardIsMouseWithinCanvas(context.mousePos);
       }
       function _clipboardPrepareCreateLayer(context) {
@@ -6974,6 +6976,56 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/paste/journal-targets.js
+  var require_journal_targets = __commonJS({
+    "src/paste/journal-targets.js"(exports, module) {
+      var { _clipboardCanUserModifyDocument } = require_context();
+      var { _clipboardGetAssociatedTextNoteData, _clipboardGetSceneNoteEntryAndPage } = require_notes();
+      function _clipboardRequireJournalCreation() {
+        const entryClass = CONFIG.JournalEntry?.documentClass || foundry.documents.JournalEntry;
+        if (!game.user.isGM && !(entryClass.canUserCreate?.(game.user) ?? game.user.hasPermission?.("JOURNAL_CREATE"))) {
+          throw new Error("You need permission to create a Journal entry for this paste.");
+        }
+      }
+      function _clipboardRequireNoteCreation() {
+        const noteClass = CONFIG.Note?.documentClass || foundry.documents.NoteDocument;
+        if (!game.user.isGM && !(noteClass?.canUserCreate?.(game.user) ?? game.user.hasPermission?.("NOTE_CREATE"))) {
+          throw new Error("You need permission to create a scene Note for this paste.");
+        }
+      }
+      function _clipboardCheckTextDestination(document2) {
+        if (!_clipboardCanUserModifyDocument(document2)) {
+          throw new Error("Every selected Token, Tile or Note must be editable to receive pasted text.");
+        }
+        const isNote = document2.documentName === "Note";
+        const link = isNote ? document2 : _clipboardGetAssociatedTextNoteData(document2);
+        const { entry, page } = _clipboardGetSceneNoteEntryAndPage(link);
+        if (link?.entryId && !entry) {
+          throw new Error("A linked Journal entry is missing or inaccessible. Check the selected documents.");
+        }
+        if (entry && !_clipboardCanUserModifyDocument(entry)) {
+          throw new Error("You need permission to update every linked Journal entry.");
+        }
+        if (page?.type === "text" && !_clipboardCanUserModifyDocument(page)) {
+          throw new Error("You need permission to update every linked text page.");
+        }
+        if (!entry) _clipboardRequireJournalCreation();
+        if (!isNote) {
+          const pin = link?.noteId && canvas.scene.notes.get(link.noteId);
+          if (!pin) _clipboardRequireNoteCreation();
+          else if (!_clipboardCanUserModifyDocument(pin)) {
+            throw new Error("You need permission to update every associated scene Note.");
+          }
+        }
+      }
+      module.exports = {
+        _clipboardRequireJournalCreation,
+        _clipboardRequireNoteCreation,
+        _clipboardCheckTextDestination
+      };
+    }
+  });
+
   // src/paste/text-workflows.js
   var require_text_workflows = __commonJS({
     "src/paste/text-workflows.js"(exports, module) {
@@ -6991,17 +7043,36 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardAppendTextToSceneNote
       } = require_notes();
       var { _clipboardAnnotateWorkflowError } = require_helpers();
+      var {
+        _clipboardCheckTextDestination,
+        _clipboardRequireJournalCreation,
+        _clipboardRequireNoteCreation
+      } = require_journal_targets();
+      function _clipboardResolveTextPasteContext(context) {
+        const target = context.replacementTarget;
+        if (!target?.selectedDocuments) return context;
+        return {
+          ...context,
+          replacementTarget: {
+            ...target,
+            documents: target.selectedDocuments,
+            blocked: target.selectedDocuments.length !== target.requestedCount
+          }
+        };
+      }
+      function _clipboardCanPasteTextToContext(context) {
+        return Boolean(canvas?.ready && canvas.scene && _clipboardCanUseCanvasText() && !context.replacementTarget?.blocked && _clipboardCanPasteToContext(context, { requireCreateStrategy: false }));
+      }
       async function _clipboardHandleTextInput(textInput, options = {}) {
         const text = _clipboardNormalizePastedText(textInput?.text);
         if (!text) return false;
         if (!canvas?.ready || !canvas.scene) return false;
-        if (!_clipboardCanUseCanvasText()) return false;
-        const context = options.context || _clipboardResolvePasteContext(options.contextOptions);
+        const context = _clipboardResolveTextPasteContext(options.context || _clipboardResolvePasteContext(options.contextOptions));
         _clipboardLog("debug", "Handling pasted text", {
           textLength: text.length,
           context: _clipboardDescribePasteContext(context)
         });
-        if (!_clipboardCanPasteToContext(context)) {
+        if (!_clipboardCanPasteTextToContext(context)) {
           _clipboardLog("info", "Skipping pasted text because the current context is not eligible", {
             context: _clipboardDescribePasteContext(context)
           });
@@ -7013,6 +7084,7 @@ var FoundryPasteEaterRuntime = (() => {
               replacementTarget: _clipboardDescribeReplacementTarget(context.replacementTarget),
               textLength: text.length
             });
+            context.replacementTarget.documents.forEach(_clipboardCheckTextDestination);
             for (const document2 of context.replacementTarget.documents) {
               if (context.replacementTarget.documentName === "Note") {
                 await _clipboardAppendTextToSceneNote(document2, text);
@@ -7026,6 +7098,8 @@ var FoundryPasteEaterRuntime = (() => {
             textLength: text.length,
             mousePos: context.mousePos
           });
+          _clipboardRequireJournalCreation();
+          _clipboardRequireNoteCreation();
           return await _clipboardCreateStandaloneTextNote(text, context);
         } catch (error) {
           throw _clipboardAnnotateWorkflowError(error, {
@@ -7034,6 +7108,8 @@ var FoundryPasteEaterRuntime = (() => {
         }
       }
       module.exports = {
+        _clipboardResolveTextPasteContext,
+        _clipboardCanPasteTextToContext,
         _clipboardHandleTextInput
       };
     }
@@ -8769,6 +8845,8 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardCanPasteAudioToCanvasContext,
         _clipboardCanPastePdfToCanvasContext,
         _clipboardGetControlledSceneNoteDocuments,
+        _clipboardResolveTextPasteContext,
+        _clipboardCanPasteTextToContext,
         _clipboardHandleTextInput,
         _clipboardHasPasteConflict,
         _clipboardExecutePasteWorkflow
@@ -9089,16 +9167,14 @@ var FoundryPasteEaterRuntime = (() => {
         }
         const textInput = _clipboardExtractTextInputFromDataTransfer(event.clipboardData);
         if (!textInput) return;
+        const textContext = _clipboardResolveTextPasteContext(context);
         const route = _clipboardResolveNativePasteRoute({
           hasTextInput: true,
           isChatTarget,
           isEditableTarget,
-          canvasContextEligible: _clipboardCanPasteToContext(context)
+          canvasContextEligible: _clipboardCanPasteTextToContext(textContext)
         });
-        if (route.route === "ignore-chat-text" || route.route === "ignore-editable-text") return;
-        if (route.route === "ignore-text-ineligible") {
-          if (!_clipboardCanHandleCanvasPasteContext(context, "Ignoring pasted text because the canvas context is not eligible.")) return;
-        }
+        if (route.route !== "canvas-text") return;
         if (_clipboardHasPasteConflict()) return;
         _clipboardConsumePasteEvent(event);
         void _clipboardExecutePasteWorkflow(() => _clipboardHandleTextInput(textInput, { context }), {

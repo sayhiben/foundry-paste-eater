@@ -282,6 +282,68 @@ test("player role gates block canvas text, chat media, and owned-token replaceme
   }
 });
 
+test("CA10 FILE01 allows Player text on an owned Token independently of art and checks Journal rights", async ({browser}, testInfo) => {
+  testInfo.setTimeout(180_000);
+  await ensureClipboardQaUsers(browser);
+  const gm = await createAuthenticatedPage(browser, {
+    user: process.env.FOUNDRY_GM_USER || "Clipboard QA 1",
+    password: process.env.FOUNDRY_GM_PASSWORD ?? "",
+  });
+  let run, settings, permissions;
+  try {
+    run = await beginClipboardRun(gm.page, testInfo);
+    settings = await setModuleSettings(gm.page, {
+      "canvas-text-paste-mode": "scene-notes",
+      "minimum-role-canvas-text": "PLAYER",
+      "minimum-role-canvas-media": "PLAYER",
+      "enable-token-replacement": false,
+    });
+    permissions = await setCorePermissions(gm.page, {NOTE_CREATE: [1, 2, 3, 4], JOURNAL_CREATE: [4]});
+    const {tokenId} = await createActorBackedToken(gm.page, {
+      actorName: `${run.prefix} Writer`,
+      tokenName: `${run.prefix} Writer Token`,
+      textureSrc: getFixtureUrl("test-token.png"),
+      ...await getSafeCanvasPoint(gm.page, 5),
+      ownerUserName: "Clipboard QA 2",
+    });
+
+    for (const allowed of [false, true]) {
+      if (allowed) await setCorePermissions(gm.page, {JOURNAL_CREATE: [1, 2, 3, 4]});
+      const player = await createAuthenticatedPage(browser, {user: "Clipboard QA 2", password: ""});
+      try {
+        const page = player.page;
+        await captureClipboardNotifications(page);
+        await focusCanvas(page);
+        await page.evaluate(() => canvas.tokens.activate());
+        await controlPlaceable(page, "Token", tokenId);
+        const before = await getStateSnapshot(gm.page);
+        const original = await getTokenDocument(page, tokenId);
+        await dispatchTextPaste(page, {targetSelector: ".game", text: `${run.prefix} Player text`});
+        if (allowed) {
+          await expect.poll(async () => (await getTokenDocument(page, tokenId)).flags?.["foundry-paste-eater"]?.textNote?.noteId).toBeTruthy();
+        } else {
+          await expect.poll(() => page.evaluate(() => window.__clipboardNotifications.error.join(" "))).toContain("Journal");
+        }
+        await dispatchFilePaste(page, {targetSelector: ".game", filename: "test-token.png", mimeType: "image/png"});
+        await expect.poll(() => page.evaluate(() => globalThis.FoundryPasteEaterRuntime.__testables._clipboardGetLocked())).toBe(false);
+        const after = await getStateSnapshot(gm.page);
+        expect(after.notes).toHaveLength(before.notes.length + Number(allowed));
+        expect(after.journals).toHaveLength(before.journals.length + Number(allowed));
+        expect(after.tokens).toHaveLength(before.tokens.length);
+        expect(after.tiles).toHaveLength(before.tiles.length);
+        expect((await getTokenDocument(page, tokenId)).textureSrc).toEqual(original.textureSrc);
+      } finally {
+        await closeOwnedContext(player.context);
+      }
+    }
+  } finally {
+    await restoreCorePermissions(gm.page, permissions);
+    await restoreModuleSettings(gm.page, settings || {});
+    if (run) await cleanupClipboardRun(gm.page, run);
+    await closeOwnedContext(gm.context);
+  }
+});
+
 test("players can replace tokens they own but not tokens owned by another user", async ({browser}, testInfo) => {
   testInfo.setTimeout(240_000);
   await ensureClipboardQaUsers(browser);

@@ -98,11 +98,11 @@ function _clipboardIsMouseWithinCanvas(mousePos) {
   );
 }
 
-function _clipboardCanPasteToContext(context) {
+function _clipboardCanPasteToContext(context, {requireCreateStrategy = true} = {}) {
   if (context.requireCanvasFocus && !_clipboardHasCanvasFocus()) return false;
   if (context.replacementTarget?.documents?.length) return true;
   if (context.replacementTarget?.blocked) return false;
-  if (Object.hasOwn(context, "createStrategy") && !context.createStrategy) return false;
+  if (requireCreateStrategy && Object.hasOwn(context, "createStrategy") && !context.createStrategy) return false;
   return _clipboardIsMouseWithinCanvas(context.mousePos);
 }
 

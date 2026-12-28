@@ -42,6 +42,8 @@ const {
   _clipboardCanPasteAudioToCanvasContext,
   _clipboardCanPastePdfToCanvasContext,
   _clipboardGetControlledSceneNoteDocuments,
+  _clipboardResolveTextPasteContext,
+  _clipboardCanPasteTextToContext,
   _clipboardHandleTextInput,
   _clipboardHasPasteConflict,
   _clipboardExecutePasteWorkflow,
@@ -429,17 +431,14 @@ function _clipboardOnPaste(event) {
 
   const textInput = _clipboardExtractTextInputFromDataTransfer(event.clipboardData);
   if (!textInput) return;
+  const textContext = _clipboardResolveTextPasteContext(context);
   const route = _clipboardResolveNativePasteRoute({
     hasTextInput: true,
     isChatTarget,
     isEditableTarget,
-    canvasContextEligible: _clipboardCanPasteToContext(context),
+    canvasContextEligible: _clipboardCanPasteTextToContext(textContext),
   });
-  if (route.route === "ignore-chat-text" || route.route === "ignore-editable-text") return;
-
-  if (route.route === "ignore-text-ineligible") {
-    if (!_clipboardCanHandleCanvasPasteContext(context, "Ignoring pasted text because the canvas context is not eligible.")) return;
-  }
+  if (route.route !== "canvas-text") return;
 
   if (_clipboardHasPasteConflict()) return;
 
