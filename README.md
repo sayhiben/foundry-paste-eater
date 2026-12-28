@@ -91,7 +91,7 @@ For a whisper, type `/w [Ada, Ben]` or `/whisper Ada`, then paste or drop a file
 
 ## Add sound
 
-A WebM file’s media type takes priority over the canvas layer. Untyped WebM defaults to video outside audio targets. Unnamed recordings retain their audio format. Export unsupported recordings to WAV or MP3 first.
+A WebM file’s media type takes priority over the canvas layer and competing audio links on the clipboard. Untyped WebM defaults to video outside audio targets. Paste, drop and upload correct misleading extensions for recognized image and video formats without converting the file. Unnamed recordings retain their audio format. Export unsupported recordings to WAV or MP3 first.
 
 Paste a clip on the canvas to place a new sound at the pointer. Choose **Ambient sound** for a non-repeating clip or **Ambient loop** for continuous ambience. Foundry's current sound palette supplies defaults when available.
 
