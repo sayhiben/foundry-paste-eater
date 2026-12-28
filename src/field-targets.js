@@ -154,7 +154,8 @@ function _clipboardIsCurrentFieldTarget(targetInfo, resolve) {
   const current = resolve(targetInfo.field);
   return current && current.app === targetInfo.app && current.appRoot === targetInfo.appRoot &&
     current.document === targetInfo.document && current.fieldName === targetInfo.fieldName &&
-    current.ownerDocument === targetInfo.ownerDocument;
+    current.ownerDocument === targetInfo.ownerDocument && current.picker === targetInfo.picker &&
+    current.initialValue === targetInfo.initialValue;
 }
 
 function _clipboardGetFocusedArtFieldTarget(target = document.activeElement) {
@@ -195,10 +196,14 @@ function _clipboardGetFocusedPdfFieldTarget(target = document.activeElement) {
   if (app?.isEditable === false) return null;
   const pageDocument = app?.document || app?.object || null;
   const documentName = pageDocument?.documentName || null;
-  if (documentName !== "JournalEntryPage" || pageDocument?.type !== "pdf") return null;
+  if (documentName !== "JournalEntryPage" || pageDocument?.type !== "pdf" || app.isView) return null;
+  const entry = pageDocument.parent;
+  if (entry?.pages?.get && entry.pages.get(pageDocument.id) !== pageDocument) return null;
+  if (entry?.id && !entry.pack && game.journal?.get?.(entry.id) !== entry) return null;
 
   return {
     field,
+    initialValue: field.value,
     ownerDocument: field.ownerDocument,
     fieldName,
     picker: field.closest?.("file-picker[name]") || null,
@@ -347,7 +352,7 @@ function _clipboardUpdateAudioFieldPreview(targetInfo, value) {
   }
 }
 
-function _clipboardSetFormFieldValue(field, value) {
+function _clipboardSetFormFieldValue(field, value, {submitOnChange = false} = {}) {
   if (!_clipboardIsWritableField(field)) return false;
   const FieldEvent = field.ownerDocument.defaultView.Event;
 
@@ -355,6 +360,9 @@ function _clipboardSetFormFieldValue(field, value) {
   field.focus({preventScroll: true});
   field.value = value;
   field.dispatchEvent(new FieldEvent("input", {bubbles: true}));
+  // Foundry's file-picker synchronizes on input. Both a change event and
+  // assigning picker.value would immediately submit a v14 Journal page.
+  if (submitOnChange) return true;
   field.dispatchEvent(new FieldEvent("change", {bubbles: true}));
 
   if (picker) {
@@ -409,7 +417,7 @@ function _clipboardPopulatePdfFieldTarget(targetInfo, value, pdfInput = null) {
   if (!targetInfo || !value) return false;
   if (!_clipboardIsCurrentFieldTarget(targetInfo, _clipboardGetFocusedPdfFieldTarget)) return false;
 
-  const updated = _clipboardSetFormFieldValue(targetInfo.field, value);
+  const updated = _clipboardSetFormFieldValue(targetInfo.field, value, targetInfo.app.options?.form);
   if (!updated) return false;
 
   _clipboardLog("info", "Populated a focused PDF journal page source field", {
@@ -471,6 +479,7 @@ module.exports = {
   _clipboardGetAudioDocumentFromApp,
   _clipboardCanPopulateArtField,
   _clipboardCanPopulateAudioField,
+  _clipboardIsCurrentFieldTarget,
   _clipboardGetFocusedArtFieldTarget,
   _clipboardGetFocusedPdfFieldTarget,
   _clipboardGetFocusedAudioFieldTarget,

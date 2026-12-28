@@ -280,8 +280,38 @@ describe("focused art field helpers", () => {
     expect(field.value).toBe("folder/handout.pdf");
     expect(picker.value).toBe("folder/handout.pdf");
 
-    pdfPage.type = "text";
+    for (const type of ["text", "image", "video"]) {
+      pdfPage.type = type;
+      expect(api._clipboardGetFocusedPdfFieldTarget(field)).toBeNull();
+    }
+    pdfPage.type = "pdf";
+    pdfPage.parent = {pages: new Map([[pdfPage.id, pdfPage]]), id: "journal"};
+    env.journalEntries.set("journal", pdfPage.parent);
+    expect(api._clipboardGetFocusedPdfFieldTarget(field)?.document).toBe(pdfPage);
+    pdfPage.parent.pages.clear();
     expect(api._clipboardGetFocusedPdfFieldTarget(field)).toBeNull();
+    pdfPage.parent.pages.set(pdfPage.id, pdfPage);
+    env.journalEntries.clear();
+    expect(api._clipboardGetFocusedPdfFieldTarget(field)).toBeNull();
+  });
+
+  it("sends input without submitting the auto-save PDF page form (JO07, FILE10)", () => {
+    const root = document.createElement("form");
+    root.dataset.appid = "pdf";
+    root.innerHTML = '<file-picker type="text" name="src"><input></file-picker>';
+    document.body.append(root);
+    globalThis.ui.windows.pdf = {
+      document: {documentName: "JournalEntryPage", type: "pdf"},
+      options: {form: {submitOnChange: true}},
+    };
+    const field = root.querySelector("input");
+    const events = [];
+    root.addEventListener("input", event => events.push(event.type));
+    root.addEventListener("change", event => events.push(event.type));
+    const target = api._clipboardGetFocusedPdfFieldTarget(field);
+    expect(api._clipboardPopulatePdfFieldTarget(target, "form.pdf")).toBe(true);
+    expect(events).toEqual(["input"]);
+    expect(field.value).toBe("form.pdf");
   });
 
   it("detects focused audio document fields without hijacking arbitrary path fields", () => {

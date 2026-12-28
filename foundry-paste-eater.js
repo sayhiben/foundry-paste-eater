@@ -5980,7 +5980,7 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function _clipboardIsCurrentFieldTarget(targetInfo, resolve) {
         const current = resolve(targetInfo.field);
-        return current && current.app === targetInfo.app && current.appRoot === targetInfo.appRoot && current.document === targetInfo.document && current.fieldName === targetInfo.fieldName && current.ownerDocument === targetInfo.ownerDocument;
+        return current && current.app === targetInfo.app && current.appRoot === targetInfo.appRoot && current.document === targetInfo.document && current.fieldName === targetInfo.fieldName && current.ownerDocument === targetInfo.ownerDocument && current.picker === targetInfo.picker && current.initialValue === targetInfo.initialValue;
       }
       function _clipboardGetFocusedArtFieldTarget(target = document.activeElement) {
         if (!_clipboardIsWritableField(target)) return null;
@@ -6011,9 +6011,13 @@ var FoundryPasteEaterRuntime = (() => {
         if (app?.isEditable === false) return null;
         const pageDocument = app?.document || app?.object || null;
         const documentName = pageDocument?.documentName || null;
-        if (documentName !== "JournalEntryPage" || pageDocument?.type !== "pdf") return null;
+        if (documentName !== "JournalEntryPage" || pageDocument?.type !== "pdf" || app.isView) return null;
+        const entry = pageDocument.parent;
+        if (entry?.pages?.get && entry.pages.get(pageDocument.id) !== pageDocument) return null;
+        if (entry?.id && !entry.pack && game.journal?.get?.(entry.id) !== entry) return null;
         return {
           field,
+          initialValue: field.value,
           ownerDocument: field.ownerDocument,
           fieldName,
           picker: field.closest?.("file-picker[name]") || null,
@@ -6132,13 +6136,14 @@ var FoundryPasteEaterRuntime = (() => {
           }
         }
       }
-      function _clipboardSetFormFieldValue(field, value) {
+      function _clipboardSetFormFieldValue(field, value, { submitOnChange = false } = {}) {
         if (!_clipboardIsWritableField(field)) return false;
         const FieldEvent = field.ownerDocument.defaultView.Event;
         const picker = field.closest?.("file-picker[name]") || null;
         field.focus({ preventScroll: true });
         field.value = value;
         field.dispatchEvent(new FieldEvent("input", { bubbles: true }));
+        if (submitOnChange) return true;
         field.dispatchEvent(new FieldEvent("change", { bubbles: true }));
         if (picker) {
           picker.value = value;
@@ -6184,7 +6189,7 @@ var FoundryPasteEaterRuntime = (() => {
       function _clipboardPopulatePdfFieldTarget(targetInfo, value, pdfInput = null) {
         if (!targetInfo || !value) return false;
         if (!_clipboardIsCurrentFieldTarget(targetInfo, _clipboardGetFocusedPdfFieldTarget)) return false;
-        const updated = _clipboardSetFormFieldValue(targetInfo.field, value);
+        const updated = _clipboardSetFormFieldValue(targetInfo.field, value, targetInfo.app.options?.form);
         if (!updated) return false;
         _clipboardLog("info", "Populated a focused PDF journal page source field", {
           documentName: targetInfo.documentName,
@@ -6237,6 +6242,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardGetAudioDocumentFromApp,
         _clipboardCanPopulateArtField,
         _clipboardCanPopulateAudioField,
+        _clipboardIsCurrentFieldTarget,
         _clipboardGetFocusedArtFieldTarget,
         _clipboardGetFocusedPdfFieldTarget,
         _clipboardGetFocusedAudioFieldTarget,
@@ -7762,7 +7768,7 @@ var FoundryPasteEaterRuntime = (() => {
   // src/paste/pdf-workflows.js
   var require_pdf_workflows = __commonJS({
     "src/paste/pdf-workflows.js"(exports, module) {
-      var { CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF } = require_constants();
+      var { CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF, CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_TEXT_SETTING } = require_constants();
       var {
         _clipboardDescribeDestinationForLog,
         _clipboardLog,
@@ -7795,6 +7801,7 @@ var FoundryPasteEaterRuntime = (() => {
       } = require_context();
       var {
         _clipboardCanUseCanvasText,
+        _clipboardUserMeetsMinimumRole,
         _clipboardCanUseChatMedia
       } = require_settings();
       var {
@@ -7806,6 +7813,7 @@ var FoundryPasteEaterRuntime = (() => {
       var { _clipboardCreatePdfChatMessage } = require_chat();
       var {
         _clipboardGetFocusedPdfFieldTarget,
+        _clipboardIsCurrentFieldTarget,
         _clipboardPopulatePdfFieldTarget
       } = require_field_targets();
       var {
@@ -7913,7 +7921,7 @@ var FoundryPasteEaterRuntime = (() => {
           return "";
         }
       }
-      async function _clipboardResolvePdfResource(pdfInput, { beforeUpload } = {}) {
+      async function _clipboardResolvePdfResource(pdfInput, { beforeUpload, preview = true } = {}) {
         if (!pdfInput) return null;
         let blob = pdfInput.blob || null;
         let external = false;
@@ -7946,7 +7954,7 @@ var FoundryPasteEaterRuntime = (() => {
         await _clipboardCreateFolderIfMissing(destination);
         beforeUpload?.();
         const uploadPath = await _clipboardUploadPdfBlob(blob, destination);
-        const previewBlob = await _clipboardTryCreatePdfPreviewBlob(pdfInput, blob, name);
+        const previewBlob = preview && await _clipboardTryCreatePdfPreviewBlob(pdfInput, blob, name);
         const previewSrc = await _clipboardTryUploadPdfPreviewBlob(previewBlob, destination);
         _clipboardLog("info", "Resolved pasted PDF resource", {
           name,
@@ -8050,12 +8058,18 @@ var FoundryPasteEaterRuntime = (() => {
         }
       }
       async function _clipboardHandlePdfFieldInput(pdfInput, target) {
-        if (!_clipboardCanUseCanvasText()) return false;
         const pdfFieldTarget = target?.field ? target : _clipboardGetFocusedPdfFieldTarget(target);
         if (!pdfFieldTarget) return false;
+        const canEditSource = () => _clipboardIsCurrentFieldTarget(pdfFieldTarget, _clipboardGetFocusedPdfFieldTarget) && _clipboardUserMeetsMinimumRole(CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_TEXT_SETTING) && _clipboardCanUserModifyDocument(pdfFieldTarget.document) && _clipboardHasCoreFileUploadPermissions();
+        if (!canEditSource()) return false;
         try {
-          const pdfData = await _clipboardResolvePdfResource(pdfInput);
-          if (!pdfData?.src) return false;
+          const pdfData = await _clipboardResolvePdfResource(pdfInput, {
+            preview: false,
+            beforeUpload() {
+              if (!canEditSource()) throw new Error("The PDF source or your permissions changed during paste.");
+            }
+          });
+          if (!pdfData?.src || !canEditSource()) return false;
           return _clipboardPopulatePdfFieldTarget(pdfFieldTarget, pdfData.src, pdfInput);
         } catch (error) {
           throw _clipboardAnnotateWorkflowError(error, {
