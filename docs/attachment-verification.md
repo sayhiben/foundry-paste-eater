@@ -129,3 +129,23 @@ Target ID / focused control / audience / expected result
 Observed result / uploads / messages / document changes / fallback
 Status / reason or gap / related issue
 ```
+
+## Placement and field review series
+
+The series starts at `114c69c`. Review [#7][tile-issue], [#15][track-issue], [#13][pdf-issue], [#17][scene-issue] and [#27][prototype-issue] in that order. The combined source and tests at `d29b1e0` passed 922 Vitest cases with coverage, lint, type checks and inventory validation. Each topic regenerated its runtime.
+
+Windows Chrome 159, Foundry 14.371, Universal Tabletop 1.2.1, disposable GM and User Data. Playwright loaded each checkout's bundle via a local route override. The eight passing cases below use programmatic file paste. No native keyboard, clipboard menu, device, v13, live Player or alternate storage claim.
+
+| Runtime SHA-256 prefix | Inputs and targets | Observations |
+| --- | --- | --- |
+| `0efa4db93440` through #13 | CA04 CA09, JO07 FILE10, AU02 AU08 | Three passed. A new PNG Tile stopped at the playable corner and replacement kept its geometry. An editable PDF page staged one original per attempt with Notes disabled and no preview. Cancel and save differed as expected. Ambient and Playlist sound paths populated in the field harness. |
+| `fc828c556a80` through #17 | SC01–04, SC08, FILE03 FILE07 | Two passed. Separate Scene and Level pickers preserved the other Level. Tile video preview, cancel and save left a separately selected Tile alone. |
+| `5c35e0494ba1` through #27 | AR05–07, AU06–07 | Three passed. Prototype, placed texture and ring fields changed independently. The [track prompt](review/playlist-track.png) replaced just the recording, keeping playback off and preserving volume and loop. A header paste added a track. |
+
+The initial track test timed out twice during pointer hit testing on a clipped label. The passing test explicitly expands the real Playlist, dispatches a mouse-down on the label, checks row focus and pastes. The header and track cases then passed together. Earlier results apply to the same source paths. The Playlist test edits changed no runtime. Physical pointer interaction with a transitioning row remains unverified.
+
+[tile-issue]: https://github.com/sayhiben/foundry-paste-eater/issues/7
+[track-issue]: https://github.com/sayhiben/foundry-paste-eater/issues/15
+[pdf-issue]: https://github.com/sayhiben/foundry-paste-eater/issues/13
+[scene-issue]: https://github.com/sayhiben/foundry-paste-eater/issues/17
+[prototype-issue]: https://github.com/sayhiben/foundry-paste-eater/issues/27
