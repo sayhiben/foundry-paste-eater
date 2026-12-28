@@ -1,3 +1,8 @@
+.foundry-paste-eater-portrait:focus-visible {
+  outline: 2px solid var(--color-warm-1, orange);
+  outline-offset: 2px;
+}
+
 .foundry-paste-eater-chat-link[open] {
   display: block;
   position: fixed;

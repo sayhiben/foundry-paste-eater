@@ -7095,15 +7095,90 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/paste/portraits.js
+  var require_portraits = __commonJS({
+    "src/paste/portraits.js"(exports, module) {
+      var { _clipboardEscapeHtml } = require_text();
+      var ACTION = 'header.sheet-header img[data-action="editImage"][data-edit="img"]';
+      var ACTION_OWNERS = /* @__PURE__ */ new Set(["Actor", "Item", "Macro", "ActiveEffect"]);
+      function editablePortrait(app, doc) {
+        const Sheet = foundry.applications.api?.DocumentSheetV2;
+        if (!Sheet || !(app instanceof Sheet) || app.document !== doc || !app.isEditable || app.isView || doc.pack && doc.compendium?.locked !== false) return false;
+        if (doc.documentName === "User" && !game.user.isGM && doc.id !== game.user.id) return false;
+        if (doc.documentName === "Adventure") {
+          const Exporter = foundry.applications.sheets?.AdventureExporter;
+          if (!Exporter || !(app instanceof Exporter) || !game.user.isGM || !doc.pack) return false;
+        } else if (!doc.id) return false;
+        if (doc.isToken) {
+          if (doc.token?.actor !== doc) return false;
+        } else if (doc.id && !doc.pack && doc.collection?.get && doc.collection.get(doc.id) !== doc) return false;
+        return doc.canUserModify?.(game.user, "update") ?? doc.isOwner === true;
+      }
+      function imageAction(app) {
+        const doc = app?.document;
+        if (!ACTION_OWNERS.has(doc?.documentName) || !editablePortrait(app, doc)) return null;
+        const images = app.form?.querySelectorAll(ACTION);
+        if (images?.length !== 1) return null;
+        const image = images[0];
+        if (!image.isConnected || image.closest("prose-mirror, .editor, [contenteditable], [disabled], [inert], [aria-disabled=true]")) return null;
+        return image;
+      }
+      function _clipboardOnRenderPortrait(app) {
+        const image = imageAction(app);
+        if (!image) return;
+        image.tabIndex = 0;
+        image.setAttribute("aria-keyshortcuts", "Control+V Meta+V");
+        image.setAttribute("aria-description", "Paste an image here, or click to browse.");
+        image.classList.add("foundry-paste-eater-portrait");
+      }
+      function portraitTarget(field, app, appRoot) {
+        if (!field?.matches?.("img.foundry-paste-eater-portrait") || imageAction(app) !== field || app.isVisible === false || field.checkVisibility?.({ visibilityProperty: true }) === false) return null;
+        const doc = app.document;
+        return {
+          app,
+          appRoot,
+          field,
+          fieldName: "img",
+          document: doc,
+          documentName: doc.documentName,
+          mediaKinds: ["image"],
+          pickerType: "image",
+          imageAction: true,
+          initialValue: field.getAttribute("src"),
+          originalPortrait: doc.img,
+          ownerDocument: field.ownerDocument,
+          immediate: Boolean(app.options?.form?.submitOnChange)
+        };
+      }
+      function portraitPicker(app, doc, picker, field) {
+        return editablePortrait(app, doc) && picker?.getAttribute("type") === "image" && picker.getAttribute("name") === (doc.documentName === "User" ? "avatar" : "img") && picker.querySelector("input") === field && app.form?.contains(picker);
+      }
+      async function confirmPortrait(target) {
+        const doc = target.document;
+        return await foundry.applications.api.DialogV2.confirm({
+          window: { title: "Replace artwork now?" },
+          content: `<p>This sheet saves immediately. Replace the ${doc.documentName} image for <strong>${_clipboardEscapeHtml(doc.name)}</strong>?</p>
+      <p>Only this image will change. Cancel to keep the current artwork without uploading.</p>`,
+          yes: { label: "Replace image" },
+          no: { label: "Cancel", default: true },
+          rejectClose: false
+        }) === true;
+      }
+      module.exports = { _clipboardOnRenderPortrait, portraitTarget, portraitPicker, confirmPortrait };
+    }
+  });
+
   // src/field-targets.js
   var require_field_targets = __commonJS({
     "src/field-targets.js"(exports, module) {
+      var { _clipboardOnRenderPortrait, portraitTarget, portraitPicker } = require_portraits();
       var {
         _clipboardDescribeImageInput,
         _clipboardLog
       } = require_diagnostics();
       var CLIPBOARD_IMAGE_SUPPORTED_ART_FIELD_DOCUMENTS = {
-        img: /* @__PURE__ */ new Set(["Actor", "Item"]),
+        img: /* @__PURE__ */ new Set(["Actor", "Item", "Macro", "ActiveEffect", "Combatant", "CombatantGroup", "Adventure"]),
+        avatar: /* @__PURE__ */ new Set(["User"]),
         "texture.src": /* @__PURE__ */ new Set(["Token", "Tile"]),
         "prototypeToken.texture.src": /* @__PURE__ */ new Set(["Actor", "Token"]),
         "ring.subject.texture": /* @__PURE__ */ new Set(["Token"]),
@@ -7205,7 +7280,7 @@ var FoundryPasteEaterRuntime = (() => {
         return null;
       }
       function _clipboardGetArtFieldMediaKinds(fieldName) {
-        if (fieldName === "img" || fieldName?.endsWith("ring.subject.texture")) return ["image"];
+        if (["img", "avatar"].includes(fieldName) || fieldName?.endsWith("ring.subject.texture")) return ["image"];
         return ["image", "video"];
       }
       function _clipboardGetAudioDocumentFromApp(app) {
@@ -7226,7 +7301,7 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function _clipboardIsCurrentFieldTarget(targetInfo, resolve) {
         const current = resolve(targetInfo.field);
-        return current && current.app === targetInfo.app && current.appRoot === targetInfo.appRoot && current.document === targetInfo.document && current.fieldName === targetInfo.fieldName && current.ownerDocument === targetInfo.ownerDocument && current.picker === targetInfo.picker && current.initialValue === targetInfo.initialValue && current.level === targetInfo.level && current.prototypeActor === targetInfo.prototypeActor && current.wildcard === targetInfo.wildcard && current.pickerType === targetInfo.pickerType && current.editor === targetInfo.editor && current.dialog === targetInfo.dialog;
+        return current && current.app === targetInfo.app && current.appRoot === targetInfo.appRoot && current.document === targetInfo.document && current.fieldName === targetInfo.fieldName && current.ownerDocument === targetInfo.ownerDocument && current.picker === targetInfo.picker && current.initialValue === targetInfo.initialValue && current.level === targetInfo.level && current.prototypeActor === targetInfo.prototypeActor && current.wildcard === targetInfo.wildcard && current.pickerType === targetInfo.pickerType && current.editor === targetInfo.editor && current.immediate === targetInfo.immediate && current.originalPortrait === targetInfo.originalPortrait && current.dialog === targetInfo.dialog;
       }
       function _clipboardIsSceneArtPicker(app, doc, picker, fieldName) {
         const config = foundry.applications.sheets?.[`${doc.documentName}Config`];
@@ -7323,6 +7398,10 @@ var FoundryPasteEaterRuntime = (() => {
         };
       }
       function _clipboardGetFocusedArtFieldTarget(target = document.activeElement) {
+        if (target?.matches?.("img.foundry-paste-eater-portrait")) {
+          const { app: app2, appRoot: appRoot2 } = _clipboardGetAppFromElement(target);
+          return portraitTarget(target, app2, appRoot2);
+        }
         if (!_clipboardIsWritableField(target)) return null;
         const source = target.closest('file-picker[name="src"]');
         if (source) return journalMediaSource(target, source);
@@ -7338,6 +7417,7 @@ var FoundryPasteEaterRuntime = (() => {
         if (!_clipboardCanPopulateArtField(documentName, path)) return null;
         const picker = target.closest("file-picker[name]");
         const pickerType = picker?.getAttribute("type");
+        if (["img", "avatar"].includes(fieldName) && !["Actor", "Item"].includes(documentName) && !portraitPicker(app, doc, picker, target)) return null;
         if (fieldName === "img" && pickerType && !["image", "imagevideo"].includes(pickerType)) return null;
         let tokenOptions;
         if (documentName === "Token" || path.startsWith("prototypeToken.")) {
@@ -7539,6 +7619,11 @@ var FoundryPasteEaterRuntime = (() => {
       function _clipboardPopulateArtFieldTarget(targetInfo, value, imageInput = null) {
         if (!targetInfo || !value) return false;
         if (!_clipboardIsCurrentFieldTarget(targetInfo, _clipboardGetFocusedArtFieldTarget)) return false;
+        if (targetInfo.imageAction) {
+          if (targetInfo.immediate) return targetInfo.document.update({ img: value }).then(() => true);
+          targetInfo.field.setAttribute("src", value);
+          return true;
+        }
         const source = targetInfo.fieldName === "src";
         const updated = _clipboardSetFormFieldValue(targetInfo.field, value, source ? { submitOnChange: true } : targetInfo.app.options?.form);
         if (!updated) return false;
@@ -7591,6 +7676,7 @@ var FoundryPasteEaterRuntime = (() => {
         return true;
       }
       module.exports = {
+        _clipboardOnRenderPortrait,
         CLIPBOARD_IMAGE_SUPPORTED_ART_FIELD_NAMES,
         CLIPBOARD_IMAGE_SUPPORTED_ART_FIELD_DOCUMENTS,
         CLIPBOARD_IMAGE_SUPPORTED_PDF_FIELD_NAMES,
@@ -10729,7 +10815,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardAnnotateWorkflowError
       } = require_helpers();
       function _clipboardFieldRequiresStaticTexture(fieldName = "") {
-        return !["img", "src"].includes(fieldName);
+        return !["img", "avatar", "src"].includes(fieldName);
       }
       function _clipboardCheckArtField(target, mediaKind, blob, url) {
         const { fieldName, mediaKinds, document: doc, level, prototypeActor } = target;
@@ -10759,6 +10845,10 @@ var FoundryPasteEaterRuntime = (() => {
           _clipboardCheckArtField(artFieldTarget, mediaKind, imageInput?.blob, imageInput?.url);
           if (!_clipboardHasCoreFileUploadPermissions()) {
             throw _clipboardWrapStoragePermissionError(new Error("Upload permission denied"), destination, "upload media");
+          }
+          if (artFieldTarget.immediate) {
+            if (!await require_portraits().confirmPortrait(artFieldTarget)) return false;
+            _clipboardCheckArtField(artFieldTarget, mediaKind, imageInput?.blob, imageInput?.url);
           }
           let blob = await _clipboardResolveImageInputBlob(imageInput, { texture });
           if (!blob) return false;
@@ -12540,6 +12630,7 @@ var FoundryPasteEaterRuntime = (() => {
       Hooks.once("init", function() {
         settings._clipboardRegisterSettings();
         Hooks.on("getSceneControlButtons", uiHandlers._clipboardAddSceneControlButtons);
+        Hooks.on("renderDocumentSheetV2", fieldTargets._clipboardOnRenderPortrait);
         Hooks.on("renderChatInput", uiHandlers._clipboardOnRenderChatInput);
         Hooks.on("openDetachedWindow", uiHandlers._clipboardOnOpenDetachedWindow);
         Hooks.on("closeDetachedWindow", uiHandlers._clipboardOnCloseDetachedWindow);
