@@ -3665,7 +3665,8 @@ var FoundryPasteEaterRuntime = (() => {
       var { _clipboardCanReplaceDocument } = require_eligibility();
       function _clipboardHasCopiedObjects() {
         const layer = canvas?.activeLayer;
-        return Boolean(layer?.clipboard?.objects?.length);
+        const objects = layer?.clipboard?.objects;
+        return Boolean(objects?.length || objects?.size);
       }
       function _clipboardGetControlledPlaceables(layer) {
         const controlledObjects = layer?.controlledObjects;
@@ -3757,6 +3758,78 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardGetActiveDocumentName,
         _clipboardResolveReplacementTargetFromCandidates,
         _clipboardGetReplacementTarget
+      };
+    }
+  });
+
+  // src/canvas/ownership.js
+  var require_ownership = __commonJS({
+    "src/canvas/ownership.js"(exports, module) {
+      var { _clipboardGetControlledPlaceables, _clipboardHasCopiedObjects } = require_selection();
+      var CANVAS_OWNER = /* @__PURE__ */ Symbol("pasteCanvasOwner");
+      function _clipboardCanvasReady() {
+        if (!canvas?.ready || !canvas.scene || canvas.scene.isView === false) return false;
+        if (!("level" in canvas)) return true;
+        const level = canvas.level;
+        return Boolean(level?.id && level.isView !== false && (!level.parent || level.parent === canvas.scene) && (!canvas.scene.levels?.get || canvas.scene.levels.get(level.id) === level));
+      }
+      function _clipboardCanHandleCanvasGesture(kind = "media") {
+        if (!_clipboardCanvasReady() || _clipboardHasCopiedObjects()) return false;
+        const layer = canvas.activeLayer;
+        const tool = game.activeTool || ui.controls?.tool?.name;
+        if (!layer) return false;
+        if (layer === canvas.tokens) return !tool || tool === "select";
+        if (layer === canvas.tiles) return !tool || tool === "select" || tool === "tile";
+        if (layer === canvas.notes) return !tool || tool === "select" || tool === "journal";
+        if (layer === canvas.sounds) {
+          return (kind === "unknown" || kind === "audio") && (!tool || tool === "select" || tool === "sound");
+        }
+        return false;
+      }
+      function selectedDocuments() {
+        return [canvas.tokens, canvas.tiles, canvas.notes].flatMap((layer) => _clipboardGetControlledPlaceables(layer).map((object) => object.document).filter(Boolean));
+      }
+      function _clipboardCaptureCanvasOwner() {
+        return {
+          [CANVAS_OWNER]: {
+            scene: canvas?.scene,
+            level: canvas?.level,
+            layer: canvas?.activeLayer,
+            selection: canvas?.ready ? new Set(selectedDocuments()) : /* @__PURE__ */ new Set()
+          }
+        };
+      }
+      function _clipboardIsCurrentCanvasContext(context, { kind = "media", checkSelection = true, allowPinned = false } = {}) {
+        if (!_clipboardCanvasReady()) return false;
+        const owner = context?.[CANVAS_OWNER];
+        if (owner && (owner.scene !== canvas.scene || owner.level !== canvas.level)) return false;
+        if (!checkSelection) return true;
+        if (context?.requireCanvasFocus && !_clipboardCanHandleCanvasGesture(kind)) return false;
+        if (!owner) return true;
+        const pinned = allowPinned && context.requireCanvasFocus === false && context.replacementTarget;
+        if (!pinned && owner.layer !== canvas.activeLayer) return false;
+        const current = pinned ? Array.from(owner.selection) : selectedDocuments();
+        return current.length === owner.selection.size && current.every((doc) => owner.selection.has(doc) && (!doc.parent || doc.parent === canvas.scene) && (!canvas.level || doc.includedInLevel?.(canvas.level.id) !== false));
+      }
+      function _clipboardCanCreateOnScene(documentName) {
+        if (game.user?.isGM) return true;
+        const documentClass = CONFIG?.[documentName]?.documentClass;
+        if (typeof documentClass?.canUserCreate === "function" && (documentName === "Token" || documentClass.metadata?.permissions?.create != null)) {
+          return documentClass.canUserCreate(game.user);
+        }
+        return canvas.scene.canUserModify?.(game.user, "update") !== false;
+      }
+      function _clipboardLevelData(documentName) {
+        const id = canvas?.level?.id;
+        if (!id) return {};
+        return documentName === "Token" ? { level: id } : { levels: [id] };
+      }
+      module.exports = {
+        _clipboardCanHandleCanvasGesture,
+        _clipboardCaptureCanvasOwner,
+        _clipboardIsCurrentCanvasContext,
+        _clipboardCanCreateOnScene,
+        _clipboardLevelData
       };
     }
   });
@@ -4021,6 +4094,11 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardResolveReplacementTargetFromCandidates,
         _clipboardGetReplacementTarget
       } = require_selection();
+      var {
+        _clipboardCaptureCanvasOwner,
+        _clipboardIsCurrentCanvasContext,
+        _clipboardCanCreateOnScene
+      } = require_ownership();
       var { _clipboardGetPlaceableStrategy } = require_create_strategies();
       function _clipboardGetMousePosition() {
         if (!canvas?.mousePosition) return null;
@@ -4070,6 +4148,7 @@ var FoundryPasteEaterRuntime = (() => {
         const mediaPlan = _clipboardResolveCanvasMediaPlan({ activeDocumentName });
         const mousePos = _clipboardGetMousePosition() || (fallbackToCenter ? _clipboardGetCanvasCenter() : null);
         return {
+          ..._clipboardCaptureCanvasOwner(),
           mousePos,
           activeDocumentName,
           createDocumentName: mediaPlan.createDocumentName,
@@ -4084,14 +4163,15 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function _clipboardIsMouseWithinCanvas(mousePos) {
         return Boolean(
-          mousePos && mousePos.x >= 0 && mousePos.y >= 0 && mousePos.x <= canvas.dimensions.width && mousePos.y <= canvas.dimensions.height
+          Number.isFinite(mousePos?.x) && Number.isFinite(mousePos?.y) && mousePos.x >= 0 && mousePos.y >= 0 && mousePos.x <= canvas.dimensions.width && mousePos.y <= canvas.dimensions.height
         );
       }
       function _clipboardCanPasteToContext(context, { requireCreateStrategy = true } = {}) {
+        if (!_clipboardIsCurrentCanvasContext(context, { allowPinned: requireCreateStrategy })) return false;
         if (context.requireCanvasFocus && !_clipboardHasCanvasFocus()) return false;
         if (context.replacementTarget?.documents?.length) return true;
         if (context.replacementTarget?.blocked) return false;
-        if (requireCreateStrategy && Object.hasOwn(context, "createStrategy") && !context.createStrategy) return false;
+        if (requireCreateStrategy && Object.hasOwn(context, "createStrategy") && (!context.createStrategy || !_clipboardCanCreateOnScene(context.createDocumentName))) return false;
         return _clipboardIsMouseWithinCanvas(context.mousePos);
       }
       function _clipboardPrepareCreateLayer(context) {
@@ -4173,6 +4253,7 @@ var FoundryPasteEaterRuntime = (() => {
     "src/context.js"(exports, module) {
       module.exports = {
         ...require_selection(),
+        ...require_ownership(),
         ...require_eligibility(),
         ...require_actor_types(),
         ...require_create_strategies(),
@@ -4627,6 +4708,7 @@ var FoundryPasteEaterRuntime = (() => {
   // src/text.js
   var require_text = __commonJS({
     "src/text.js"(exports, module) {
+      var { _clipboardLevelData } = require_ownership();
       var {
         CLIPBOARD_IMAGE_TEXT_NOTE_PAGE_NAME,
         CLIPBOARD_IMAGE_TEXT_NOTE_JOURNAL_PREFIX
@@ -4754,6 +4836,7 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function _clipboardCreateSceneNoteData({ entryId, pageId, position, text }) {
         return {
+          ..._clipboardLevelData("Note"),
           entryId,
           pageId,
           text,
@@ -5941,6 +6024,7 @@ var FoundryPasteEaterRuntime = (() => {
         CLIPBOARD_IMAGE_TEXT_NOTE_PAGE_NAME
       } = require_constants();
       var { _clipboardLog } = require_diagnostics();
+      var { _clipboardCaptureCanvasOwner, _clipboardIsCurrentCanvasContext } = require_ownership();
       var {
         _clipboardGetAssociatedNotePosition,
         _clipboardGetTextPreview,
@@ -6128,11 +6212,15 @@ var FoundryPasteEaterRuntime = (() => {
         return { ...target, noteId: link?.noteId || null };
       }
       async function _clipboardEnsurePlaceableTextNote(document2, text, fallbackPosition = null, writtenPages = /* @__PURE__ */ new Map()) {
+        const owner = _clipboardCaptureCanvasOwner();
         const position = _clipboardGetAssociatedNotePosition(document2, fallbackPosition);
         const label = `${document2.name || document2.documentName} Notes`;
         const { entry, page, noteId } = await _clipboardEnsureAssociatedTextPage(document2, text, writtenPages);
         if (!entry || !page || !position) {
           throw new Error("Failed to create or update a note journal for the selected placeable");
+        }
+        if (!_clipboardIsCurrentCanvasContext(owner)) {
+          throw new Error("The Journal was updated, but the Scene or selection changed before the Note could be saved.");
         }
         const existingNote = noteId ? canvas.scene?.notes?.get?.(noteId) : null;
         let note = existingNote;
@@ -6213,6 +6301,9 @@ var FoundryPasteEaterRuntime = (() => {
         canvas?.notes?.activate?.();
         const preview = _clipboardGetTextPreview(text);
         const { entry, page } = await _clipboardCreateTextJournalEntry(text, `${CLIPBOARD_IMAGE_TEXT_NOTE_JOURNAL_PREFIX}: ${preview}`);
+        if (!_clipboardIsCurrentCanvasContext(context, { checkSelection: false })) {
+          throw new Error("The Journal was created, but the Scene or Level changed before the Note could be saved.");
+        }
         await canvas.scene.createEmbeddedDocuments("Note", [
           _clipboardCreateSceneNoteData({
             entryId: entry.id,
@@ -6235,6 +6326,9 @@ var FoundryPasteEaterRuntime = (() => {
         canvas?.notes?.activate?.();
         const { entry, page } = await _clipboardCreatePdfJournalEntry(pdfData);
         if (!entry || !page) throw new Error("Failed to create a PDF journal page");
+        if (!_clipboardIsCurrentCanvasContext(context, { checkSelection: false })) {
+          throw new Error("The Journal was created, but the Scene or Level changed before the Note could be saved.");
+        }
         await canvas.scene.createEmbeddedDocuments("Note", [
           _clipboardCreatePdfSceneNoteData({
             entryId: entry.id,
@@ -6943,7 +7037,7 @@ var FoundryPasteEaterRuntime = (() => {
         }
       }
       function _clipboardCheckTextDestination(document2) {
-        if (!_clipboardCanUserModifyDocument(document2)) {
+        if (document2.locked || !_clipboardCanUserModifyDocument(document2)) {
           throw new Error("Every selected Token, Tile or Note must be editable to receive pasted text.");
         }
         const isNote = document2.documentName === "Note";
@@ -6962,13 +7056,14 @@ var FoundryPasteEaterRuntime = (() => {
         if (!isNote) {
           const pin = link?.noteId && canvas.scene.notes.get(link.noteId);
           if (!pin) _clipboardRequireNoteCreation();
-          else if (!_clipboardCanUserModifyDocument(pin)) {
+          else if (pin.locked || !_clipboardCanUserModifyDocument(pin)) {
             throw new Error("You need permission to update every associated scene Note.");
           }
         }
       }
       function _clipboardJournalSelectionGuard(documents, checkDocument) {
         const scene = canvas.scene;
+        const level = canvas.level;
         const checks = documents.map((document2) => {
           if (!document2) throw new Error("A selected document is no longer available.");
           const link = document2.documentName === "Note" ? document2 : _clipboardGetAssociatedTextNoteData(document2);
@@ -6984,7 +7079,7 @@ var FoundryPasteEaterRuntime = (() => {
           };
         });
         return (index) => {
-          if (!canvas.ready || canvas.scene !== scene) throw new Error("The active Scene changed during paste.");
+          if (!canvas.ready || canvas.scene !== scene || canvas.level !== level) throw new Error("The active Scene changed during paste.");
           if (index === void 0) checks.forEach((check) => check());
           else checks[index]();
         };
@@ -7149,6 +7244,8 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardGetReplacementTarget,
         _clipboardGetTokenActorArtEligibility,
         _clipboardRecheckTokenActorArtScope,
+        _clipboardIsCurrentCanvasContext,
+        _clipboardLevelData,
         _clipboardPrepareCreateLayer,
         _clipboardResolvePastedTokenCreationChoice,
         _clipboardReplaceControlledMedia
@@ -7195,7 +7292,7 @@ var FoundryPasteEaterRuntime = (() => {
       function _clipboardCheckCanvasDecision(context, mediaKind, creationChoice, replacementBehavior) {
         const target = context.replacementTarget;
         if (!_clipboardCanStartCanvasMedia(context, mediaKind, { beforeDecision: false })) {
-          throw new Error("The canvas target or your access changed. Check the selection and try again.");
+          throw new Error("The target, access or selection changed. Check the canvas and try again.");
         }
         if (creationChoice?.createBackingActor && _clipboardGetActorDocumentClass()?.canUserCreate?.(game.user) === false) {
           throw new Error("You do not have permission to create a backing Actor. Choose a scene-only Token.");
@@ -7215,6 +7312,7 @@ var FoundryPasteEaterRuntime = (() => {
         return _clipboardConvertGifToStaticPng(blob);
       }
       async function _clipboardApplyPasteResult(path, context, preferredDimensions = null, options = {}) {
+        if (!_clipboardIsCurrentCanvasContext(context, { checkSelection: Boolean(context.replacementTarget), allowPinned: true })) return false;
         const mediaKind = _clipboardGetMediaKind({ src: path }) || "image";
         _clipboardAssertCompatibleMedia(context.replacementTarget, mediaKind);
         if (await _clipboardReplaceControlledMedia(path, context.replacementTarget, mediaKind, options.replacementBehavior)) {
@@ -7227,6 +7325,7 @@ var FoundryPasteEaterRuntime = (() => {
           return true;
         }
         const { width: imgWidth, height: imgHeight } = preferredDimensions || await _clipboardLoadMediaDimensions(path);
+        if (!_clipboardIsCurrentCanvasContext(context, { checkSelection: false })) return false;
         const createData = await context.createStrategy.createData({
           path,
           imgWidth,
@@ -7235,8 +7334,12 @@ var FoundryPasteEaterRuntime = (() => {
           mousePos: context.mousePos,
           creationChoice: options.creationChoice
         });
-        if (!createData) return false;
-        await canvas.scene.createEmbeddedDocuments(context.createStrategy.documentName, createData);
+        if (!createData || !_clipboardIsCurrentCanvasContext(context, { checkSelection: false })) return false;
+        const documentName = context.createStrategy.documentName;
+        await canvas.scene.createEmbeddedDocuments(documentName, createData.map((data) => ({
+          ...data,
+          ..._clipboardLevelData(documentName)
+        })));
         _clipboardLog("info", "Applied pasted media by creating new documents", {
           path,
           mediaKind,
@@ -7411,6 +7514,7 @@ var FoundryPasteEaterRuntime = (() => {
       var {
         _clipboardCanUserModifyDocument,
         _clipboardGetControlledPlaceables,
+        _clipboardIsCurrentCanvasContext,
         _clipboardHasCanvasFocus,
         _clipboardIsMouseWithinCanvas,
         _clipboardResolvePasteContext
@@ -7589,12 +7693,13 @@ var FoundryPasteEaterRuntime = (() => {
         return _clipboardGetControlledPlaceables(canvas?.notes).map((placeable) => placeable.document);
       }
       function _clipboardCanPastePdfToCanvasContext(context, selectedNoteDocuments) {
+        if (!_clipboardIsCurrentCanvasContext(context)) return false;
         if (context?.requireCanvasFocus && !_clipboardHasCanvasFocus()) return false;
         if (selectedNoteDocuments.length) return true;
         return _clipboardIsMouseWithinCanvas(context?.mousePos);
       }
       function _clipboardCheckPdfDestination(document2) {
-        if (!_clipboardCanUserModifyDocument(document2)) {
+        if (document2.locked || !_clipboardCanUserModifyDocument(document2)) {
           throw new Error("Selected scene notes must be editable before a pasted PDF can be attached to them.");
         }
         if (!document2.entryId) return _clipboardRequireJournalCreation();
@@ -7623,7 +7728,7 @@ var FoundryPasteEaterRuntime = (() => {
           const checkSelection = () => {
             guard();
             const current = new Set(_clipboardGetControlledSceneNoteDocuments());
-            if (!_clipboardCanUseCanvasText() || current.size !== selectedNoteDocuments.length || selectedNoteDocuments.some((document2) => !current.has(document2))) {
+            if (!_clipboardIsCurrentCanvasContext(context) || !_clipboardCanUseCanvasText() || current.size !== selectedNoteDocuments.length || selectedNoteDocuments.some((document2) => !current.has(document2))) {
               throw new Error("The selected Notes or paste permissions changed during PDF paste.");
             }
             if (!current.size) {
@@ -7728,6 +7833,9 @@ var FoundryPasteEaterRuntime = (() => {
       } = require_storage();
       var {
         _clipboardCanUserModifyDocument,
+        _clipboardIsCurrentCanvasContext,
+        _clipboardCanCreateOnScene,
+        _clipboardLevelData,
         _clipboardHasCanvasFocus,
         _clipboardIsMouseWithinCanvas,
         _clipboardResolvePasteContext
@@ -7785,7 +7893,7 @@ var FoundryPasteEaterRuntime = (() => {
         if (candidateType) return `audio (${candidateType})`;
         return "audio";
       }
-      async function _clipboardResolveAudioResource(audioInput) {
+      async function _clipboardResolveAudioResource(audioInput, { beforeUpload } = {}) {
         if (!audioInput) return null;
         let blob = audioInput.blob || null;
         let external = false;
@@ -7815,7 +7923,9 @@ var FoundryPasteEaterRuntime = (() => {
         const destination = _clipboardGetUploadDestination({
           uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_AUDIO
         });
+        beforeUpload?.();
         await _clipboardCreateFolderIfMissing(destination);
+        beforeUpload?.();
         const uploadPath = await _clipboardUploadAudioBlob(blob, destination);
         _clipboardLog("info", "Resolved pasted audio resource", {
           name,
@@ -7882,6 +7992,7 @@ var FoundryPasteEaterRuntime = (() => {
         }
       }
       function _clipboardCanPasteAudioToCanvasContext(context) {
+        if (!_clipboardIsCurrentCanvasContext(context, { kind: "audio" }) || !_clipboardCanCreateOnScene("AmbientSound")) return false;
         if (context?.requireCanvasFocus && !_clipboardHasCanvasFocus()) return false;
         return _clipboardIsMouseWithinCanvas(context?.mousePos);
       }
@@ -7955,6 +8066,7 @@ var FoundryPasteEaterRuntime = (() => {
         return {
           ...fallbackData,
           ...paletteData,
+          ..._clipboardLevelData("AmbientSound"),
           name: audioData.name || "Pasted Audio",
           path: audioData.src,
           x: context.mousePos.x,
@@ -7987,7 +8099,14 @@ var FoundryPasteEaterRuntime = (() => {
           }
           const behavior = await _clipboardPromptCanvasAudioBehavior();
           if (!behavior) return false;
-          const audioData = await _clipboardResolveAudioResource(audioInput);
+          const checkScene = () => {
+            if (!_clipboardIsCurrentCanvasContext(context, { kind: "audio" }) || !_clipboardCanUseCanvasMedia() || !_clipboardCanCreateOnScene("AmbientSound")) {
+              throw new Error("The active Scene, Level or permissions changed. Paste the sound again.");
+            }
+          };
+          checkScene();
+          const audioData = await _clipboardResolveAudioResource(audioInput, { beforeUpload: checkScene });
+          checkScene();
           if (!audioData?.src) return false;
           return _clipboardCreateAmbientSound(audioData, behavior, context);
         } catch (error) {
@@ -8206,6 +8325,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardHandleChatAudioInput
       } = require_audio_workflows();
       var { _clipboardExecutePasteWorkflow } = require_workflow_runner();
+      var { _clipboardResolvePasteContext } = require_context();
       async function _clipboardReadAndPasteImage(options = {}) {
         const clipItems = await _clipboardReadClipboardItems();
         if (!clipItems?.length) {
@@ -8346,27 +8466,22 @@ var FoundryPasteEaterRuntime = (() => {
         return handler(file);
       }
       async function _clipboardOpenUploadPicker() {
+        const context = _clipboardResolvePasteContext(CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS);
         return _clipboardChooseAndHandleMediaFile({
           emptyMessage: "Upload picker closed without selecting a file.",
           selectedMessage: "Selected a media, PDF, or audio file from the upload picker",
           handler: (file) => {
             if (_clipboardIsPdfBlob(file, { filename: file?.name, mimeType: file?.type })) {
-              return _clipboardHandleCanvasPdfInput({ blob: file }, {
-                contextOptions: CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS
-              });
+              return _clipboardHandleCanvasPdfInput({ blob: file }, { context });
             }
             if (_clipboardIsAudioBlob(file, {
               filename: file?.name,
               mimeType: file?.type,
               explicitAudioContext: canvas?.activeLayer === canvas?.sounds
             })) {
-              return _clipboardHandleCanvasAudioInput({ blob: file }, {
-                contextOptions: CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS
-              });
+              return _clipboardHandleCanvasAudioInput({ blob: file }, { context });
             }
-            return _clipboardHandleImageBlob(file, {
-              contextOptions: CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS
-            });
+            return _clipboardHandleImageBlob(file, { context });
           }
         });
       }
@@ -8396,7 +8511,7 @@ var FoundryPasteEaterRuntime = (() => {
         });
         void _clipboardExecutePasteWorkflow(() => _clipboardReadAndPasteImage({
           notifyNoImage: true,
-          contextOptions: CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS
+          context: _clipboardResolvePasteContext(CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS)
         }), {
           respectCopiedObjects: false
         });
@@ -8844,7 +8959,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardGetFocusedPdfFieldTarget,
         _clipboardGetPlaylistTargetFromElement
       } = require_field_targets();
-      var { _clipboardResolvePasteContext, _clipboardCanPasteToContext } = require_context();
+      var { _clipboardResolvePasteContext, _clipboardCanPasteToContext, _clipboardCanHandleCanvasGesture } = require_context();
       var {
         _clipboardCanUseChatMedia,
         _clipboardShouldBypassPaste
@@ -9108,6 +9223,7 @@ var FoundryPasteEaterRuntime = (() => {
           pdfFieldTarget,
           playlistAudioTarget
         } = owner;
+        if (isCanvasTarget && !_clipboardCanHandleCanvasGesture("unknown")) return;
         const isEditableTarget = _clipboardIsEditableTarget(target);
         _clipboardLog("debug", "Received paste event.", {
           targetTagName: target.tagName,
@@ -9118,6 +9234,7 @@ var FoundryPasteEaterRuntime = (() => {
         const pdfInput = _clipboardExtractPdfInputFromDataTransfer(event.clipboardData);
         const context = isCanvasTarget ? _clipboardResolvePasteContext() : null;
         if (pdfInput) {
+          if (isCanvasTarget && !_clipboardCanHandleCanvasGesture()) return;
           if (!isCanvasTarget && !isChatTarget && !pdfFieldTarget) return;
           const route2 = _clipboardResolveNativePasteRoute({
             hasPdfInput: true,
@@ -9203,6 +9320,7 @@ var FoundryPasteEaterRuntime = (() => {
           });
           return;
         }
+        if (isCanvasTarget && !_clipboardCanHandleCanvasGesture()) return;
         const imageInput = _clipboardExtractImageInputFromDataTransfer(event.clipboardData);
         if (imageInput) {
           if (!isCanvasTarget && !isChatTarget && !artFieldTarget) return;
@@ -9308,6 +9426,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardReadClipboardItems
       } = require_clipboard();
       var { _clipboardLog } = require_diagnostics();
+      var { _clipboardResolvePasteContext } = require_context();
       var {
         _clipboardCanUseScenePasteTool,
         _clipboardCanUseSceneUploadTool,
@@ -9539,6 +9658,7 @@ var FoundryPasteEaterRuntime = (() => {
           _clipboardSetScenePastePromptMessage(prompt, "Direct clipboard reads are unavailable here. Press Cmd+V / Ctrl+V in this prompt, or use Upload Media, PDF, or Audio.");
           return false;
         }
+        const context = _clipboardResolvePasteContext(CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS);
         const clipItems = await _clipboardReadClipboardItems();
         if (!_clipboardScenePastePromptIsOpen(prompt) || manualPastePrompts.has(prompt)) return false;
         if (!clipItems?.length) {
@@ -9550,7 +9670,7 @@ var FoundryPasteEaterRuntime = (() => {
         if (!_clipboardScenePastePromptIsOpen(prompt) || manualPastePrompts.has(prompt)) return false;
         if (pdfInput) {
           const handled2 = await _clipboardExecutePasteWorkflow(() => _clipboardHandleCanvasPdfInput(pdfInput, {
-            contextOptions: CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS
+            context
           }), {
             respectCopiedObjects: false
           });
@@ -9570,7 +9690,7 @@ var FoundryPasteEaterRuntime = (() => {
         if (!_clipboardScenePastePromptIsOpen(prompt) || manualPastePrompts.has(prompt)) return false;
         if (audioInput) {
           const handled2 = await _clipboardExecutePasteWorkflow(() => _clipboardHandleCanvasAudioInput(audioInput, {
-            contextOptions: CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS
+            context
           }), {
             respectCopiedObjects: false
           });
@@ -9592,7 +9712,7 @@ var FoundryPasteEaterRuntime = (() => {
           return false;
         }
         const handled = await _clipboardExecutePasteWorkflow(() => _clipboardHandleImageInput(imageInput, {
-          contextOptions: CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS
+          context
         }), {
           respectCopiedObjects: false
         });

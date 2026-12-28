@@ -16,7 +16,7 @@ function _clipboardRequireNoteCreation() {
 }
 
 function _clipboardCheckTextDestination(document) {
-  if (!_clipboardCanUserModifyDocument(document)) {
+  if (document.locked || !_clipboardCanUserModifyDocument(document)) {
     throw new Error("Every selected Token, Tile or Note must be editable to receive pasted text.");
   }
 
@@ -37,7 +37,7 @@ function _clipboardCheckTextDestination(document) {
   if (!isNote) {
     const pin = link?.noteId && canvas.scene.notes.get(link.noteId);
     if (!pin) _clipboardRequireNoteCreation();
-    else if (!_clipboardCanUserModifyDocument(pin)) {
+    else if (pin.locked || !_clipboardCanUserModifyDocument(pin)) {
       throw new Error("You need permission to update every associated scene Note.");
     }
   }
@@ -47,6 +47,7 @@ function _clipboardCheckTextDestination(document) {
 // change or relink must never redirect a later write to a different Journal.
 function _clipboardJournalSelectionGuard(documents, checkDocument) {
   const scene = canvas.scene;
+  const level = canvas.level;
   const checks = documents.map(document => {
     if (!document) throw new Error("A selected document is no longer available.");
     const link = document.documentName === "Note" ? document : _clipboardGetAssociatedTextNoteData(document);
@@ -65,7 +66,7 @@ function _clipboardJournalSelectionGuard(documents, checkDocument) {
   });
 
   return index => {
-    if (!canvas.ready || canvas.scene !== scene) throw new Error("The active Scene changed during paste.");
+    if (!canvas.ready || canvas.scene !== scene || canvas.level !== level) throw new Error("The active Scene changed during paste.");
     if (index === undefined) checks.forEach(check => check());
     else checks[index]();
   };

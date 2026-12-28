@@ -6,6 +6,7 @@ const {
   CLIPBOARD_IMAGE_TEXT_NOTE_PAGE_NAME,
 } = require("./constants");
 const {_clipboardLog} = require("./diagnostics");
+const {_clipboardCaptureCanvasOwner, _clipboardIsCurrentCanvasContext} = require("./canvas/ownership");
 const {
   _clipboardGetAssociatedNotePosition,
   _clipboardGetTextPreview,
@@ -223,6 +224,7 @@ async function _clipboardEnsureAssociatedTextPage(document, text, writtenPages =
 }
 
 async function _clipboardEnsurePlaceableTextNote(document, text, fallbackPosition = null, writtenPages = new Map()) {
+  const owner = _clipboardCaptureCanvasOwner();
   const position = _clipboardGetAssociatedNotePosition(document, fallbackPosition);
   const label = `${document.name || document.documentName} Notes`;
   const {entry, page, noteId} = await _clipboardEnsureAssociatedTextPage(document, text, writtenPages);
@@ -230,6 +232,9 @@ async function _clipboardEnsurePlaceableTextNote(document, text, fallbackPositio
     throw new Error("Failed to create or update a note journal for the selected placeable");
   }
 
+  if (!_clipboardIsCurrentCanvasContext(owner)) {
+    throw new Error("The Journal was updated, but the Scene or selection changed before the Note could be saved.");
+  }
   const existingNote = noteId ? canvas.scene?.notes?.get?.(noteId) : null;
   let note = existingNote;
   if (existingNote) {
@@ -319,6 +324,9 @@ async function _clipboardCreateStandaloneTextNote(text, context) {
   canvas?.notes?.activate?.();
   const preview = _clipboardGetTextPreview(text);
   const {entry, page} = await _clipboardCreateTextJournalEntry(text, `${CLIPBOARD_IMAGE_TEXT_NOTE_JOURNAL_PREFIX}: ${preview}`);
+  if (!_clipboardIsCurrentCanvasContext(context, {checkSelection: false})) {
+    throw new Error("The Journal was created, but the Scene or Level changed before the Note could be saved.");
+  }
   await canvas.scene.createEmbeddedDocuments("Note", [
     _clipboardCreateSceneNoteData({
       entryId: entry.id,
@@ -345,6 +353,9 @@ async function _clipboardCreateStandalonePdfNote(pdfData, context) {
   const {entry, page} = await _clipboardCreatePdfJournalEntry(pdfData);
   if (!entry || !page) throw new Error("Failed to create a PDF journal page");
 
+  if (!_clipboardIsCurrentCanvasContext(context, {checkSelection: false})) {
+    throw new Error("The Journal was created, but the Scene or Level changed before the Note could be saved.");
+  }
   await canvas.scene.createEmbeddedDocuments("Note", [
     _clipboardCreatePdfSceneNoteData({
       entryId: entry.id,

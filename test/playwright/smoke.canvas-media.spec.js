@@ -226,6 +226,32 @@ test.afterEach(async ({foundryPage: page}) => {
 });
 
 
+test("keeps unrelated image and PDF paste native while the Regions layer is active", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  try {
+    await page.evaluate(() => canvas.regions.activate());
+    await focusCanvas(page);
+    await setCanvasMousePosition(page, await getSafeCanvasPoint(page, 3));
+    const before = await getStateSnapshot(page);
+    const result = await page.evaluate(() => {
+      if (canvas.activeLayer !== canvas.regions) throw new Error("Regions layer is not active");
+      return ["image/png", "application/pdf"].map(type => {
+        const data = new DataTransfer();
+        data.items.add(new File(["sample"], type === "image/png" ? "test.png" : "test.pdf", {type}));
+        const event = new ClipboardEvent("paste", {clipboardData: data, bubbles: true, cancelable: true});
+        document.querySelector(".game").dispatchEvent(event);
+        return event.defaultPrevented;
+      });
+    });
+    expect(result).toEqual([false, false]);
+    const after = await getStateSnapshot(page);
+    for (const key of ["tiles", "tokens", "notes", "journals"]) expect(after[key]).toEqual(before[key]);
+  } finally {
+    await page.evaluate(() => canvas.tiles.activate());
+    await cleanupClipboardRun(page, run);
+  }
+});
+
 test("pastes an image as a tile on the Tiles layer", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
   try {

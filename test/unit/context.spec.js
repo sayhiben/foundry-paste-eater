@@ -983,6 +983,135 @@ describe("canvas context helpers", () => {
     });
   });
 
+  describe("CA01, CA02, CA16 and CA19 native canvas ownership", () => {
+    it.each(["regions", "walls", "lighting", "drawings", "templates", "other"])(
+      "leaves %s on its own native paste path", layerName => {
+        globalThis.canvas.activeLayer = globalThis.canvas[layerName] = {
+          clipboard: {objects: []},
+          get _shapeClipboard() { throw new Error("Private clipboard access"); },
+        };
+        for (const activeTool of ["select", "template", "polygon"]) {
+          globalThis.game.activeTool = activeTool;
+          const event = {
+            target: document.activeElement,
+            get clipboardData() { throw new Error("Unexpected clipboard inspection"); },
+            preventDefault: vi.fn(),
+          };
+          api._clipboardOnPaste(event);
+          expect(event.preventDefault).not.toHaveBeenCalled();
+        }
+        expect(globalThis.canvas.scene.createEmbeddedDocuments).not.toHaveBeenCalled();
+        expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+      }
+    );
+
+    it.each(["tokens", "tiles", "notes"])("keeps copy and cut on %s native and explicit actions available", name => {
+      const layer = globalThis.canvas.activeLayer = globalThis.canvas[name];
+      globalThis.game.activeTool = "select";
+      expect(api._clipboardCanHandleCanvasGesture()).toBe(true);
+      for (const cut of [false, true]) {
+        layer.clipboard = {objects: cut ? new Set([{}]) : [{}], cut};
+        const event = {target: document.activeElement, preventDefault: vi.fn(), shiftKey: true, altKey: true};
+        api._clipboardOnPaste(event);
+        expect(event.preventDefault).not.toHaveBeenCalled();
+        expect(api._clipboardCanPasteToContext(api._clipboardResolvePasteContext())).toBe(false);
+        expect(api._clipboardCanPasteToContext(api._clipboardResolvePasteContext({requireCanvasFocus: false}))).toBe(true);
+      }
+    });
+
+    it("blocks the ruler and sound preview without blocking deliberate sound placement", () => {
+      globalThis.canvas.activeLayer = globalThis.canvas.tokens;
+      globalThis.game.activeTool = "ruler";
+      expect(api._clipboardCanHandleCanvasGesture()).toBe(false);
+      globalThis.canvas.activeLayer = globalThis.canvas.sounds;
+      globalThis.game.activeTool = "preview";
+      expect(api._clipboardCanHandleCanvasGesture("audio")).toBe(false);
+      globalThis.game.activeTool = "sound";
+      expect(api._clipboardCanHandleCanvasGesture()).toBe(false);
+      expect(api._clipboardCanHandleCanvasGesture("audio")).toBe(true);
+    });
+
+    it("distinguishes a legacy canvas from a blank, loading or changed Level", () => {
+      const canvas = globalThis.canvas;
+      expect(api._clipboardLevelData("Tile")).toEqual({});
+      canvas.level = null;
+      expect(api._clipboardCanHandleCanvasGesture()).toBe(false);
+      canvas.level = {id: "viewed", parent: canvas.scene};
+      const context = api._clipboardResolvePasteContext();
+      expect(api._clipboardCanPasteToContext(context)).toBe(true);
+      expect(api._clipboardLevelData("Token")).toEqual({level: "viewed"});
+      expect(api._clipboardLevelData("Tile")).toEqual({levels: ["viewed"]});
+      canvas.ready = false;
+      expect(api._clipboardCanPasteToContext(context)).toBe(false);
+      canvas.ready = true;
+      canvas.level = {id: "other", parent: canvas.scene};
+      expect(api._clipboardCanPasteToContext(context)).toBe(false);
+      expect(api._clipboardCanPastePdfToCanvasContext(context, [])).toBe(false);
+      expect(api._clipboardCanPasteAudioToCanvasContext(context)).toBe(false);
+      const newContext = api._clipboardResolvePasteContext();
+      canvas.scene = {...canvas.scene};
+      expect(api._clipboardCanPasteToContext(newContext)).toBe(false);
+    });
+
+    it("places objects on the active Level and refuses a stale creation after the Level changes", async () => {
+      const canvas = globalThis.canvas;
+      canvas.level = {id: "active"};
+      const context = api._clipboardResolvePasteContext();
+      const size = {width: 64, height: 64};
+      await expect(api._clipboardApplyPasteResult("image.png", context, size)).resolves.toBe(true);
+      expect(canvas.scene.createEmbeddedDocuments).toHaveBeenCalledWith("Tile", [
+        expect.objectContaining({levels: ["active"]}),
+      ]);
+      canvas.level = {id: "other"};
+      await expect(api._clipboardApplyPasteResult("image.png", context, size)).resolves.toBe(false);
+      expect(canvas.scene.createEmbeddedDocuments).toHaveBeenCalledOnce();
+    });
+
+    it("does not redirect an explicit PDF action to Notes selected during a clipboard read", async () => {
+      const canvas = globalThis.canvas;
+      canvas.activeLayer = canvas.notes;
+      canvas.notes.controlled = [env.createControlledPlaceable("Note", {id: "first"})];
+      const context = api._clipboardResolvePasteContext({requireCanvasFocus: false});
+      canvas.notes.controlled = [env.createControlledPlaceable("Note", {id: "second"})];
+      const blob = new File(["pdf"], "notes.pdf", {type: "application/pdf"});
+      await expect(api._clipboardHandleCanvasPdfInput({blob}, {context})).resolves.toBe(false);
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+      expect(canvas.scene.createEmbeddedDocuments).not.toHaveBeenCalled();
+    });
+
+    it("stops stale native selections, off-level targets and invalid coordinates", () => {
+      const canvas = globalThis.canvas;
+      canvas.level = {id: "active"};
+      const context = api._clipboardResolvePasteContext();
+      const tile = env.createControlledPlaceable("Tile", {id: "tile"});
+      tile.document.includedInLevel = () => false;
+      canvas.tiles.controlled = [tile];
+      expect(api._clipboardCanPasteToContext(context)).toBe(false);
+      expect(api._clipboardCanPasteToContext(api._clipboardResolvePasteContext())).toBe(false);
+      expect(api._clipboardIsMouseWithinCanvas({x: null, y: 1})).toBe(false);
+    });
+
+    it("rechecks the Level after a sound prompt before creating any files", async () => {
+      const action = api._clipboardHandleCanvasAudioInput({blob: new File(["audio"], "clip.wav", {type: "audio/wav"})});
+      globalThis.canvas.level = {id: "changed"};
+      env.dialogInstances.at(-1).data.buttons.sound.callback();
+      await expect(action).rejects.toThrow("Level");
+      expect(env.MockFilePicker.createDirectory).not.toHaveBeenCalled();
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+      expect(globalThis.canvas.scene.createEmbeddedDocuments).not.toHaveBeenCalled();
+    });
+
+    it("checks Scene and Token creation rights before consuming a native placement", () => {
+      globalThis.game.user.isGM = false;
+      globalThis.canvas.scene.canUserModify = vi.fn(() => false);
+      expect(api._clipboardCanPasteToContext(api._clipboardResolvePasteContext())).toBe(false);
+      globalThis.canvas.activeLayer = globalThis.canvas.tokens;
+      globalThis.CONFIG.Token = {documentClass: {canUserCreate: vi.fn(() => false)}};
+      expect(api._clipboardCanPasteToContext(api._clipboardResolvePasteContext())).toBe(false);
+      expect(globalThis.CONFIG.Token.documentClass.canUserCreate).toHaveBeenCalledWith(globalThis.game.user);
+    });
+  });
+
   describe("focus and paste eligibility", () => {
     it("detects when the game element has focus", () => {
       document.body.innerHTML = '<div class="game" tabindex="0"></div><input id="field">';

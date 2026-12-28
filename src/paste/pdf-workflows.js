@@ -24,6 +24,7 @@ const {
 const {
   _clipboardCanUserModifyDocument,
   _clipboardGetControlledPlaceables,
+  _clipboardIsCurrentCanvasContext,
   _clipboardHasCanvasFocus,
   _clipboardIsMouseWithinCanvas,
   _clipboardResolvePasteContext,
@@ -244,13 +245,14 @@ function _clipboardGetControlledSceneNoteDocuments() {
 }
 
 function _clipboardCanPastePdfToCanvasContext(context, selectedNoteDocuments) {
+  if (!_clipboardIsCurrentCanvasContext(context)) return false;
   if (context?.requireCanvasFocus && !_clipboardHasCanvasFocus()) return false;
   if (selectedNoteDocuments.length) return true;
   return _clipboardIsMouseWithinCanvas(context?.mousePos);
 }
 
 function _clipboardCheckPdfDestination(document) {
-  if (!_clipboardCanUserModifyDocument(document)) {
+  if (document.locked || !_clipboardCanUserModifyDocument(document)) {
     throw new Error("Selected scene notes must be editable before a pasted PDF can be attached to them.");
   }
   if (!document.entryId) return _clipboardRequireJournalCreation();
@@ -283,7 +285,7 @@ async function _clipboardHandleCanvasPdfInput(pdfInput, options = {}) {
     const checkSelection = () => {
       guard();
       const current = new Set(_clipboardGetControlledSceneNoteDocuments());
-      if (!_clipboardCanUseCanvasText() || current.size !== selectedNoteDocuments.length ||
+      if (!_clipboardIsCurrentCanvasContext(context) || !_clipboardCanUseCanvasText() || current.size !== selectedNoteDocuments.length ||
           selectedNoteDocuments.some(document => !current.has(document))) {
         throw new Error("The selected Notes or paste permissions changed during PDF paste.");
       }

@@ -1,3 +1,4 @@
+const {_clipboardLevelData} = require("./canvas/ownership");
 const {
   CLIPBOARD_IMAGE_TEXT_NOTE_PAGE_NAME,
   CLIPBOARD_IMAGE_TEXT_NOTE_JOURNAL_PREFIX,
@@ -121,6 +122,7 @@ function _clipboardAppendHtmlContent(existingContent, newContent) {
 
 function _clipboardCreateSceneNoteData({entryId, pageId, position, text}) {
   return {
+    ..._clipboardLevelData("Note"),
     entryId,
     pageId,
     text,

@@ -20,6 +20,9 @@ const {
 } = require("../storage");
 const {
   _clipboardCanUserModifyDocument,
+  _clipboardIsCurrentCanvasContext,
+  _clipboardCanCreateOnScene,
+  _clipboardLevelData,
   _clipboardHasCanvasFocus,
   _clipboardIsMouseWithinCanvas,
   _clipboardResolvePasteContext,
@@ -94,7 +97,7 @@ function _clipboardDescribeAttemptedAudioContent({blob, audioInput} = {}) {
   return "audio";
 }
 
-async function _clipboardResolveAudioResource(audioInput) {
+async function _clipboardResolveAudioResource(audioInput, {beforeUpload} = {}) {
   if (!audioInput) return null;
 
   let blob = audioInput.blob || null;
@@ -130,7 +133,9 @@ async function _clipboardResolveAudioResource(audioInput) {
   const destination = _clipboardGetUploadDestination({
     uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_AUDIO,
   });
+  beforeUpload?.();
   await _clipboardCreateFolderIfMissing(destination);
+  beforeUpload?.();
   const uploadPath = await _clipboardUploadAudioBlob(blob, destination);
 
   _clipboardLog("info", "Resolved pasted audio resource", {
@@ -205,6 +210,7 @@ async function _clipboardHandleChatAudioInput(audioInput, audience) {
 }
 
 function _clipboardCanPasteAudioToCanvasContext(context) {
+  if (!_clipboardIsCurrentCanvasContext(context, {kind: "audio"}) || !_clipboardCanCreateOnScene("AmbientSound")) return false;
   if (context?.requireCanvasFocus && !_clipboardHasCanvasFocus()) return false;
   return _clipboardIsMouseWithinCanvas(context?.mousePos);
 }
@@ -285,6 +291,7 @@ function _clipboardCreateAmbientSoundData(audioData, behavior, context) {
   return {
     ...fallbackData,
     ...paletteData,
+    ..._clipboardLevelData("AmbientSound"),
     name: audioData.name || "Pasted Audio",
     path: audioData.src,
     x: context.mousePos.x,
@@ -321,7 +328,15 @@ async function _clipboardHandleCanvasAudioInput(audioInput, options = {}) {
 
     const behavior = await _clipboardPromptCanvasAudioBehavior();
     if (!behavior) return false;
-    const audioData = await _clipboardResolveAudioResource(audioInput);
+    const checkScene = () => {
+      if (!_clipboardIsCurrentCanvasContext(context, {kind: "audio"}) || !_clipboardCanUseCanvasMedia() ||
+          !_clipboardCanCreateOnScene("AmbientSound")) {
+        throw new Error("The active Scene, Level or permissions changed. Paste the sound again.");
+      }
+    };
+    checkScene();
+    const audioData = await _clipboardResolveAudioResource(audioInput, {beforeUpload: checkScene});
+    checkScene();
     if (!audioData?.src) return false;
     return _clipboardCreateAmbientSound(audioData, behavior, context);
   } catch (error) {

@@ -120,8 +120,17 @@ describe("CA10, CA13 • FILE01 and FILE10 shared Journal destinations", () => {
     await expect(pastePdf()).rejects.toThrow("no longer available");
     pins.pop();
     pins[2].document.parent = {};
-    await expect(pastePdf()).rejects.toThrow("changed");
-    await expect(pasteText()).rejects.toThrow("changed");
+    // The canvas owner now rejects the stale Scene before a Journal workflow can begin.
+    await expect(pastePdf()).resolves.toBe(false);
+    await expect(pasteText()).resolves.toBe(false);
+    expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+    expect(entry.pages.get("a").update).not.toHaveBeenCalled();
+  });
+
+  it("blocks the whole selection if any pin is locked", async () => {
+    pins[2].document.locked = true;
+    await expect(pastePdf()).rejects.toThrow("editable");
+    await expect(pasteText()).rejects.toThrow("editable");
     expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
     expect(entry.pages.get("a").update).not.toHaveBeenCalled();
   });
