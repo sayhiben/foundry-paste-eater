@@ -14,6 +14,11 @@ function getPlaywrightHeadless() {
 function getPlaywrightChromiumHeadlessArgs(browserName = getPlaywrightBrowserName(), headless = getPlaywrightHeadless()) {
   if (!(headless && browserName === "chromium")) return [];
 
+  // Foundry 14's persistent software-rendering warning can cover sheet tabs.
+  if (process.platform === "win32" && process.env.PW_CHROMIUM_CHANNEL === "chrome") {
+    return ["--use-angle=d3d11", "--enable-webgl", "--ignore-gpu-blocklist"];
+  }
+
   return [
     "--use-angle=swiftshader",
     "--enable-unsafe-swiftshader",
@@ -23,7 +28,8 @@ function getPlaywrightChromiumHeadlessArgs(browserName = getPlaywrightBrowserNam
 }
 
 function getPlaywrightChromiumChannel(browserName = getPlaywrightBrowserName(), headless = getPlaywrightHeadless()) {
-  return headless && browserName === "chromium" ? "chromium" : undefined;
+  if (browserName !== "chromium") return undefined;
+  return process.env.PW_CHROMIUM_CHANNEL || (headless ? "chromium" : undefined);
 }
 
 function getPlaywrightLaunchOptions(browserName = getPlaywrightBrowserName(), headless = getPlaywrightHeadless()) {

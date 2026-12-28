@@ -39,7 +39,7 @@ Many workflows choose between replacement and creation based on the current scen
 
 Validate on a supported Foundry VTT `v13+` build as a GM with the module enabled.
 
-For release validation, run this checklist against the newest supported build or builds you care about. At the time of writing, the manifest floor is v13 and the current verified build is `14.359`.
+For release validation, run this checklist against the newest supported build or builds you care about. At the time of writing, the manifest floor is v13 and the current verified build is `14.371`.
 
 Prepare a world with:
 - One scene with a visible grid

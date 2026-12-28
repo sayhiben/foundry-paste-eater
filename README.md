@@ -20,7 +20,7 @@ The Foundry manifest title is `Foundry Paste Eater`.
 ## Compatibility
 
 - Foundry VTT `v13+`
-- Currently verified through `14.359`
+- Currently verified through `14.371`
 
 This fork uses the public clipboard, canvas, `KeyboardManager`, and `FilePicker` APIs introduced in Foundry V13 and kept compatible with current v14 releases. It is not intended for V12 or earlier.
 

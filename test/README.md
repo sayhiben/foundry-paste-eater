@@ -52,15 +52,20 @@ The suite uses these environment variables:
 
 - `FOUNDRY_URL`
   Full URL to the Foundry page you want Playwright to open. This can be a base Foundry URL or a direct join URL. Defaults to `http://127.0.0.1:30000`.
-- `FOUNDRY_USER`
-  GM user name or user id for login, when a saved storage state is not provided.
-- `FOUNDRY_PASSWORD`
-  Password for the selected user, when required by the world.
-  If the selected Foundry user has a blank password, make sure you unset any inherited `FOUNDRY_PASSWORD` environment variable instead of accidentally reusing a stale value.
+- `FOUNDRY_GM_USER`
+  GM user name or ID. Defaults to `Clipboard QA 1`.
+- `FOUNDRY_GM_PASSWORD`
+  Password for the selected GM. Defaults to an empty string.
 - `FOUNDRY_STORAGE_STATE`
   Optional Playwright storage-state JSON path for a pre-authenticated session. If omitted, Playwright global setup logs in once as the default GM user and writes a reusable storage-state file under `test/playwright/.auth/`.
 - `PW_BROWSER`
   Browser name for the Playwright project. Defaults to `chromium`.
+- `PW_CHROMIUM_CHANNEL`
+  Set to `chrome` to run Chromium tests with installed Google Chrome. Foundry 14.371 requires Chromium 146 or later, and the locked Playwright version ships Chromium 145.
+- `FOUNDRY_DATA_PATH` and `FOUNDRY_WORLD_ID`
+  For a local Node.js server, set both the absolute Foundry user data directory (the parent of `Data`) and the test world's folder name. Otherwise the suite discovers a Docker container by port.
+- `FOUNDRY_CLASSIC_LEVEL_PATH`
+  Path to `node_modules/classic-level` under the Foundry installation for helpers that access the user store.
 - `PW_HEADLESS`
   Set to `true` to force headless. Local default is headed because Foundry and PIXI are more reliable there; CI still defaults to headless. The local Playwright config now runs headless Chromium through the full `chromium` channel with software-WebGL flags so Foundry can initialize without the PIXI `getExtension` crash or the `chrome-headless-shell` 90% loading stall.
 - `FOUNDRY_S3_BUCKET`
@@ -80,17 +85,28 @@ The suite uses these environment variables:
 
 Examples:
 
+For a Windows Node.js server with the QA users described below, run in PowerShell after adjusting the paths and world ID.
+
+```powershell
+$env:FOUNDRY_DATA_PATH = 'D:\Foundry\userdata'
+$env:FOUNDRY_WORLD_ID = 'paste-eater-qa'
+$env:FOUNDRY_CLASSIC_LEVEL_PATH = 'D:\Foundry\app\node_modules\classic-level'
+$env:PW_HEADLESS = 'true'
+$env:PW_CHROMIUM_CHANNEL = 'chrome'
+npm.cmd run test:smoke
+```
+
 ```bash
 FOUNDRY_URL=http://127.0.0.1:30000 \
-FOUNDRY_USER=Gamemaster \
-FOUNDRY_PASSWORD=secret \
+FOUNDRY_GM_USER=Gamemaster \
+FOUNDRY_GM_PASSWORD=secret \
 npm run test:smoke
 ```
 
 ```bash
-env -u FOUNDRY_PASSWORD \
+env -u FOUNDRY_GM_PASSWORD \
 FOUNDRY_URL=http://127.0.0.1:30000 \
-FOUNDRY_USER=Gamemaster \
+FOUNDRY_GM_USER=Gamemaster \
 npm run test:smoke
 ```
 
@@ -102,7 +118,7 @@ npm run test:headed
 
 ```bash
 FOUNDRY_URL=http://127.0.0.1:30000 \
-FOUNDRY_USER=Gamemaster \
+FOUNDRY_GM_USER=Gamemaster \
 FOUNDRY_S3_BUCKET=foundry-store \
 npm run test:smoke:s3
 ```
@@ -134,18 +150,18 @@ npm run test:smoke:s3
 - Multi-user specs still create separate authenticated contexts per user, but they reuse cached storage state where possible instead of rejoining from scratch on every session.
 - The suite uses the active scene, but `beginClipboardRun(...)` now clears all scene `Token`, `Tile`, and `Note` documents before each browser test run. Tests must create the exact scene fixtures they need instead of relying on pre-existing placeables.
 - If a browser test truly needs preserved scene state, opt out deliberately with `cleanScenePlaceables: false` when calling `beginClipboardRun(...)`.
-- In this local setup, Foundry loads the live module from `/Users/sayhiben/dev/foundry-latest/userdata/Data/modules/foundry-paste-eater`, not directly from the repo root. After changing runtime files, sync the repo into that module directory before trusting browser smoke or manual validation.
+- Foundry loads the live module from `Data/modules/foundry-paste-eater` under its user data directory. Link the checkout there or sync the runtime and test fixtures after each build.
 - If the local world boots without an active scene, the Playwright harness now activates an existing scene or creates a temporary one before continuing so `canvas.ready` can succeed.
 - The permissions smoke spec reseeds the local QA users from Foundry's world user store before it runs. The expected local roles are `Gamemaster` and `Clipboard QA 1` as GMs, with `Clipboard QA 2` and `Clipboard QA 3` as Players.
 - Local Playwright runs default to headed Chromium because Foundry's graphics stack is not reliable under headless Chromium in this environment.
-- When local headless Chromium is necessary, keep both parts of the workaround in `playwright.config.js`: use the full `chromium` channel and keep the software-WebGL launch flags. Removing either one reintroduces a Foundry bootstrap failure in this environment.
+- Headless Chromium defaults to the full browser and software WebGL. On Windows, `PW_CHROMIUM_CHANNEL=chrome` uses Direct3D 11 for hardware WebGL so Foundry’s persistent software-rendering warning stays clear of sheet controls.
 - Keyboard paste coverage follows the browser's native `paste` event. The module's explicit `Paste Media` scene tool is the only path that still depends on `navigator.clipboard.read()`.
 - Uploaded media files remain in the configured `playwright` upload subfolders. They are isolated by test run id but are not automatically deleted from disk.
 - The module now supports organized upload subfolders such as `canvas/<user-id>/<YYYY-MM>/`, `chat/<user-id>/<YYYY-MM>/`, and `document-art/<user-id>/<YYYY-MM>/`. Browser tests that assert uploaded paths should account for those context prefixes when the setting is enabled.
 - The module does not delete uploaded media or manage lifecycle expiration. Treat cleanup and retention as backend-admin policy, especially for S3-compatible storage.
 - The readiness panel and uploaded-media audit are intentionally read-only. Browser tests for those panels should assert summaries, exports, and launch actions, not side effects on world content or storage.
 - Support-bundle assertions should check for redaction of signed URLs and secret-shaped fields even when those URLs are embedded inside larger JSON-like strings.
-- Player media-upload smoke paths need an upload folder that already exists. The harness now pre-creates those folders as GM before player-upload tests run.
+- Player media-upload tests prepare the actual player destination as GM, including context, player ID and month when organized paths are enabled.
 - The optional S3-compatible storage smoke spec deletes the uploaded S3 prefix after it verifies the object landed in the configured bucket.
 - The S3-compatible storage smoke now checks browser render success as well as upload success. Your bucket needs CORS for media `GET` and `HEAD` requests or Foundry may create the tile document but fail to render the texture.
 - The S3 smoke refresh only updates the Foundry-side AWS config file and restarts the Foundry server. It does not change repository files.

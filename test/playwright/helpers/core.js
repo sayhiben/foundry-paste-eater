@@ -407,8 +407,8 @@ async function ensureActiveScene(page) {
 async function isJoinPromptVisible(page) {
   return page.evaluate(() => Boolean(
     document.querySelector("button[type='submit'], button[name='join']") ||
-    document.querySelector("select[name='userid']") ||
-    document.querySelector("input[name='userid'], input[name='username'], input[type='password']")
+    document.querySelector("select[name='userid' i]") ||
+    document.querySelector("input[name='userid' i], input[name='username'], input[type='password']")
   )).catch(() => false);
 }
 
@@ -416,7 +416,7 @@ async function populateFoundryJoinForm(page, credentials) {
   const user = credentials.user || "";
   const password = credentials.password ?? "";
 
-  const userSelect = page.locator("select[name='userid']").first();
+  const userSelect = page.locator("select[name='userid' i]").first();
   if (await userSelect.count()) {
     if (!user) {
       throw new Error("FOUNDRY_USER is required when Foundry shows a user selection prompt.");
@@ -444,7 +444,7 @@ async function populateFoundryJoinForm(page, credentials) {
     }, matchedOption.value);
   }
 
-  const userInput = page.locator("input[name='userid'], input[name='username']").first();
+  const userInput = page.locator("input[name='userid' i], input[name='username']").first();
   if (await userInput.count()) {
     if (!user) {
       throw new Error("FOUNDRY_USER is required when Foundry shows a user input field.");
@@ -474,8 +474,8 @@ async function loginToFoundry(page, credentials = {}) {
     if (globalThis.game?.ready && globalThis.canvas?.ready) return true;
     return Boolean(
       document.querySelector("button[type='submit'], button[name='join']") ||
-      document.querySelector("select[name='userid']") ||
-      document.querySelector("input[name='userid'], input[name='username'], input[type='password']")
+      document.querySelector("select[name='userid' i]") ||
+      document.querySelector("input[name='userid' i], input[name='username'], input[type='password']")
     );
   }, null, {
     timeout: DEFAULT_TIMEOUT,

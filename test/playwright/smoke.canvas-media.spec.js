@@ -566,24 +566,25 @@ test("pastes an image as a token on the Tokens layer", async ({foundryPage: page
     expect(token.width).toBeGreaterThan(0);
     expect(token.height).toBeGreaterThan(0);
 
-    await page.evaluate(tokenId => {
+    await page.evaluate(async tokenId => {
       const tokenPlaceable = canvas.tokens.placeables.find(placeable => placeable.document.id === tokenId);
       if (!tokenPlaceable) throw new Error(`Could not find token placeable ${tokenId}.`);
       tokenPlaceable.control({releaseOthers: true});
-      tokenPlaceable.document.actor.sheet.render(true);
+      await tokenPlaceable.document.actor.sheet.render(true);
     }, token.id);
 
-    await expect.poll(async () => page.evaluate(actorId => {
-      const app = Object.values(ui.windows).find(entry => (entry.document?.id || entry.object?.id) === actorId);
-      return app ? {title: app.title || "", actorId} : null;
-    }, token.actorId)).toMatchObject({
-      title: expect.stringContaining("test-token"),
-      actorId: token.actorId,
-    });
-
-    await page.evaluate(actorId => Promise.all(Object.values(ui.windows)
-      .filter(entry => (entry.document?.id || entry.object?.id) === actorId)
-      .map(entry => entry.close())), token.actorId);
+    try {
+      await expect.poll(() => page.evaluate(tokenId => {
+        const sheet = canvas.scene.tokens.get(tokenId).actor.sheet;
+        if (!sheet.rendered) return null;
+        return {title: sheet.title, actorId: (sheet.document ?? sheet.object).id};
+      }, token.id)).toMatchObject({
+        title: expect.stringContaining("test-token"),
+        actorId: token.actorId,
+      });
+    } finally {
+      await page.evaluate(tokenId => canvas.scene.tokens.get(tokenId).actor.sheet.close(), token.id);
+    }
   } finally {
     await cleanupClipboardRun(page, run);
   }

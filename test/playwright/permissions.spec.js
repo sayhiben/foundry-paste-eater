@@ -93,6 +93,18 @@ async function ensureClipboardQaUsers(browser) {
   }
 }
 
+async function preparePlayerUploadFolders(gmPage, run, contexts) {
+  // Players with upload permission still need a GM to create the destination folders.
+  const folders = await gmPage.evaluate(contexts => {
+    const player = game.users.find(user => user.name === "Clipboard QA 2");
+    const {_clipboardGetUploadDestination} = globalThis.FoundryPasteEaterRuntime.__testables;
+    return contexts.map(uploadContext => _clipboardGetUploadDestination({uploadContext, userId: player.id}).target);
+  }, contexts);
+  for (const folder of new Set(folders)) {
+    await ensureUploadDirectory(gmPage, folder, {source: run.source, bucket: run.bucket});
+  }
+}
+
 async function getHookedSceneToolState(page, controlName, toolName) {
   return page.evaluate(({controlName, toolName}) => {
     const controls = {
@@ -153,10 +165,7 @@ test("player role gates block canvas text, chat media, and owned-token replaceme
     });
     gmPage = gmSession.page;
     run = await beginClipboardRun(gmPage, testInfo);
-    await ensureUploadDirectory(gmPage, run.uploadFolder, {
-      source: run.source,
-      bucket: run.bucket,
-    });
+    await preparePlayerUploadFolders(gmPage, run, ["chat", "canvas"]);
     previousSettings = await setModuleSettings(gmPage, {
       "enable-chat-media": true,
       "minimum-role-canvas-media": "ASSISTANT",
@@ -289,10 +298,7 @@ test("players can replace tokens they own but not tokens owned by another user",
     });
     gmPage = gmSession.page;
     run = await beginClipboardRun(gmPage, testInfo);
-    await ensureUploadDirectory(gmPage, run.uploadFolder, {
-      source: run.source,
-      bucket: run.bucket,
-    });
+    await preparePlayerUploadFolders(gmPage, run, ["canvas"]);
     previousSettings = await setModuleSettings(gmPage, {
       "minimum-role-canvas-media": "PLAYER",
       "minimum-role-canvas-text": "PLAYER",
@@ -401,10 +407,7 @@ test("non-gm scene controls require both the world toggle and canvas-media role 
     });
     gmPage = gmSession.page;
     run = await beginClipboardRun(gmPage, testInfo);
-    await ensureUploadDirectory(gmPage, run.uploadFolder, {
-      source: run.source,
-      bucket: run.bucket,
-    });
+    await preparePlayerUploadFolders(gmPage, run, ["canvas"]);
     previousSettings = await setModuleSettings(gmPage, {
       "allow-non-gm-scene-controls": false,
       "enable-scene-paste-tool": true,

@@ -1,5 +1,9 @@
 ### Unreleased
 
+### 1.4.1
+* Verify compatibility with Foundry VTT 14.371, including player permissions, actor sheets and S3 uploads.
+* Update Playwright coverage for the Foundry join form, player upload folders, actor sheets and hardware-accelerated Chrome on Windows.
+
 ### 1.4.0
 * Add audio paste and upload support for Foundry audio formats, including chat audio cards, `Audio card + play once now`, canvas AmbientSound creation, PlaylistSound add/update flows, focused audio document fields, and direct audio URL fallbacks
 * Route organized audio uploads under the `audio` context and include AmbientSound, PlaylistSound, `ChatMessage.sound`, and chat audio-card references in uploaded-media audit reporting
