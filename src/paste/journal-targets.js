@@ -43,7 +43,56 @@ function _clipboardCheckTextDestination(document) {
   }
 }
 
+// Snapshot the complete selection before any asynchronous work. A permission
+// change or relink must never redirect a later write to a different Journal.
+function _clipboardJournalSelectionGuard(documents, checkDocument) {
+  const scene = canvas.scene;
+  const checks = documents.map(document => {
+    if (!document) throw new Error("A selected document is no longer available.");
+    const link = document.documentName === "Note" ? document : _clipboardGetAssociatedTextNoteData(document);
+    const {entry, page} = _clipboardGetSceneNoteEntryAndPage(link);
+    const {entryId, pageId, noteId} = link || {};
+    return () => {
+      const current = document.documentName === "Note" ? document : _clipboardGetAssociatedTextNoteData(document);
+      const destination = _clipboardGetSceneNoteEntryAndPage(current);
+      if (current?.entryId !== entryId || current?.pageId !== pageId || current?.noteId !== noteId ||
+          destination.entry !== entry || destination.page !== page ||
+          (document.parent && (document.parent !== scene || scene.getEmbeddedDocument(document.documentName, document.id) !== document))) {
+        throw new Error("A selected document or its Journal destination changed during paste.");
+      }
+      checkDocument(document);
+    };
+  });
+
+  return index => {
+    if (!canvas.ready || canvas.scene !== scene) throw new Error("The active Scene changed during paste.");
+    if (index === undefined) checks.forEach(check => check());
+    else checks[index]();
+  };
+}
+
+async function _clipboardApplyJournalSelection(documents, guard, write, {uploaded = false, beforeWrite} = {}) {
+  const writtenPages = new Map();
+  let completed = 0;
+  try {
+    beforeWrite?.();
+    for (const document of documents) {
+      guard(completed);
+      await write(document, writtenPages);
+      completed++;
+    }
+    return true;
+  } catch (cause) {
+    const file = uploaded ? " The PDF was uploaded." : "";
+    const pages = writtenPages.size === 1 ? "1 Journal page" : `${writtenPages.size} Journal pages`;
+    const progress = `${pages} written. ${completed} of ${documents.length} selected targets completed.`;
+    throw new Error(`Paste stopped at target ${completed + 1}.${file} ${progress} Check the selection before retrying.`, {cause});
+  }
+}
+
 module.exports = {
+  _clipboardJournalSelectionGuard,
+  _clipboardApplyJournalSelection,
   _clipboardRequireJournalCreation,
   _clipboardRequireNoteCreation,
   _clipboardCheckTextDestination,

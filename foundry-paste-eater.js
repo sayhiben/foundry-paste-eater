@@ -6055,99 +6055,76 @@ var FoundryPasteEaterRuntime = (() => {
         });
         return page;
       }
-      async function _clipboardAppendPdfPageToSceneNote(noteDocument, pdfData) {
-        const noteName = pdfData.name || noteDocument?.text || noteDocument?.name || "Pasted PDF";
+      async function _clipboardAppendPdfPageToSceneNote(noteDocument, pdfData, writtenPages = /* @__PURE__ */ new Map()) {
+        const name = pdfData.name || noteDocument?.text || noteDocument?.name || "Pasted PDF";
         const { entry } = _clipboardGetSceneNoteEntryAndPage(noteDocument);
-        let targetEntry = entry;
-        let page = null;
-        if (targetEntry) {
-          const createdPages = await targetEntry.createEmbeddedDocuments("JournalEntryPage", [
-            _clipboardCreatePdfPageData({
-              src: pdfData.src,
-              name: noteName,
-              previewSrc: pdfData.previewSrc,
-              external: pdfData.external
-            })
-          ]);
-          page = createdPages[0] || null;
-        } else {
-          const created = await _clipboardCreatePdfJournalEntry({
-            src: pdfData.src,
-            name: noteName,
-            previewSrc: pdfData.previewSrc,
-            external: pdfData.external
-          });
-          targetEntry = created.entry;
-          page = created.page;
-        }
-        if (!targetEntry || !page) {
-          throw new Error("Failed to create a PDF journal page for the selected scene note");
+        const key = entry || noteDocument;
+        let target = writtenPages.get(key);
+        if (!target) {
+          if (entry) {
+            const [page] = await entry.createEmbeddedDocuments("JournalEntryPage", [
+              _clipboardCreatePdfPageData({ ...pdfData, name })
+            ]);
+            target = { entry, page };
+          } else {
+            target = await _clipboardCreatePdfJournalEntry({ ...pdfData, name });
+          }
+          if (!target.entry?.id || !target.page?.id) {
+            throw new Error("Failed to create a PDF journal page for the selected scene note");
+          }
+          writtenPages.set(key, target);
         }
         await noteDocument.update({
-          entryId: targetEntry.id,
-          pageId: page.id,
-          text: noteName,
+          entryId: target.entry.id,
+          pageId: target.page.id,
+          text: name,
           "texture.src": pdfData.previewSrc || _clipboardGetDefaultNoteIcon()
         });
-        _clipboardLog("info", "Created or updated a PDF page for a selected scene note", {
-          noteId: noteDocument?.id || null,
-          entryId: targetEntry.id,
-          pageId: page.id,
+        _clipboardLog("info", "Linked a selected scene note to a PDF page", {
+          noteId: noteDocument.id,
+          entryId: target.entry.id,
+          pageId: target.page.id,
           external: Boolean(pdfData.external)
         });
-        return {
-          entry: targetEntry,
-          page
-        };
+        return target;
       }
       function _clipboardGetAssociatedTextNoteData(document2) {
         const currentValue = document2?.getFlag?.(CLIPBOARD_IMAGE_MODULE_ID, CLIPBOARD_IMAGE_TEXT_NOTE_FLAG) || null;
         if (currentValue) return currentValue;
         return document2?.flags?.[CLIPBOARD_IMAGE_LEGACY_MODULE_ID]?.[CLIPBOARD_IMAGE_TEXT_NOTE_FLAG] || document2?._source?.flags?.[CLIPBOARD_IMAGE_LEGACY_MODULE_ID]?.[CLIPBOARD_IMAGE_TEXT_NOTE_FLAG] || null;
       }
-      async function _clipboardEnsureAssociatedTextPage(document2, text) {
-        const noteData = _clipboardGetAssociatedTextNoteData(document2);
-        const existingEntry = noteData?.entryId ? game.journal?.get?.(noteData.entryId) : null;
-        const existingPage = noteData?.pageId ? existingEntry?.pages?.get?.(noteData.pageId) : null;
-        if (existingPage?.type === "text") {
-          _clipboardLog("info", "Appending pasted text to existing placeable note page", {
-            documentName: document2.documentName,
-            documentId: document2.id,
-            entryId: existingEntry.id,
-            pageId: existingPage.id
-          });
-          await _clipboardAppendTextToPage(existingPage, text);
-          return {
-            entry: existingEntry,
-            page: existingPage,
-            noteId: noteData?.noteId || null
-          };
-        }
-        const journalName = `${document2.name || document2.documentName} Notes`;
-        if (existingEntry) {
-          _clipboardLog("info", "Creating a new note page in an existing journal entry", {
-            documentName: document2.documentName,
-            documentId: document2.id,
-            entryId: existingEntry.id
-          });
-          const createdPages = await existingEntry.createEmbeddedDocuments("JournalEntryPage", [
+      async function _clipboardWriteTextPage(document2, link, text, name, writtenPages) {
+        const { entry, page } = _clipboardGetSceneNoteEntryAndPage(link);
+        const key = page?.type === "text" ? page : entry || document2;
+        if (writtenPages.has(key)) return writtenPages.get(key);
+        let target;
+        if (page?.type === "text") {
+          await _clipboardAppendTextToPage(page, text);
+          target = { entry, page };
+        } else if (entry) {
+          const [created] = await entry.createEmbeddedDocuments("JournalEntryPage", [
             _clipboardCreateTextPageData(text, CLIPBOARD_IMAGE_TEXT_NOTE_PAGE_NAME)
           ]);
-          return {
-            entry: existingEntry,
-            page: createdPages[0],
-            noteId: noteData?.noteId || null
-          };
+          target = { entry, page: created };
+        } else {
+          target = await _clipboardCreateTextJournalEntry(text, name);
         }
-        return {
-          ...await _clipboardCreateTextJournalEntry(text, journalName),
-          noteId: null
-        };
+        if (!target.entry?.id || !target.page?.id) {
+          throw new Error("Failed to create or update a Journal text page.");
+        }
+        writtenPages.set(key, target);
+        return target;
       }
-      async function _clipboardEnsurePlaceableTextNote(document2, text, fallbackPosition = null) {
+      async function _clipboardEnsureAssociatedTextPage(document2, text, writtenPages = /* @__PURE__ */ new Map()) {
+        const link = _clipboardGetAssociatedTextNoteData(document2);
+        const name = `${document2.name || document2.documentName} Notes`;
+        const target = await _clipboardWriteTextPage(document2, link, text, name, writtenPages);
+        return { ...target, noteId: link?.noteId || null };
+      }
+      async function _clipboardEnsurePlaceableTextNote(document2, text, fallbackPosition = null, writtenPages = /* @__PURE__ */ new Map()) {
         const position = _clipboardGetAssociatedNotePosition(document2, fallbackPosition);
         const label = `${document2.name || document2.documentName} Notes`;
-        const { entry, page, noteId } = await _clipboardEnsureAssociatedTextPage(document2, text);
+        const { entry, page, noteId } = await _clipboardEnsureAssociatedTextPage(document2, text, writtenPages);
         if (!entry || !page || !position) {
           throw new Error("Failed to create or update a note journal for the selected placeable");
         }
@@ -6205,52 +6182,18 @@ var FoundryPasteEaterRuntime = (() => {
         const page = noteDocument?.pageId ? entry?.pages?.get?.(noteDocument.pageId) : null;
         return { entry, page };
       }
-      async function _clipboardEnsureSceneNoteTextPage(noteDocument, text) {
-        const { entry, page } = _clipboardGetSceneNoteEntryAndPage(noteDocument);
-        if (page?.type === "text") {
-          _clipboardLog("info", "Appending pasted text to an existing selected scene note page", {
-            noteId: noteDocument.id,
-            entryId: entry.id,
-            pageId: page.id
-          });
-          await _clipboardAppendTextToPage(page, text);
-          return { entry, page };
+      async function _clipboardEnsureSceneNoteTextPage(noteDocument, text, writtenPages = /* @__PURE__ */ new Map()) {
+        const name = noteDocument.text || noteDocument.name || `${CLIPBOARD_IMAGE_TEXT_NOTE_JOURNAL_PREFIX}: ${_clipboardGetTextPreview(text)}`;
+        const target = await _clipboardWriteTextPage(noteDocument, noteDocument, text, name, writtenPages);
+        if (!noteDocument.entryId) {
+          await noteDocument.update({ entryId: target.entry.id, pageId: target.page.id, text: name });
+        } else if (noteDocument.pageId !== target.page.id) {
+          await noteDocument.update({ pageId: target.page.id });
         }
-        if (entry) {
-          _clipboardLog("info", "Creating a new text page for a selected scene note", {
-            noteId: noteDocument.id,
-            entryId: entry.id
-          });
-          const createdPages = await entry.createEmbeddedDocuments("JournalEntryPage", [
-            _clipboardCreateTextPageData(text, CLIPBOARD_IMAGE_TEXT_NOTE_PAGE_NAME)
-          ]);
-          const createdPage = createdPages[0] || null;
-          if (createdPage) {
-            await noteDocument.update({
-              pageId: createdPage.id
-            });
-          }
-          return {
-            entry,
-            page: createdPage
-          };
-        }
-        const noteName = noteDocument?.text || noteDocument?.name || `${CLIPBOARD_IMAGE_TEXT_NOTE_JOURNAL_PREFIX}: ${_clipboardGetTextPreview(text)}`;
-        const created = await _clipboardCreateTextJournalEntry(text, noteName);
-        if (created.entry?.id && created.page?.id) {
-          await noteDocument.update({
-            entryId: created.entry.id,
-            pageId: created.page.id,
-            text: noteName
-          });
-        }
-        return created;
+        return target;
       }
-      async function _clipboardAppendTextToSceneNote(noteDocument, text) {
-        const { entry, page } = await _clipboardEnsureSceneNoteTextPage(noteDocument, text);
-        if (!entry || !page) {
-          throw new Error("Failed to create or update a journal page for the selected scene note");
-        }
+      async function _clipboardAppendTextToSceneNote(noteDocument, text, writtenPages) {
+        const { entry, page } = await _clipboardEnsureSceneNoteTextPage(noteDocument, text, writtenPages);
         _clipboardLog("info", "Created or updated text for a selected scene note", {
           noteId: noteDocument?.id || null,
           entryId: entry.id,
@@ -7018,7 +6961,49 @@ var FoundryPasteEaterRuntime = (() => {
           }
         }
       }
+      function _clipboardJournalSelectionGuard(documents, checkDocument) {
+        const scene = canvas.scene;
+        const checks = documents.map((document2) => {
+          if (!document2) throw new Error("A selected document is no longer available.");
+          const link = document2.documentName === "Note" ? document2 : _clipboardGetAssociatedTextNoteData(document2);
+          const { entry, page } = _clipboardGetSceneNoteEntryAndPage(link);
+          const { entryId, pageId, noteId } = link || {};
+          return () => {
+            const current = document2.documentName === "Note" ? document2 : _clipboardGetAssociatedTextNoteData(document2);
+            const destination = _clipboardGetSceneNoteEntryAndPage(current);
+            if (current?.entryId !== entryId || current?.pageId !== pageId || current?.noteId !== noteId || destination.entry !== entry || destination.page !== page || document2.parent && (document2.parent !== scene || scene.getEmbeddedDocument(document2.documentName, document2.id) !== document2)) {
+              throw new Error("A selected document or its Journal destination changed during paste.");
+            }
+            checkDocument(document2);
+          };
+        });
+        return (index) => {
+          if (!canvas.ready || canvas.scene !== scene) throw new Error("The active Scene changed during paste.");
+          if (index === void 0) checks.forEach((check) => check());
+          else checks[index]();
+        };
+      }
+      async function _clipboardApplyJournalSelection(documents, guard, write, { uploaded = false, beforeWrite } = {}) {
+        const writtenPages = /* @__PURE__ */ new Map();
+        let completed = 0;
+        try {
+          beforeWrite?.();
+          for (const document2 of documents) {
+            guard(completed);
+            await write(document2, writtenPages);
+            completed++;
+          }
+          return true;
+        } catch (cause) {
+          const file = uploaded ? " The PDF was uploaded." : "";
+          const pages = writtenPages.size === 1 ? "1 Journal page" : `${writtenPages.size} Journal pages`;
+          const progress = `${pages} written. ${completed} of ${documents.length} selected targets completed.`;
+          throw new Error(`Paste stopped at target ${completed + 1}.${file} ${progress} Check the selection before retrying.`, { cause });
+        }
+      }
       module.exports = {
+        _clipboardJournalSelectionGuard,
+        _clipboardApplyJournalSelection,
         _clipboardRequireJournalCreation,
         _clipboardRequireNoteCreation,
         _clipboardCheckTextDestination
@@ -7044,6 +7029,8 @@ var FoundryPasteEaterRuntime = (() => {
       } = require_notes();
       var { _clipboardAnnotateWorkflowError } = require_helpers();
       var {
+        _clipboardApplyJournalSelection,
+        _clipboardJournalSelectionGuard,
         _clipboardCheckTextDestination,
         _clipboardRequireJournalCreation,
         _clipboardRequireNoteCreation
@@ -7084,15 +7071,12 @@ var FoundryPasteEaterRuntime = (() => {
               replacementTarget: _clipboardDescribeReplacementTarget(context.replacementTarget),
               textLength: text.length
             });
-            context.replacementTarget.documents.forEach(_clipboardCheckTextDestination);
-            for (const document2 of context.replacementTarget.documents) {
-              if (context.replacementTarget.documentName === "Note") {
-                await _clipboardAppendTextToSceneNote(document2, text);
-              } else {
-                await _clipboardEnsurePlaceableTextNote(document2, text, context.mousePos);
-              }
-            }
-            return true;
+            const { documents } = context.replacementTarget;
+            const guard = _clipboardJournalSelectionGuard(documents, _clipboardCheckTextDestination);
+            guard();
+            return await _clipboardApplyJournalSelection(documents, guard, (document2, writtenPages) => {
+              return document2.documentName === "Note" ? _clipboardAppendTextToSceneNote(document2, text, writtenPages) : _clipboardEnsurePlaceableTextNote(document2, text, context.mousePos, writtenPages);
+            });
           }
           _clipboardLog("info", "Creating a standalone text note from pasted text", {
             textLength: text.length,
@@ -7411,6 +7395,7 @@ var FoundryPasteEaterRuntime = (() => {
       } = require_clipboard();
       var {
         _clipboardGetUploadDestination,
+        _clipboardHasCoreFileUploadPermissions,
         _clipboardCreateFolderIfMissing,
         _clipboardResolvePdfInputBlob,
         _clipboardUploadBlob,
@@ -7442,6 +7427,12 @@ var FoundryPasteEaterRuntime = (() => {
       var {
         _clipboardAnnotateWorkflowError
       } = require_helpers();
+      var {
+        _clipboardRequireJournalCreation,
+        _clipboardRequireNoteCreation,
+        _clipboardJournalSelectionGuard,
+        _clipboardApplyJournalSelection
+      } = require_journal_targets();
       function _clipboardDescribePdfInput(pdfInput) {
         if (!pdfInput) return null;
         if (pdfInput.blob) {
@@ -7538,7 +7529,7 @@ var FoundryPasteEaterRuntime = (() => {
           return "";
         }
       }
-      async function _clipboardResolvePdfResource(pdfInput) {
+      async function _clipboardResolvePdfResource(pdfInput, { beforeUpload } = {}) {
         if (!pdfInput) return null;
         let blob = pdfInput.blob || null;
         let external = false;
@@ -7567,7 +7558,9 @@ var FoundryPasteEaterRuntime = (() => {
         const destination = _clipboardGetUploadDestination({
           uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF
         });
+        beforeUpload?.();
         await _clipboardCreateFolderIfMissing(destination);
+        beforeUpload?.();
         const uploadPath = await _clipboardUploadPdfBlob(blob, destination);
         const previewBlob = await _clipboardTryCreatePdfPreviewBlob(pdfInput, blob, name);
         const previewSrc = await _clipboardTryUploadPdfPreviewBlob(previewBlob, destination);
@@ -7587,26 +7580,24 @@ var FoundryPasteEaterRuntime = (() => {
         };
       }
       function _clipboardGetControlledSceneNoteDocuments() {
-        return _clipboardGetControlledPlaceables(canvas?.notes).map((placeable) => placeable.document).filter(Boolean);
+        return _clipboardGetControlledPlaceables(canvas?.notes).map((placeable) => placeable.document);
       }
       function _clipboardCanPastePdfToCanvasContext(context, selectedNoteDocuments) {
         if (context?.requireCanvasFocus && !_clipboardHasCanvasFocus()) return false;
         if (selectedNoteDocuments.length) return true;
         return _clipboardIsMouseWithinCanvas(context?.mousePos);
       }
-      function _clipboardGetEligiblePdfSceneNoteDocuments(selectedNoteDocuments) {
-        if (!selectedNoteDocuments.length) return [];
-        const ineligible = selectedNoteDocuments.filter((document2) => !_clipboardCanUserModifyDocument(document2, "update"));
-        if (ineligible.length) {
+      function _clipboardCheckPdfDestination(document2) {
+        if (!_clipboardCanUserModifyDocument(document2)) {
           throw new Error("Selected scene notes must be editable before a pasted PDF can be attached to them.");
         }
-        const linkedEntryIneligible = selectedNoteDocuments.some((document2) => {
-          const entry = document2?.entryId ? game.journal?.get?.(document2.entryId) : null;
-          return entry && !_clipboardCanUserModifyDocument(entry, "update");
-        });
-        if (linkedEntryIneligible) {
+        if (!document2.entryId) return _clipboardRequireJournalCreation();
+        if (!_clipboardCanUserModifyDocument(game.journal?.get?.(document2.entryId))) {
           throw new Error("Selected scene notes must be linked to Journal entries you can update before a pasted PDF can be attached to them.");
         }
+      }
+      function _clipboardGetEligiblePdfSceneNoteDocuments(selectedNoteDocuments) {
+        selectedNoteDocuments.forEach(_clipboardCheckPdfDestination);
         return selectedNoteDocuments;
       }
       async function _clipboardHandleCanvasPdfInput(pdfInput, options = {}) {
@@ -7614,7 +7605,7 @@ var FoundryPasteEaterRuntime = (() => {
         if (!_clipboardCanUseCanvasText()) return false;
         try {
           const context = options.context || _clipboardResolvePasteContext(options.contextOptions);
-          const selectedNoteDocuments = _clipboardGetEligiblePdfSceneNoteDocuments(_clipboardGetControlledSceneNoteDocuments());
+          const selectedNoteDocuments = _clipboardGetControlledSceneNoteDocuments();
           if (!_clipboardCanPastePdfToCanvasContext(context, selectedNoteDocuments)) {
             _clipboardLog("info", "Skipping canvas PDF paste because the current context is not eligible", {
               context,
@@ -7622,14 +7613,35 @@ var FoundryPasteEaterRuntime = (() => {
             });
             return false;
           }
-          const pdfData = await _clipboardResolvePdfResource(pdfInput);
+          const guard = _clipboardJournalSelectionGuard(selectedNoteDocuments, _clipboardCheckPdfDestination);
+          const checkSelection = () => {
+            guard();
+            const current = new Set(_clipboardGetControlledSceneNoteDocuments());
+            if (!_clipboardCanUseCanvasText() || current.size !== selectedNoteDocuments.length || selectedNoteDocuments.some((document2) => !current.has(document2))) {
+              throw new Error("The selected Notes or paste permissions changed during PDF paste.");
+            }
+            if (!current.size) {
+              _clipboardRequireJournalCreation();
+              _clipboardRequireNoteCreation();
+            }
+          };
+          checkSelection();
+          const pdfData = await _clipboardResolvePdfResource(pdfInput, {
+            beforeUpload() {
+              checkSelection();
+              if (!_clipboardHasCoreFileUploadPermissions()) throw new Error("You need file browse and upload permissions to attach this PDF.");
+            }
+          });
           if (!pdfData?.src) return false;
           if (selectedNoteDocuments.length) {
-            for (const noteDocument of selectedNoteDocuments) {
-              await _clipboardAppendPdfPageToSceneNote(noteDocument, pdfData);
-            }
-            return true;
+            return await _clipboardApplyJournalSelection(
+              selectedNoteDocuments,
+              guard,
+              (document2, writtenPages) => _clipboardAppendPdfPageToSceneNote(document2, pdfData, writtenPages),
+              { uploaded: !pdfData.external, beforeWrite: checkSelection }
+            );
           }
+          checkSelection();
           await _clipboardCreateStandalonePdfNote(pdfData, context);
           return true;
         } catch (error) {

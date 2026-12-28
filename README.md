@@ -67,7 +67,7 @@ The GM can enable text notes independently of Token and Tile art settings. You n
 
 ![A Note on Ashwing opens the Ashwing Notes Journal with three separate pasted clues on one page](docs/screenshots/linked-notes.png)
 
-**For a PDF handout**, paste the file on the canvas. Paste Eater creates a Journal with a PDF page and pins a Note. A selected Token or Tile keeps its art and gets a separate handout. To add a page to an existing Journal, select its **Note** first. The pin opens the new page and the Journal keeps its existing permissions.
+**For a PDF handout**, paste the file on the canvas. Paste Eater creates a Journal with a PDF page and pins a Note. A selected Token or Tile keeps its art and gets a separate handout. To add a page to an existing Journal, select its **Note** first. Each selected pin opens the new page and the Journal keeps its existing permissions. Pins sharing one Journal add a single PDF page per paste. Text appends once per distinct destination page. A read-only target blocks the group.
 
 New canvas and public chat PDF Journals give players **Observer** access. A first-page preview appears when available. A generic icon still opens the PDF. Canvas text, canvas PDFs and the PDF source field currently require **Canvas text paste mode → Scene notes** and the corresponding role.
 

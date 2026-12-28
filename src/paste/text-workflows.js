@@ -13,6 +13,8 @@ const {
 } = require("../notes");
 const {_clipboardAnnotateWorkflowError} = require("./helpers");
 const {
+  _clipboardApplyJournalSelection,
+  _clipboardJournalSelectionGuard,
   _clipboardCheckTextDestination,
   _clipboardRequireJournalCreation,
   _clipboardRequireNoteCreation,
@@ -59,15 +61,14 @@ async function _clipboardHandleTextInput(textInput, options = {}) {
         replacementTarget: _clipboardDescribeReplacementTarget(context.replacementTarget),
         textLength: text.length,
       });
-      context.replacementTarget.documents.forEach(_clipboardCheckTextDestination);
-      for (const document of context.replacementTarget.documents) {
-        if (context.replacementTarget.documentName === "Note") {
-          await _clipboardAppendTextToSceneNote(document, text);
-        } else {
-          await _clipboardEnsurePlaceableTextNote(document, text, context.mousePos);
-        }
-      }
-      return true;
+      const {documents} = context.replacementTarget;
+      const guard = _clipboardJournalSelectionGuard(documents, _clipboardCheckTextDestination);
+      guard();
+      return await _clipboardApplyJournalSelection(documents, guard, (document, writtenPages) => {
+        return document.documentName === "Note"
+          ? _clipboardAppendTextToSceneNote(document, text, writtenPages)
+          : _clipboardEnsurePlaceableTextNote(document, text, context.mousePos, writtenPages);
+      });
     }
 
     _clipboardLog("info", "Creating a standalone text note from pasted text", {

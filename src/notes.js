@@ -144,54 +144,40 @@ async function _clipboardAppendTextToPage(page, text) {
   return page;
 }
 
-async function _clipboardAppendPdfPageToSceneNote(noteDocument, pdfData) {
-  const noteName = pdfData.name || noteDocument?.text || noteDocument?.name || "Pasted PDF";
+async function _clipboardAppendPdfPageToSceneNote(noteDocument, pdfData, writtenPages = new Map()) {
+  const name = pdfData.name || noteDocument?.text || noteDocument?.name || "Pasted PDF";
   const {entry} = _clipboardGetSceneNoteEntryAndPage(noteDocument);
-  let targetEntry = entry;
-  let page = null;
-
-  if (targetEntry) {
-    const createdPages = await targetEntry.createEmbeddedDocuments("JournalEntryPage", [
-      _clipboardCreatePdfPageData({
-        src: pdfData.src,
-        name: noteName,
-        previewSrc: pdfData.previewSrc,
-        external: pdfData.external,
-      }),
-    ]);
-    page = createdPages[0] || null;
-  } else {
-    const created = await _clipboardCreatePdfJournalEntry({
-      src: pdfData.src,
-      name: noteName,
-      previewSrc: pdfData.previewSrc,
-      external: pdfData.external,
-    });
-    targetEntry = created.entry;
-    page = created.page;
-  }
-
-  if (!targetEntry || !page) {
-    throw new Error("Failed to create a PDF journal page for the selected scene note");
+  const key = entry || noteDocument;
+  let target = writtenPages.get(key);
+  if (!target) {
+    if (entry) {
+      const [page] = await entry.createEmbeddedDocuments("JournalEntryPage", [
+        _clipboardCreatePdfPageData({...pdfData, name}),
+      ]);
+      target = {entry, page};
+    } else {
+      target = await _clipboardCreatePdfJournalEntry({...pdfData, name});
+    }
+    if (!target.entry?.id || !target.page?.id) {
+      throw new Error("Failed to create a PDF journal page for the selected scene note");
+    }
+    writtenPages.set(key, target);
   }
 
   await noteDocument.update({
-    entryId: targetEntry.id,
-    pageId: page.id,
-    text: noteName,
+    entryId: target.entry.id,
+    pageId: target.page.id,
+    text: name,
     "texture.src": pdfData.previewSrc || _clipboardGetDefaultNoteIcon(),
   });
 
-  _clipboardLog("info", "Created or updated a PDF page for a selected scene note", {
-    noteId: noteDocument?.id || null,
-    entryId: targetEntry.id,
-    pageId: page.id,
+  _clipboardLog("info", "Linked a selected scene note to a PDF page", {
+    noteId: noteDocument.id,
+    entryId: target.entry.id,
+    pageId: target.page.id,
     external: Boolean(pdfData.external),
   });
-  return {
-    entry: targetEntry,
-    page,
-  };
+  return target;
 }
 
 function _clipboardGetAssociatedTextNoteData(document) {
@@ -203,52 +189,43 @@ function _clipboardGetAssociatedTextNoteData(document) {
     null;
 }
 
-async function _clipboardEnsureAssociatedTextPage(document, text) {
-  const noteData = _clipboardGetAssociatedTextNoteData(document);
-  const existingEntry = noteData?.entryId ? game.journal?.get?.(noteData.entryId) : null;
-  const existingPage = noteData?.pageId ? existingEntry?.pages?.get?.(noteData.pageId) : null;
-  if (existingPage?.type === "text") {
-    _clipboardLog("info", "Appending pasted text to existing placeable note page", {
-      documentName: document.documentName,
-      documentId: document.id,
-      entryId: existingEntry.id,
-      pageId: existingPage.id,
-    });
-    await _clipboardAppendTextToPage(existingPage, text);
-    return {
-      entry: existingEntry,
-      page: existingPage,
-      noteId: noteData?.noteId || null,
-    };
-  }
+async function _clipboardWriteTextPage(document, link, text, name, writtenPages) {
+  const {entry, page} = _clipboardGetSceneNoteEntryAndPage(link);
+  // Resolved page objects include their parent identity. A missing or non-text
+  // page gets one new text destination per entry. Unlinked pins stay independent.
+  const key = page?.type === "text" ? page : entry || document;
+  if (writtenPages.has(key)) return writtenPages.get(key);
 
-  const journalName = `${document.name || document.documentName} Notes`;
-  if (existingEntry) {
-    _clipboardLog("info", "Creating a new note page in an existing journal entry", {
-      documentName: document.documentName,
-      documentId: document.id,
-      entryId: existingEntry.id,
-    });
-    const createdPages = await existingEntry.createEmbeddedDocuments("JournalEntryPage", [
+  let target;
+  if (page?.type === "text") {
+    await _clipboardAppendTextToPage(page, text);
+    target = {entry, page};
+  } else if (entry) {
+    const [created] = await entry.createEmbeddedDocuments("JournalEntryPage", [
       _clipboardCreateTextPageData(text, CLIPBOARD_IMAGE_TEXT_NOTE_PAGE_NAME),
     ]);
-    return {
-      entry: existingEntry,
-      page: createdPages[0],
-      noteId: noteData?.noteId || null,
-    };
+    target = {entry, page: created};
+  } else {
+    target = await _clipboardCreateTextJournalEntry(text, name);
   }
-
-  return {
-    ...(await _clipboardCreateTextJournalEntry(text, journalName)),
-    noteId: null,
-  };
+  if (!target.entry?.id || !target.page?.id) {
+    throw new Error("Failed to create or update a Journal text page.");
+  }
+  writtenPages.set(key, target);
+  return target;
 }
 
-async function _clipboardEnsurePlaceableTextNote(document, text, fallbackPosition = null) {
+async function _clipboardEnsureAssociatedTextPage(document, text, writtenPages = new Map()) {
+  const link = _clipboardGetAssociatedTextNoteData(document);
+  const name = `${document.name || document.documentName} Notes`;
+  const target = await _clipboardWriteTextPage(document, link, text, name, writtenPages);
+  return {...target, noteId: link?.noteId || null};
+}
+
+async function _clipboardEnsurePlaceableTextNote(document, text, fallbackPosition = null, writtenPages = new Map()) {
   const position = _clipboardGetAssociatedNotePosition(document, fallbackPosition);
   const label = `${document.name || document.documentName} Notes`;
-  const {entry, page, noteId} = await _clipboardEnsureAssociatedTextPage(document, text);
+  const {entry, page, noteId} = await _clipboardEnsureAssociatedTextPage(document, text, writtenPages);
   if (!entry || !page || !position) {
     throw new Error("Failed to create or update a note journal for the selected placeable");
   }
@@ -314,56 +291,19 @@ function _clipboardGetSceneNoteEntryAndPage(noteDocument) {
   return {entry, page};
 }
 
-async function _clipboardEnsureSceneNoteTextPage(noteDocument, text) {
-  const {entry, page} = _clipboardGetSceneNoteEntryAndPage(noteDocument);
-  if (page?.type === "text") {
-    _clipboardLog("info", "Appending pasted text to an existing selected scene note page", {
-      noteId: noteDocument.id,
-      entryId: entry.id,
-      pageId: page.id,
-    });
-    await _clipboardAppendTextToPage(page, text);
-    return {entry, page};
+async function _clipboardEnsureSceneNoteTextPage(noteDocument, text, writtenPages = new Map()) {
+  const name = noteDocument.text || noteDocument.name || `${CLIPBOARD_IMAGE_TEXT_NOTE_JOURNAL_PREFIX}: ${_clipboardGetTextPreview(text)}`;
+  const target = await _clipboardWriteTextPage(noteDocument, noteDocument, text, name, writtenPages);
+  if (!noteDocument.entryId) {
+    await noteDocument.update({entryId: target.entry.id, pageId: target.page.id, text: name});
+  } else if (noteDocument.pageId !== target.page.id) {
+    await noteDocument.update({pageId: target.page.id});
   }
-
-  if (entry) {
-    _clipboardLog("info", "Creating a new text page for a selected scene note", {
-      noteId: noteDocument.id,
-      entryId: entry.id,
-    });
-    const createdPages = await entry.createEmbeddedDocuments("JournalEntryPage", [
-      _clipboardCreateTextPageData(text, CLIPBOARD_IMAGE_TEXT_NOTE_PAGE_NAME),
-    ]);
-    const createdPage = createdPages[0] || null;
-    if (createdPage) {
-      await noteDocument.update({
-        pageId: createdPage.id,
-      });
-    }
-    return {
-      entry,
-      page: createdPage,
-    };
-  }
-
-  const noteName = noteDocument?.text || noteDocument?.name || `${CLIPBOARD_IMAGE_TEXT_NOTE_JOURNAL_PREFIX}: ${_clipboardGetTextPreview(text)}`;
-  const created = await _clipboardCreateTextJournalEntry(text, noteName);
-  if (created.entry?.id && created.page?.id) {
-    await noteDocument.update({
-      entryId: created.entry.id,
-      pageId: created.page.id,
-      text: noteName,
-    });
-  }
-  return created;
+  return target;
 }
 
-async function _clipboardAppendTextToSceneNote(noteDocument, text) {
-  const {entry, page} = await _clipboardEnsureSceneNoteTextPage(noteDocument, text);
-  if (!entry || !page) {
-    throw new Error("Failed to create or update a journal page for the selected scene note");
-  }
-
+async function _clipboardAppendTextToSceneNote(noteDocument, text, writtenPages) {
+  const {entry, page} = await _clipboardEnsureSceneNoteTextPage(noteDocument, text, writtenPages);
   _clipboardLog("info", "Created or updated text for a selected scene note", {
     noteId: noteDocument?.id || null,
     entryId: entry.id,
