@@ -303,7 +303,7 @@ function _clipboardOnRenderChatMessageHTML(message, html) {
   }
 }
 
-async function _clipboardPostChatImage(blob, audience, check) {
+async function _clipboardStoreChatImage(blob, check) {
   const destination = _clipboardGetUploadDestination({
     uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CHAT,
   });
@@ -313,13 +313,20 @@ async function _clipboardPostChatImage(blob, audience, check) {
   require("./storage/budgets").checkOutput(blob);
   await _clipboardCreateFolderIfMissing(destination);
   check?.();
-  const path = _clipboardCreateFreshMediaPath(await _clipboardUploadBlob(blob, destination));
+  return _clipboardCreateFreshMediaPath(await _clipboardUploadBlob(blob, destination));
+}
+
+async function _clipboardPostChatImage(blob, audience, check) {
+  const path = await _clipboardStoreChatImage(blob, check);
+  if (!path) return false;
   check?.();
   await _clipboardCreateChatMessage(path, audience);
   return true;
 }
 
 module.exports = {
+  _clipboardSendChatCard,
+  _clipboardStoreChatImage,
   _clipboardCreateChatMediaContent,
   _clipboardCreateJournalPageContentLink,
   _clipboardCreateChatPdfContent,

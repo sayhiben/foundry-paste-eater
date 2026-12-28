@@ -105,4 +105,4 @@ async function _clipboardChooseFile(choices, destination) {
   });
 }
 
-module.exports = {_clipboardTransferChoices, _clipboardChooseFile};
+module.exports = {_clipboardTransferChoices, _clipboardChooseFile, fileChoice, compatible};

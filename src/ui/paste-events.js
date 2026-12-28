@@ -308,9 +308,13 @@ function _clipboardResolveNativePasteRoute({
   return {route: "ignore-empty"};
 }
 
+function bypassPaste(owner, event) {
+  return _clipboardShouldBypassPaste(pasteModifiers.get(owner) || event);
+}
+
 function _clipboardOnPaste(event) {
   if (event.defaultPrevented) return;
-  if (_clipboardShouldBypassPaste(pasteModifiers.get(event.currentTarget || document) || event)) {
+  if (bypassPaste(event.currentTarget || document, event)) {
     _clipboardLog("debug", "Leaving paste to Foundry or the browser while the native paste modifier is held.");
     return;
   }
@@ -576,6 +580,7 @@ function _clipboardOnKeydown(event) {
 }
 
 module.exports = {
+  bypassPaste,
   _clipboardConsumePasteEvent,
   _clipboardCanHandleCanvasPasteContext,
   _clipboardGetGameRoot,

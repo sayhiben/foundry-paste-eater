@@ -89,7 +89,11 @@ A caption, list or paragraph with embedded file links stays editable. On the can
 
 ### Drafts and whispers
 
-With an empty editor, the chat visibility setting at the start of the action determines the audience, even if it changes during upload. With a draft, pasted URLs stay editable. Finish or clear an ordinary draft before posting a file.
+With an empty editor, the chat visibility setting at the start of the action determines the audience, even if it changes during upload. With a draft, pasted URLs stay editable. Ordinary paste, drop and upload still block file posts to unfinished messages.
+
+To share the caption and file in **one message**, type a plain caption or whisper and click the paperclip **Attach to draft**. Paste one local image, video, sound or PDF in the dialog or choose a file. Check the caption, file and audience, then choose **Send together**. Audio stays quiet. PDF cards use a Journal link and icon. Other slash commands stay in the editor. Remove or cancel to keep editing without uploading.
+
+If the audience, permissions or editor changes, close the dialog and review again. A failed send leaves the draft intact. An upload or Journal can already exist if posting fails later. Check chat before resending if delivery is uncertain.
 
 For a whisper, type `/w [Ada, Ben]` or `/whisper Ada`, then paste or drop a file or click **Upload Chat Media, PDF, or Audio**. Check the names before selecting **Send privately**. If you used the upload button, choose the file after confirming. The file goes in a separate whisper and your draft stays in the editor. This also works with `/gm`, `/players` and a resolvable `/reply`. Missing recipients, insufficient permission or closing the confirmation stop the upload.
 
