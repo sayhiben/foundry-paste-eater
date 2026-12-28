@@ -10,7 +10,14 @@
 
 Eight automated checks passed on a real, unsaved PDF sheet. Playwright sent Ctrl+V in the workspace, after detaching, beside a nonmodal dialog, after moving to a second detached window, after reattaching and after detaching again. Chromium's Paste editing command also worked in a detached window. Each of these seven actions delivered one trusted `text/plain` event, one blocked local PDF request and one staged URL change. Ctrl+V in the adjacent title field stayed native with no request. Foundry opened and closed three detached windows. No uploads, persisted document changes or page errors occurred. These actions used the isolated browser clipboard.
 
-**Browser menu with a substituted payload.** In Windows Chrome 159.0.8154.113, choosing **Find and edit → Paste** on the focused PDF path in the main window delivered one trusted paste event with no Ctrl+V keydown. The probe substituted a local `text/plain` PDF URL during capture to leave the system clipboard private. One request and one input/change pair staged that URL. There were no uploads, document count changes or page errors. The detached Edge window offered no context menu. Physical keyboard input and the unmodified OS clipboard payload remain unverified.
+**Windows clipboard in a detached PDF sheet · WI03, JO07 · [#19](https://github.com/sayhiben/foundry-paste-eater/issues/19).** Three checks passed in Chrome 159.0.8154.113 on Foundry 14.371 with Universal Tabletop 1.2.1, a GM and User Data. The runtime at `17876d3` matched the bundle above. Windows supplied a different local PDF URL for each paste. The probe compared the original `text/plain` data with the expected URL without replacing it.
+
+- Playwright sent Ctrl+V to the detached sheet’s **File Path**. A separate desktop action chose **Paste** from the detached Chrome window’s title-bar menu. Each delivered one trusted paste event, one blocked local request and one input/change pair that staged the exact URL. Only the shortcut produced a Ctrl+V keydown.
+- Ctrl+V in the adjacent page title inserted the text normally with no request. Closing the unsaved sheet left no detached windows, uploads, saved changes or page errors. The Windows clipboard returned to its initial empty state.
+
+The first key counter stopped at the Control key. A desktop shortcut attempt also failed to reach the field. The final run counted all keydowns and used Playwright for the shortcuts. Keyboard and menu input were automated. Physical keystrokes remain unverified.
+
+**Browser menu with a substituted payload.** In Windows Chrome 159.0.8154.113, choosing **Find and edit → Paste** on the focused PDF path in the main window delivered one trusted paste event with no Ctrl+V keydown. The probe substituted a local `text/plain` PDF URL during capture to leave the system clipboard private. One request and one input/change pair staged that URL. There were no uploads, document count changes or page errors. The detached Edge window offered no context menu. This earlier check covered only the main window with substituted data.
 
 ## 1.4.2 release verification
 
