@@ -115,7 +115,7 @@ async function _clipboardResolveAudioResource(audioInput, {beforeUpload} = {}) {
       explicitAudioContext: true,
     });
   } catch (error) {
-    if (!_clipboardCanUseExternalAudioUrlFallback(audioInput, error)) throw error;
+    if (audioInput.check || !_clipboardCanUseExternalAudioUrlFallback(audioInput, error)) throw error;
 
     external = true;
     src = audioInput.url;
@@ -204,8 +204,10 @@ async function _clipboardHandleChatAudioInput(audioInput, audience) {
   try {
     const behavior = await _clipboardPromptChatAudioBehavior();
     if (!behavior) return false;
-    const audioData = await _clipboardResolveAudioResource(audioInput);
+    audioInput.check?.();
+    const audioData = await _clipboardResolveAudioResource(audioInput, {beforeUpload: audioInput.check});
     if (!audioData?.src) return false;
+    audioInput.check?.();
 
     await _clipboardCreateAudioChatMessage({
       audioData,

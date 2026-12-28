@@ -76,6 +76,8 @@ const CLIPBOARD_IMAGE_SHIPPED_DEFAULTS = Object.freeze({
   [CLIPBOARD_IMAGE_CREATE_BACKING_ACTORS_SETTING]: Object.freeze({scope: "world", config: true, value: true}),
   [CLIPBOARD_IMAGE_PASTED_TOKEN_ACTOR_TYPE_SETTING]: Object.freeze({scope: "world", config: true, value: CLIPBOARD_IMAGE_PASTED_TOKEN_ACTOR_TYPE_ASK}),
   [CLIPBOARD_IMAGE_LOCK_PASTED_TOKEN_ROTATION_SETTING]: Object.freeze({scope: "world", config: true, value: true}),
+  "public-link-checks": Object.freeze({scope: "world", config: true, value: "link"}),
+  "public-link-hosts": Object.freeze({scope: "world", config: true, value: ""}),
   [CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_SETTING]: Object.freeze({scope: "world", config: true, value: CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_THUMBNAIL}),
   [CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_SETTING]: Object.freeze({scope: "world", config: true, value: CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_SCENE_NOTES}),
   [CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_MODE_SETTING]: Object.freeze({scope: "world", config: true, value: CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_MODE_AUTO}),
@@ -319,6 +321,19 @@ const CLIPBOARD_IMAGE_SETTINGS_SCHEMA = Object.freeze([
     scope: "world",
     config: true,
     type: Boolean,
+  },
+  {
+    key: "public-link-checks",
+    name: "Public chat web links",
+    hint: "Check ordinary links for downloadable images or videos only in empty public chat. Private links stay text. Direct files keep their normal handling.",
+    scope: "world", config: true, type: String,
+    choices: {link: "Keep links editable", ask: "Ask before checking", approved: "Check approved hosts"},
+  },
+  {
+    key: "public-link-hosts",
+    name: "Approved public link hosts",
+    hint: "Exact HTTPS hostnames separated by commas, without schemes, paths or wildcards. Only used for Check approved hosts.",
+    scope: "world", config: true, type: String,
   },
   {
     key: CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_SETTING,

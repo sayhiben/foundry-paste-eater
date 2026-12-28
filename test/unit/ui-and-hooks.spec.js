@@ -2911,6 +2911,8 @@ describe("ui and hook integration helpers", () => {
         "create-backing-actors": {scope: "world", config: true, default: true, type: Boolean},
         "pasted-token-actor-type": {scope: "world", config: true, default: "ask", type: String},
         "lock-pasted-token-rotation": {scope: "world", config: true, default: true, type: Boolean},
+        "public-link-checks": {scope: "world", config: true, default: "link", type: String},
+        "public-link-hosts": {scope: "world", config: true, default: "", type: String},
         "chat-media-display": {scope: "world", config: true, default: "thumbnail", type: String},
         "canvas-text-paste-mode": {scope: "world", config: true, default: "scene-notes", type: String},
         "scene-paste-prompt-mode": {scope: "world", config: true, default: "auto", type: String},

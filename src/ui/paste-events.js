@@ -32,6 +32,7 @@ const {
   _clipboardHandleArtFieldImageInput,
   _clipboardHandleCanvasPdfInput,
   _clipboardResolveChatComposer,
+  _clipboardGetChatDraft,
   _clipboardRunChatWorkflow,
   _clipboardHandleChatPdfInput,
   _clipboardHandlePdfFieldInput,
@@ -322,7 +323,20 @@ function _clipboardOnPaste(event) {
     dataTransfer: _clipboardDescribeDataTransfer(event.clipboardData),
   });
 
+  // Protected URLs stay editable in a source field. Never turn a sensitive
+  // link into a canvas Note, including when the user lacks upload rights.
+  const {isPrivateLink, protectedTransferLink} = require("../storage/link-policy");
+  const protectedUrl = protectedTransferLink(event.clipboardData);
+  if (protectedUrl) {
+    if (!isChatTarget || !_clipboardCanUseChatMedia() || _clipboardHasPasteConflict({respectCopiedObjects: false})) return;
+    if (_clipboardGetChatDraft(target) !== "") return;
+    void _clipboardRunChatWorkflow(target, audience =>
+      _clipboardHandleChatImageInputWithTextFallback({url: protectedUrl}, target, audience), event);
+    return;
+  }
+  const protectedLink = input => !isChatTarget && input?.url && isPrivateLink(input.url);
   const pdfInput = _clipboardExtractPdfInputFromDataTransfer(event.clipboardData);
+  if (protectedLink(pdfInput)) return;
   const context = isCanvasTarget ? _clipboardResolvePasteContext() : null;
   if (pdfInput) {
     if (isCanvasTarget && !_clipboardCanHandleCanvasGesture()) return;
@@ -350,7 +364,7 @@ function _clipboardOnPaste(event) {
       if (_clipboardHasPasteConflict({respectCopiedObjects: false})) return;
 
       void _clipboardRunChatWorkflow(target, audience =>
-        _clipboardWithChatUrlFallback(pdfInput, target, () => _clipboardHandleChatPdfInput(pdfInput, audience)), event);
+        _clipboardWithChatUrlFallback(pdfInput, target, input => _clipboardHandleChatPdfInput(input, audience), audience), event);
       return;
     }
 
@@ -375,6 +389,7 @@ function _clipboardOnPaste(event) {
   const audioInput = _clipboardExtractAudioInputFromDataTransfer(event.clipboardData, {
     explicitAudioContext,
   });
+  if (protectedLink(audioInput)) return;
   if (audioInput) {
     if (!isCanvasTarget && !isChatTarget && !audioFieldTarget && !playlistAudioTarget) return;
     const route = _clipboardResolveNativePasteRoute({
@@ -401,7 +416,7 @@ function _clipboardOnPaste(event) {
       if (_clipboardHasPasteConflict({respectCopiedObjects: false})) return;
 
       void _clipboardRunChatWorkflow(target, audience =>
-        _clipboardWithChatUrlFallback(audioInput, target, () => _clipboardHandleChatAudioInput(audioInput, audience)), event);
+        _clipboardWithChatUrlFallback(audioInput, target, input => _clipboardHandleChatAudioInput(input, audience), audience), event);
       return;
     }
 
@@ -437,6 +452,9 @@ function _clipboardOnPaste(event) {
 
   if (isCanvasTarget && !_clipboardCanHandleCanvasGesture()) return;
   const imageInput = _clipboardExtractImageInputFromDataTransfer(event.clipboardData);
+  if (protectedLink(imageInput)) return;
+  if (artFieldTarget && imageInput?.url && !imageInput.explicitMedia && !imageInput.fallbackBlob &&
+      /^https?:/i.test(imageInput.url) && !_clipboardGetMediaKind({src: imageInput.url})) return;
   // Without an eligible media route, a plain HTTP link still belongs to
   // the text workflow. Never reinterpret a recognized asset or file.
   const plainLink = context && imageInput?.url && /^https?:/i.test(imageInput.url) &&

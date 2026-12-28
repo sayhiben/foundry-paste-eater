@@ -42,6 +42,7 @@ describe("chat attachment privacy", () => {
       <prose-mirror id="chat-message"><div contenteditable="true"></div></prose-mirror>
       <div id="chat-controls"></div>`;
     editor = document.querySelector("#chat-message [contenteditable]");
+    Object.defineProperty(editor, "isContentEditable", {configurable: true, value: true});
     controls = document.querySelector("#chat-controls");
     api._clipboardOnRenderChatInput(ui.chat, {input: editor.parentElement, controls});
   });
@@ -53,6 +54,73 @@ describe("chat attachment privacy", () => {
     api._clipboardOnPaste(event);
     return event;
   }
+
+  it.each(["https://drive.google.com/file/d/secret", "https://calendar.google.com/calendar/event.png",
+    "https://discord.gg/invite", "https://public.example/story", "https://example.org/a.pdf?sig=private-query",
+    "https://example.org/song.wav?key=private-query", "https://example.org/photo.png?token=private-query",
+  ])("URL12 and URL13 leave %s editable without any request", async url => {
+    paste({data: {"text/plain": url}});
+    await flush();
+    expect(editor.textContent).toContain(url);
+    expectNoPublication();
+    expect(confirmSend).not.toHaveBeenCalled();
+    expect(JSON.stringify(api._clipboardGetLogHistory())).not.toContain("private-query");
+  });
+
+  it("keeps the original invitation instead of its public thumbnail", async () => {
+    const url = "https://discord.gg/secret-code";
+    paste({data: {"text/plain": url, "text/html": '<a href="' + url + '"><img src="https://example.org/a.png"></a>'}, files: [image()]});
+    await flush();
+    expectNoPublication();
+    expect(editor.textContent).toBe(url);
+    expect(JSON.stringify(api._clipboardGetLogHistory())).not.toContain("secret-code");
+  });
+
+  it.each(["gm", "blind", "self"])("CH03 never resolves links for %s audiences", async mode => {
+    env.settingsValues.set("core.messageMode", mode);
+    const url = "https://public.example/asset.png";
+    paste({data: {"text/plain": url}});
+    await flush();
+    expect(editor.textContent).toContain(url);
+    expectNoPublication();
+  });
+
+  it.each(["cancel", "change", "allow", "unlisted", "approved"])("checks only eligible public hosts (%s)", async decision => {
+    const url = "https://public.example/story";
+    const listed = ["unlisted", "approved"].includes(decision);
+    env.settingsValues.set("foundry-paste-eater.public-link-checks", listed ? "approved" : "ask");
+    env.settingsValues.set("foundry-paste-eater.public-link-hosts", decision === "approved" ? "example.org, PUBLIC.EXAMPLE" : "example");
+    confirmSend.mockImplementation(async ({render}) => {
+      const dialog = new EventTarget();
+      render(null, dialog);
+      editor.blur();
+      dialog.dispatchEvent(new Event("close"));
+      if (decision === "change") env.settingsValues.set("core.messageMode", "gm");
+      return decision !== "cancel";
+    });
+    globalThis.fetch.mockRejectedValue(new TypeError("offline"));
+    paste({data: {"text/plain": url}});
+    await flush();
+    expect(confirmSend).toHaveBeenCalledTimes(listed ? 0 : 1);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(["approved", "allow"].includes(decision) ? 1 : 0);
+    expect(editor.textContent).toContain(url);
+    expect(chat.create).not.toHaveBeenCalled();
+  });
+
+  it("aborts a pending public file check when editing starts", async () => {
+    const pending = Promise.withResolvers();
+    globalThis.fetch.mockReturnValueOnce(pending.promise);
+    paste({data: {"text/plain": "https://public.example/photo.png"}});
+    await flush();
+    editor.textContent = "keep me";
+    editor.dispatchEvent(new Event("input"));
+    expect(globalThis.fetch.mock.calls[0][1].signal.aborted).toBe(true);
+    pending.reject(new Error("canceled"));
+    await flush();
+    expect(editor.textContent).toBe("keep me");
+    expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+    expect(chat.create).not.toHaveBeenCalled();
+  });
 
   function image() {
     return new File(["image"], "attachment.png", {type: "image/png"});

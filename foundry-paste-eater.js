@@ -384,6 +384,8 @@ var FoundryPasteEaterRuntime = (() => {
         [CLIPBOARD_IMAGE_CREATE_BACKING_ACTORS_SETTING]: Object.freeze({ scope: "world", config: true, value: true }),
         [CLIPBOARD_IMAGE_PASTED_TOKEN_ACTOR_TYPE_SETTING]: Object.freeze({ scope: "world", config: true, value: CLIPBOARD_IMAGE_PASTED_TOKEN_ACTOR_TYPE_ASK }),
         [CLIPBOARD_IMAGE_LOCK_PASTED_TOKEN_ROTATION_SETTING]: Object.freeze({ scope: "world", config: true, value: true }),
+        "public-link-checks": Object.freeze({ scope: "world", config: true, value: "link" }),
+        "public-link-hosts": Object.freeze({ scope: "world", config: true, value: "" }),
         [CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_SETTING]: Object.freeze({ scope: "world", config: true, value: CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_THUMBNAIL }),
         [CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_SETTING]: Object.freeze({ scope: "world", config: true, value: CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_SCENE_NOTES }),
         [CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_MODE_SETTING]: Object.freeze({ scope: "world", config: true, value: CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_MODE_AUTO }),
@@ -624,6 +626,23 @@ var FoundryPasteEaterRuntime = (() => {
           scope: "world",
           config: true,
           type: Boolean
+        },
+        {
+          key: "public-link-checks",
+          name: "Public chat web links",
+          hint: "Check ordinary links for downloadable images or videos only in empty public chat. Private links stay text. Direct files keep their normal handling.",
+          scope: "world",
+          config: true,
+          type: String,
+          choices: { link: "Keep links editable", ask: "Ask before checking", approved: "Check approved hosts" }
+        },
+        {
+          key: "public-link-hosts",
+          name: "Approved public link hosts",
+          hint: "Exact HTTPS hostnames separated by commas, without schemes, paths or wildcards. Only used for Check approved hosts.",
+          scope: "world",
+          config: true,
+          type: String
         },
         {
           key: CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_SETTING,
@@ -2319,6 +2338,54 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/storage/link-policy.js
+  var require_link_policy = __commonJS({
+    "src/storage/link-policy.js"(exports, module) {
+      var { _clipboardGetSetting } = require_schema();
+      var { _clipboardGetMediaKind } = require_media();
+      var PRIVATE_HOST = /(?:^|\.)(?:localhost|local|internal|lan|home|onion|arpa|drive\.google\.com|docs\.google\.com|calendar\.google\.com|dropbox\.com|sharepoint\.com|onedrive\.live\.com|1drv\.ms|icloud\.com|box\.com|discord\.gg|meet\.google\.com|zoom\.us|teams\.microsoft\.com|mega\.nz|bit\.ly|t\.co|tinyurl\.com)$/i;
+      var PRIVATE_PATH = /(?:^|\/)(?:invite|invites|invitation|join|share|shared|private|calendar|login|oauth|authorize|reset|s|scl|wopi)(?:\/|$)/i;
+      function isPrivateLink(value) {
+        let url;
+        let path;
+        try {
+          url = new URL(value);
+          path = decodeURIComponent(url.pathname);
+        } catch {
+          return true;
+        }
+        if (url.protocol === "data:" || url.protocol === "blob:") return false;
+        if (!/^https?:$/.test(url.protocol) || url.username || url.password || url.hash || PRIVATE_PATH.test(path) || /%[0-9a-f]{2}/i.test(path)) return true;
+        for (const [key, val] of url.searchParams) {
+          if (!/^(?:v|width|height|w|h|download|id|t|size)$/i.test(key) || !/^\d{1,12}$/.test(val)) return true;
+        }
+        if (url.origin === globalThis.location?.origin && /^\/(?:modules|systems|icons|sounds)\//.test(path)) return false;
+        const host = url.hostname.replace(/\.$/, "");
+        return url.protocol !== "https:" || Boolean(url.port) || !host.includes(".") || host.startsWith("[") || /^[0-9.]+$/.test(host) || PRIVATE_HOST.test(host);
+      }
+      function publicLinkAction(input) {
+        if (!input?.url || input.blob) return "file";
+        if (isPrivateLink(input.url)) return "link";
+        if (input.explicitMedia || input.fallbackBlob || !/^https?:/i.test(input.url) || _clipboardGetMediaKind({ src: input.url }) || /\.(?:pdf|aac|flac|m4a|midi?|mp3|oga|ogg|opus|wav)(?:$|\?)/i.test(input.url)) return "file";
+        const mode = _clipboardGetSetting("public-link-checks");
+        if (mode === "ask") return "ask";
+        const approved = String(_clipboardGetSetting("public-link-hosts") || "").toLowerCase().split(/[\s,]+/);
+        return mode === "approved" && approved.includes(new URL(input.url).hostname) ? "check" : "link";
+      }
+      function protectedTransferLink(transfer) {
+        const plain = transfer?.getData?.("text/plain")?.trim();
+        if (plain && !/^https?:\/\/\S+$/i.test(plain)) return null;
+        const uris = (transfer?.getData?.("text/uri-list") || "").split(/\r?\n/).filter((line) => line && !line.startsWith("#"));
+        if (uris.length > 1) return null;
+        for (const value of [plain, ...uris]) {
+          if (/^https?:\/\/\S+$/i.test(value) && isPrivateLink(value)) return value;
+        }
+        return null;
+      }
+      module.exports = { isPrivateLink, publicLinkAction, protectedTransferLink };
+    }
+  });
+
   // src/storage/remote-url.js
   var require_remote_url = __commonJS({
     "src/storage/remote-url.js"(exports, module) {
@@ -2337,9 +2404,38 @@ var FoundryPasteEaterRuntime = (() => {
           clipboardOrdinaryLink: ordinaryLink
         });
       }
+      var { isPrivateLink } = require_link_policy();
+      async function readLimited(response, controller, limit, declared) {
+        function check(size) {
+          if (size > limit) {
+            controller.abort();
+            throw new Error("The linked file exceeds the download limit. Choose a smaller file.");
+          }
+        }
+        check(Number(response.headers.get("content-length")));
+        if (!response.body?.getReader) {
+          const blob = await response.blob();
+          check(blob.size);
+          return blob;
+        }
+        const reader = response.body.getReader();
+        try {
+          const chunks = [];
+          let total = 0;
+          for (; ; ) {
+            const { value, done } = await reader.read();
+            if (done) return new Blob(chunks, { type: declared });
+            total += value.byteLength;
+            check(total);
+            chunks.push(value);
+          }
+        } finally {
+          reader.releaseLock();
+        }
+      }
       function permittedSource(url) {
         const parsed = _clipboardParseSupportedUrl(url);
-        if (!parsed) return false;
+        if (!parsed || isPrivateLink(parsed)) return false;
         const { protocol, username, password } = new URL(parsed);
         return !username && !password && (protocol !== "data:" || /^data:(?:image|video|audio|application\/pdf)/i.test(parsed));
       }
@@ -2350,10 +2446,19 @@ var FoundryPasteEaterRuntime = (() => {
           throw Object.assign(error, { clipboardDownloadFailure: true });
         }
       }
-      async function downloadFile(url, expected, { allowWebmAudio = false, explicitMedia = false } = {}) {
-        if (!permittedSource(url)) throw new Error("Use a direct file link without embedded credentials.");
+      async function downloadFile(url, expected, { allowWebmAudio = false, explicitMedia = false, checkPage = false, signal } = {}) {
+        const inline = /^data:/i.test(url);
+        const limit = (inline ? 16 : checkPage ? 8 : 64) * 1024 * 1024;
+        if (inline && url.length > limit * 4 / 3 + 128) throw new Error("The inline file exceeds the download limit.");
+        if (!permittedSource(url)) throw new Error("Use a public HTTPS file link without private credentials or an invitation.");
         const ambiguous = !explicitMedia && expected === "media" && !_clipboardGetMediaKind({ src: url }) && /^https?:/i.test(url);
+        if (ambiguous && !checkPage) {
+          throw invalidResponse(expected, new Error("Keep this link as text or choose a direct link to supported media."), true);
+        }
         const controller = new AbortController();
+        const abort = () => controller.abort();
+        if (signal?.aborted) throw new Error("Paste canceled.");
+        signal?.addEventListener("abort", abort);
         const timer = setTimeout(() => controller.abort(), 3e4);
         let blob;
         let filename;
@@ -2362,25 +2467,30 @@ var FoundryPasteEaterRuntime = (() => {
           let response;
           try {
             response = await fetch(url, {
+              redirect: "manual",
+              cache: "no-store",
               credentials: "omit",
               referrerPolicy: "no-referrer",
               signal: controller.signal
             });
           } catch (error) {
             if (controller.signal.aborted) throw new Error("The file download timed out. Try a local upload.");
+            if (!/^https?:/i.test(url)) throw new Error("The local clipboard resource is unavailable. Choose a file.");
             throw invalidResponse(expected, new Error(`Failed to download pasted ${expected} URL from the remote host.`), ambiguous);
           }
+          if (response.type === "opaqueredirect" || response.redirected || response.url && response.url !== new URL(url).href) throw new Error("Use the final direct file URL. Redirects are disabled.");
           if (!response.ok || response.status === 206 || response.headers?.has?.("content-range")) {
             throw new Error(`Failed to download pasted ${expected} URL (${response.status}). Check the file link.`);
           }
-          if (response.url && !permittedSource(response.url)) throw new Error("Unsupported file redirect.");
           filename = _clipboardGetFilenameFromUrl(response.url || url);
           declared = _clipboardNormalizeMimeType(response.headers.get("content-type"));
           if (declared.startsWith("text/") || declared === "application/xhtml+xml") {
             throw invalidResponse(expected, new Error("The link returned text instead of supported media. Copy a direct file URL."), ambiguous);
           }
-          blob = await response.blob();
+          blob = await readLimited(response, controller, limit, declared);
         } finally {
+          if (!blob) controller.abort();
+          signal?.removeEventListener("abort", abort);
           clearTimeout(timer);
         }
         if (!blob.size) throw new Error("The downloaded file is empty.");
@@ -2389,6 +2499,7 @@ var FoundryPasteEaterRuntime = (() => {
           if (!acceptsType(expected, type) && !(allowWebmAudio && type === "audio/webm")) {
             throw new Error("The downloaded file is incompatible with this target. Choose a matching file.");
           }
+          if (signal?.aborted) throw new Error("Paste canceled.");
           const data = blob.slice(0, blob.size, type);
           const name = _clipboardEnsureFilenameExtension(filename || "pasted_file", data);
           return new File([data], name, { type });
@@ -2399,21 +2510,21 @@ var FoundryPasteEaterRuntime = (() => {
       function _clipboardFetchImageUrl(url, options) {
         return download(url, "media", options);
       }
-      function _clipboardFetchPdfUrl(url) {
-        return download(url, "PDF");
+      function _clipboardFetchPdfUrl(url, options) {
+        return download(url, "PDF", options);
       }
-      function _clipboardFetchAudioUrl(url) {
-        return download(url, "audio");
+      function _clipboardFetchAudioUrl(url, options) {
+        return download(url, "audio", options);
       }
       async function _clipboardResolveImageInputBlob(input, options) {
         if (input?.blob || !input?.url) return input?.blob || null;
-        return _clipboardFetchImageUrl(input.url, { ...options, explicitMedia: Boolean(input.explicitMedia || input.fallbackBlob) });
+        return _clipboardFetchImageUrl(input.url, { ...options, checkPage: input.checkPage, signal: input.signal, explicitMedia: Boolean(input.explicitMedia || input.fallbackBlob) });
       }
       async function _clipboardResolvePdfInputBlob(input) {
-        return input?.blob || (input?.url ? _clipboardFetchPdfUrl(input.url) : null);
+        return input?.blob || (input?.url ? _clipboardFetchPdfUrl(input.url, { signal: input.signal }) : null);
       }
       async function _clipboardResolveAudioInputBlob(input) {
-        return input?.blob || (input?.url ? _clipboardFetchAudioUrl(input.url) : null);
+        return input?.blob || (input?.url ? _clipboardFetchAudioUrl(input.url, { signal: input.signal }) : null);
       }
       module.exports = {
         _clipboardFetchImageUrl,
@@ -4546,7 +4657,7 @@ var FoundryPasteEaterRuntime = (() => {
       function _clipboardSanitizeForReport(value, depth = 3, seen = /* @__PURE__ */ new WeakSet()) {
         const { _clipboardDescribeFile } = require_describers();
         if (value === null || value === void 0) return value;
-        if (typeof value === "string") return value.replace(/(https?:\/\/)[^/\s?#"']+@/gi, "$1[redacted]@").replace(/(https?:\/\/[^\s?#"']+)[?#][^\s"']+/gi, "$1?[redacted]");
+        if (typeof value === "string") return value.replace(/(?:blob:|data:(?:image|application|video|audio)\/)[^\s"']+/gi, "[redacted]").replace(/https?:\/\/[^\s"']+/gi, (link) => require_link_policy().isPrivateLink(link) ? "[redacted]" : link).replace(/(https?:\/\/)[^/\s?#"']+@/gi, "$1[redacted]@").replace(/(https?:\/\/[^\s?#"']+)[?#][^\s"']+/gi, "$1?[redacted]");
         if (typeof value === "number" || typeof value === "boolean") return value;
         if (typeof value === "bigint") return value.toString();
         if (typeof value === "function") return `[Function ${value.name || "anonymous"}]`;
@@ -7123,12 +7234,15 @@ var FoundryPasteEaterRuntime = (() => {
           });
         }
       }
-      async function _clipboardPostChatImage(blob, audience) {
+      async function _clipboardPostChatImage(blob, audience, check) {
         const destination = _clipboardGetUploadDestination({
           uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CHAT
         });
+        check?.();
         await _clipboardCreateFolderIfMissing(destination);
+        check?.();
         const path = _clipboardCreateFreshMediaPath(await _clipboardUploadBlob(blob, destination));
+        check?.();
         await _clipboardCreateChatMessage(path, audience);
         return true;
       }
@@ -7975,7 +8089,7 @@ var FoundryPasteEaterRuntime = (() => {
         try {
           blob = blob || await _clipboardResolvePdfInputBlob(pdfInput);
         } catch (error) {
-          if (!_clipboardCanUseExternalPdfUrlFallback(pdfInput, error)) throw error;
+          if (pdfInput.check || !_clipboardCanUseExternalPdfUrlFallback(pdfInput, error)) throw error;
           external = true;
           src = pdfInput.url;
           _clipboardLog("warn", "Direct PDF URL download failed; falling back to the original PDF URL", {
@@ -8092,9 +8206,12 @@ var FoundryPasteEaterRuntime = (() => {
       async function _clipboardHandleChatPdfInput(pdfInput, audience = _clipboardGetChatAudience()) {
         if (!_clipboardCanUseChatMedia()) return false;
         try {
-          const pdfData = await _clipboardResolvePdfResource(pdfInput);
+          pdfInput.check?.();
+          const pdfData = await _clipboardResolvePdfResource(pdfInput, { beforeUpload: pdfInput.check });
           if (!pdfData?.src) return false;
+          pdfInput.check?.();
           const { entry, page } = await _clipboardCreatePdfJournalEntry(pdfData, _clipboardGetChatJournalReaders(audience));
+          pdfInput.check?.();
           await _clipboardCreatePdfChatMessage({ entry, page, pdfData }, audience);
           return true;
         } catch (error) {
@@ -8243,7 +8360,7 @@ var FoundryPasteEaterRuntime = (() => {
             explicitAudioContext: true
           });
         } catch (error) {
-          if (!_clipboardCanUseExternalAudioUrlFallback(audioInput, error)) throw error;
+          if (audioInput.check || !_clipboardCanUseExternalAudioUrlFallback(audioInput, error)) throw error;
           external = true;
           src = audioInput.url;
           _clipboardLog("warn", "Direct audio URL download failed; falling back to the original audio URL", {
@@ -8322,8 +8439,10 @@ var FoundryPasteEaterRuntime = (() => {
         try {
           const behavior = await _clipboardPromptChatAudioBehavior();
           if (!behavior) return false;
-          const audioData = await _clipboardResolveAudioResource(audioInput);
+          audioInput.check?.();
+          const audioData = await _clipboardResolveAudioResource(audioInput, { beforeUpload: audioInput.check });
           if (!audioData?.src) return false;
+          audioInput.check?.();
           await _clipboardCreateAudioChatMessage({
             audioData,
             playOnceNow: Boolean(behavior?.playOnceNow)
@@ -8928,11 +9047,11 @@ var FoundryPasteEaterRuntime = (() => {
       } = require_helpers();
       var { _clipboardRunChatWorkflow } = require_chat_audience();
       var { _clipboardOpenChatUploadPicker } = require_scene_tools();
-      async function _clipboardHandleChatImageBlob(blob, audience) {
+      async function _clipboardHandleChatImageBlob(blob, audience, check) {
         if (!blob) return false;
         if (!_clipboardCanUseChatMedia()) return false;
         try {
-          return await _clipboardPostChatImage(blob, audience);
+          return await _clipboardPostChatImage(blob, audience, check);
         } catch (error) {
           throw _clipboardAnnotateWorkflowError(error, {
             clipboardContentSummary: _clipboardDescribeAttemptedMediaContent({ blob })
@@ -8952,7 +9071,7 @@ var FoundryPasteEaterRuntime = (() => {
                 imageInput: _clipboardDescribeImageInput(imageInput),
                 error: _clipboardSerializeError(error)
               });
-              return _clipboardHandleChatImageBlob(imageInput.fallbackBlob, audience);
+              return _clipboardHandleChatImageBlob(imageInput.fallbackBlob, audience, imageInput.check);
             }
             _clipboardLog("warn", "Direct media URL cannot be posted as chat media after download failed", {
               imageInput: _clipboardDescribeImageInput(imageInput),
@@ -8965,8 +9084,9 @@ var FoundryPasteEaterRuntime = (() => {
           throw error;
         }
         if (!blob) return false;
-        if (blob.type === "audio/webm") return require_audio_workflows()._clipboardHandleChatAudioInput({ blob }, audience);
-        return _clipboardHandleChatImageBlob(blob, audience);
+        imageInput.check?.();
+        if (blob.type === "audio/webm") return require_audio_workflows()._clipboardHandleChatAudioInput({ blob, check: imageInput.check }, audience);
+        return _clipboardHandleChatImageBlob(blob, audience, imageInput.check);
       }
       function _clipboardHandleChatUploadAction(target) {
         if (!_clipboardCanUseChatMedia()) return false;
@@ -9156,6 +9276,9 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardCanUseChatUploadButton
       } = require_settings();
       var {
+        _clipboardGetChatAudience,
+        _clipboardGetChatDraft,
+        _clipboardIsPrivateChatAudience,
         _clipboardResolveChatComposer,
         _clipboardRunChatWorkflow,
         _clipboardDescribePdfInput,
@@ -9207,13 +9330,19 @@ var FoundryPasteEaterRuntime = (() => {
         if (!_clipboardCanUseChatMedia()) return;
         const root = event.currentTarget;
         _clipboardToggleChatDropTarget(root, false);
+        if (require_link_policy().protectedTransferLink(event.dataTransfer)) return;
         const pdfInput = _clipboardExtractPdfInputFromDataTransfer(event.dataTransfer);
         if (pdfInput) {
           _clipboardLog("info", "Handling dropped PDF in chat.", {
             pdfInput: _clipboardDescribePdfInput(pdfInput),
             dataTransfer: _clipboardDescribeDataTransfer(event.dataTransfer)
           });
-          void _clipboardRunChatWorkflow(root, (audience) => _clipboardHandleChatPdfInput(pdfInput, audience), event);
+          void _clipboardRunChatWorkflow(root, (audience) => _clipboardWithChatUrlFallback(
+            pdfInput,
+            _clipboardResolveChatComposer(root).editor || root,
+            (input) => _clipboardHandleChatPdfInput(input, audience),
+            audience
+          ), event);
           return;
         }
         const audioInput = _clipboardExtractAudioInputFromDataTransfer(event.dataTransfer);
@@ -9222,7 +9351,12 @@ var FoundryPasteEaterRuntime = (() => {
             audioInput: _clipboardDescribeAudioInput(audioInput),
             dataTransfer: _clipboardDescribeDataTransfer(event.dataTransfer)
           });
-          void _clipboardRunChatWorkflow(root, (audience) => _clipboardHandleChatAudioInput(audioInput, audience), event);
+          void _clipboardRunChatWorkflow(root, (audience) => _clipboardWithChatUrlFallback(
+            audioInput,
+            _clipboardResolveChatComposer(root).editor || root,
+            (input) => _clipboardHandleChatAudioInput(input, audience),
+            audience
+          ), event);
           return;
         }
         const mediaInput = _clipboardExtractImageInputFromDataTransfer(event.dataTransfer);
@@ -9231,7 +9365,12 @@ var FoundryPasteEaterRuntime = (() => {
           imageInput: _clipboardDescribeImageInput(mediaInput),
           dataTransfer: _clipboardDescribeDataTransfer(event.dataTransfer)
         });
-        void _clipboardRunChatWorkflow(root, (audience) => _clipboardHandleChatImageInput(mediaInput, audience), event);
+        void _clipboardRunChatWorkflow(root, (audience) => _clipboardWithChatUrlFallback(
+          mediaInput,
+          _clipboardResolveChatComposer(root).editor || root,
+          (input) => _clipboardHandleChatImageInput(input, audience),
+          audience
+        ), event);
       }
       function _clipboardSyncChatUploadButton(root) {
         const ownerDocument = _clipboardGetChatOwnerDocument(root);
@@ -9293,7 +9432,7 @@ var FoundryPasteEaterRuntime = (() => {
         }
       }
       function _clipboardHandleChatImageInputWithTextFallback(imageInput, target, audience) {
-        return _clipboardWithChatUrlFallback(imageInput, target, () => _clipboardHandleChatImageInput(imageInput, audience));
+        return _clipboardWithChatUrlFallback(imageInput, target, (input) => _clipboardHandleChatImageInput(input, audience), audience);
       }
       function offerChatLink(owner, url) {
         const dialog = owner.createElement("dialog");
@@ -9316,19 +9455,49 @@ var FoundryPasteEaterRuntime = (() => {
         dialog.open = true;
         owner.body.append(dialog);
       }
-      async function _clipboardWithChatUrlFallback(imageInput, target, action) {
-        if (!imageInput?.url) return action();
+      async function _clipboardWithChatUrlFallback(imageInput, target, action, audience = _clipboardGetChatAudience()) {
+        if (!imageInput?.url) return action(imageInput);
+        const { publicLinkAction } = require_link_policy();
+        const { _clipboardHasCoreFileUploadPermissions } = require_storage();
+        const controller = new AbortController();
+        const decision = publicLinkAction(imageInput);
+        const originalMode = JSON.stringify(audience);
+        const linkOnly = () => Object.assign(new Error("Keep this link editable."), { clipboardDownloadFailure: true });
         const owner = target.ownerDocument;
         const composer = _clipboardResolveChatComposer(target);
         const original = target.value ?? target.innerHTML;
         let edited = false;
         const onInput = () => {
           edited = true;
+          controller.abort();
+        };
+        const check = () => {
+          if (edited || !target.isConnected || target.ownerDocument !== owner || _clipboardResolveChatComposer(target).editor !== composer.editor || _clipboardGetChatDraft(target) !== "" || _clipboardIsPrivateChatAudience(audience) || JSON.stringify(_clipboardGetChatAudience()) !== originalMode || !_clipboardCanUseChatMedia() || !_clipboardHasCoreFileUploadPermissions() || publicLinkAction(imageInput) !== decision) throw linkOnly();
         };
         target.addEventListener("input", onInput);
         try {
-          return await action();
+          if (decision === "link") throw linkOnly();
+          check();
+          if (decision === "ask") {
+            let closed;
+            const confirmed = await foundry.applications.api.DialogV2.confirm({
+              render: (_event, dialog) => {
+                closed = new Promise((resolve) => dialog.addEventListener("close", resolve, { once: true }));
+              },
+              window: { title: "Check this public link?" },
+              content: `<p>Contact <strong>${new URL(imageInput.url).hostname}</strong> and post the file if it is an image or video?</p>`,
+              yes: { label: "Check and post" },
+              no: { label: "Keep link", default: true },
+              rejectClose: false
+            });
+            await closed;
+            if (owner.activeElement === owner.body && target.isConnected && !edited) target.focus({ preventScroll: true });
+            if (confirmed !== true) throw linkOnly();
+            check();
+          }
+          return await action({ ...imageInput, checkPage: decision !== "file", check, signal: controller.signal });
         } catch (error) {
+          if (!/^https?:/i.test(imageInput.url)) throw error;
           const current = _clipboardResolveChatComposer(target);
           const unchanged = !edited && target.isConnected && target.ownerDocument === owner && current.container === composer.container && current.editor === composer.editor && owner.activeElement === target && owner.hasFocus() && (target.value ?? target.innerHTML) === original && !target.closest("[readonly], :disabled, [hidden], [inert], [contenteditable=false]");
           if (unchanged && _clipboardInsertTextAtTarget(target, imageInput.text || imageInput.url)) {
@@ -9396,6 +9565,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardHandleArtFieldImageInput,
         _clipboardHandleCanvasPdfInput,
         _clipboardResolveChatComposer,
+        _clipboardGetChatDraft,
         _clipboardRunChatWorkflow,
         _clipboardHandleChatPdfInput,
         _clipboardHandlePdfFieldInput,
@@ -9660,7 +9830,17 @@ var FoundryPasteEaterRuntime = (() => {
           isEditableTarget,
           dataTransfer: _clipboardDescribeDataTransfer(event.clipboardData)
         });
+        const { isPrivateLink, protectedTransferLink } = require_link_policy();
+        const protectedUrl = protectedTransferLink(event.clipboardData);
+        if (protectedUrl) {
+          if (!isChatTarget || !_clipboardCanUseChatMedia() || _clipboardHasPasteConflict({ respectCopiedObjects: false })) return;
+          if (_clipboardGetChatDraft(target) !== "") return;
+          void _clipboardRunChatWorkflow(target, (audience) => _clipboardHandleChatImageInputWithTextFallback({ url: protectedUrl }, target, audience), event);
+          return;
+        }
+        const protectedLink = (input) => !isChatTarget && input?.url && isPrivateLink(input.url);
         const pdfInput = _clipboardExtractPdfInputFromDataTransfer(event.clipboardData);
+        if (protectedLink(pdfInput)) return;
         const context = isCanvasTarget ? _clipboardResolvePasteContext() : null;
         if (pdfInput) {
           if (isCanvasTarget && !_clipboardCanHandleCanvasGesture()) return;
@@ -9683,7 +9863,7 @@ var FoundryPasteEaterRuntime = (() => {
           }
           if (route2.route === "chat-pdf") {
             if (_clipboardHasPasteConflict({ respectCopiedObjects: false })) return;
-            void _clipboardRunChatWorkflow(target, (audience) => _clipboardWithChatUrlFallback(pdfInput, target, () => _clipboardHandleChatPdfInput(pdfInput, audience)), event);
+            void _clipboardRunChatWorkflow(target, (audience) => _clipboardWithChatUrlFallback(pdfInput, target, (input) => _clipboardHandleChatPdfInput(input, audience), audience), event);
             return;
           }
           if (route2.route === "ignore-chat-media-disabled") return;
@@ -9702,6 +9882,7 @@ var FoundryPasteEaterRuntime = (() => {
         const audioInput = _clipboardExtractAudioInputFromDataTransfer(event.clipboardData, {
           explicitAudioContext
         });
+        if (protectedLink(audioInput)) return;
         if (audioInput) {
           if (!isCanvasTarget && !isChatTarget && !audioFieldTarget && !playlistAudioTarget) return;
           const route2 = _clipboardResolveNativePasteRoute({
@@ -9723,7 +9904,7 @@ var FoundryPasteEaterRuntime = (() => {
           }
           if (route2.route === "chat-audio") {
             if (_clipboardHasPasteConflict({ respectCopiedObjects: false })) return;
-            void _clipboardRunChatWorkflow(target, (audience) => _clipboardWithChatUrlFallback(audioInput, target, () => _clipboardHandleChatAudioInput(audioInput, audience)), event);
+            void _clipboardRunChatWorkflow(target, (audience) => _clipboardWithChatUrlFallback(audioInput, target, (input) => _clipboardHandleChatAudioInput(input, audience), audience), event);
             return;
           }
           if (route2.route === "ignore-chat-media-disabled") return;
@@ -9751,6 +9932,8 @@ var FoundryPasteEaterRuntime = (() => {
         }
         if (isCanvasTarget && !_clipboardCanHandleCanvasGesture()) return;
         const imageInput = _clipboardExtractImageInputFromDataTransfer(event.clipboardData);
+        if (protectedLink(imageInput)) return;
+        if (artFieldTarget && imageInput?.url && !imageInput.explicitMedia && !imageInput.fallbackBlob && /^https?:/i.test(imageInput.url) && !_clipboardGetMediaKind({ src: imageInput.url })) return;
         const plainLink = context && imageInput?.url && /^https?:/i.test(imageInput.url) && !imageInput.explicitMedia && !imageInput.fallbackBlob && !_clipboardGetMediaKind({ src: imageInput.url }) && (!_clipboardCanUseCanvasMedia() || !_clipboardCanPasteToContext(context) || !_clipboardHasCoreFileUploadPermissions());
         if (imageInput && !plainLink) {
           if (!isCanvasTarget && !isChatTarget && !artFieldTarget) return;

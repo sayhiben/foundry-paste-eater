@@ -33,6 +33,8 @@ function _clipboardSanitizeForReport(value, depth = 3, seen = new WeakSet()) {
 
   if (value === null || value === undefined) return value;
   if (typeof value === "string") return value
+    .replace(/(?:blob:|data:(?:image|application|video|audio)\/)[^\s"']+/gi, "[redacted]")
+    .replace(/https?:\/\/[^\s"']+/gi, link => require("../storage/link-policy").isPrivateLink(link) ? "[redacted]" : link)
     .replace(/(https?:\/\/)[^/\s?#"']+@/gi, "$1[redacted]@")
     .replace(/(https?:\/\/[^\s?#"']+)[?#][^\s"']+/gi, "$1?[redacted]");
   if (typeof value === "number" || typeof value === "boolean") return value;

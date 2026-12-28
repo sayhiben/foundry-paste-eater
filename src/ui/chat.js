@@ -23,6 +23,9 @@ const {
   _clipboardCanUseChatUploadButton,
 } = require("../settings");
 const {
+  _clipboardGetChatAudience,
+  _clipboardGetChatDraft,
+  _clipboardIsPrivateChatAudience,
   _clipboardResolveChatComposer,
   _clipboardRunChatWorkflow,
   _clipboardDescribePdfInput,
@@ -92,13 +95,15 @@ function _clipboardOnChatDrop(event) {
   const root = event.currentTarget;
   _clipboardToggleChatDropTarget(root, false);
 
+  if (require("../storage/link-policy").protectedTransferLink(event.dataTransfer)) return;
   const pdfInput = _clipboardExtractPdfInputFromDataTransfer(event.dataTransfer);
   if (pdfInput) {
     _clipboardLog("info", "Handling dropped PDF in chat.", {
       pdfInput: _clipboardDescribePdfInput(pdfInput),
       dataTransfer: _clipboardDescribeDataTransfer(event.dataTransfer),
     });
-    void _clipboardRunChatWorkflow(root, audience => _clipboardHandleChatPdfInput(pdfInput, audience), event);
+    void _clipboardRunChatWorkflow(root, audience => _clipboardWithChatUrlFallback(pdfInput,
+      _clipboardResolveChatComposer(root).editor || root, input => _clipboardHandleChatPdfInput(input, audience), audience), event);
     return;
   }
 
@@ -108,7 +113,8 @@ function _clipboardOnChatDrop(event) {
       audioInput: _clipboardDescribeAudioInput(audioInput),
       dataTransfer: _clipboardDescribeDataTransfer(event.dataTransfer),
     });
-    void _clipboardRunChatWorkflow(root, audience => _clipboardHandleChatAudioInput(audioInput, audience), event);
+    void _clipboardRunChatWorkflow(root, audience => _clipboardWithChatUrlFallback(audioInput,
+      _clipboardResolveChatComposer(root).editor || root, input => _clipboardHandleChatAudioInput(input, audience), audience), event);
     return;
   }
 
@@ -119,7 +125,8 @@ function _clipboardOnChatDrop(event) {
     imageInput: _clipboardDescribeImageInput(mediaInput),
     dataTransfer: _clipboardDescribeDataTransfer(event.dataTransfer),
   });
-  void _clipboardRunChatWorkflow(root, audience => _clipboardHandleChatImageInput(mediaInput, audience), event);
+  void _clipboardRunChatWorkflow(root, audience => _clipboardWithChatUrlFallback(mediaInput,
+      _clipboardResolveChatComposer(root).editor || root, input => _clipboardHandleChatImageInput(input, audience), audience), event);
 }
 
 function _clipboardSyncChatUploadButton(root) {
@@ -191,7 +198,7 @@ function _clipboardOnRenderChatInput(_app, elements) {
 }
 
 function _clipboardHandleChatImageInputWithTextFallback(imageInput, target, audience) {
-  return _clipboardWithChatUrlFallback(imageInput, target, () => _clipboardHandleChatImageInput(imageInput, audience));
+  return _clipboardWithChatUrlFallback(imageInput, target, input => _clipboardHandleChatImageInput(input, audience), audience);
 }
 
 // Keep a failed link local. An open, nonmodal dialog leaves the selection
@@ -218,17 +225,55 @@ function offerChatLink(owner, url) {
   owner.body.append(dialog);
 }
 
-async function _clipboardWithChatUrlFallback(imageInput, target, action) {
-  if (!imageInput?.url) return action();
+async function _clipboardWithChatUrlFallback(imageInput, target, action, audience = _clipboardGetChatAudience()) {
+  if (!imageInput?.url) return action(imageInput);
+  const {publicLinkAction} = require("../storage/link-policy");
+  const {_clipboardHasCoreFileUploadPermissions} = require("../storage");
+  const controller = new AbortController();
+  const decision = publicLinkAction(imageInput);
+  const originalMode = JSON.stringify(audience);
+  const linkOnly = () => Object.assign(new Error("Keep this link editable."), {clipboardDownloadFailure: true});
   const owner = target.ownerDocument;
   const composer = _clipboardResolveChatComposer(target);
   const original = target.value ?? target.innerHTML;
   let edited = false;
-  const onInput = () => { edited = true; };
+  const onInput = () => {
+    edited = true;
+    controller.abort();
+  };
+  const check = () => {
+    if (edited || !target.isConnected || target.ownerDocument !== owner ||
+        _clipboardResolveChatComposer(target).editor !== composer.editor ||
+        _clipboardGetChatDraft(target) !== "" || _clipboardIsPrivateChatAudience(audience) ||
+        JSON.stringify(_clipboardGetChatAudience()) !== originalMode ||
+        !_clipboardCanUseChatMedia() || !_clipboardHasCoreFileUploadPermissions() ||
+        publicLinkAction(imageInput) !== decision) throw linkOnly();
+  };
   target.addEventListener("input", onInput);
   try {
-    return await action();
+    if (decision === "link") throw linkOnly();
+    check();
+    if (decision === "ask") {
+      // DialogV2 resolves its submit promise before the modal releases focus.
+      let closed;
+      const confirmed = await foundry.applications.api.DialogV2.confirm({
+        render: (_event, dialog) => {
+          closed = new Promise(resolve => dialog.addEventListener("close", resolve, {once: true}));
+        },
+        window: {title: "Check this public link?"},
+        content: `<p>Contact <strong>${new URL(imageInput.url).hostname}</strong> and post the file if it is an image or video?</p>`,
+        yes: {label: "Check and post"},
+        no: {label: "Keep link", default: true},
+        rejectClose: false,
+      });
+      await closed;
+      if (owner.activeElement === owner.body && target.isConnected && !edited) target.focus({preventScroll: true});
+      if (confirmed !== true) throw linkOnly();
+      check();
+    }
+    return await action({...imageInput, checkPage: decision !== "file", check, signal: controller.signal});
   } catch (error) {
+    if (!/^https?:/i.test(imageInput.url)) throw error;
     const current = _clipboardResolveChatComposer(target);
     const unchanged = !edited && target.isConnected && target.ownerDocument === owner &&
       current.container === composer.container && current.editor === composer.editor &&

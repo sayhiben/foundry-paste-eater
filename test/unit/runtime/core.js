@@ -297,6 +297,8 @@ function loadRuntime(options = {}) {
     ["foundry-paste-eater.create-backing-actors", true],
     ["foundry-paste-eater.pasted-token-actor-type", "ask"],
     ["foundry-paste-eater.lock-pasted-token-rotation", true],
+    ["foundry-paste-eater.public-link-checks", "link"],
+    ["foundry-paste-eater.public-link-hosts", ""],
     ["foundry-paste-eater.chat-media-display", "thumbnail"],
     ["foundry-paste-eater.canvas-text-paste-mode", "scene-notes"],
     ["foundry-paste-eater.scene-paste-prompt-mode", "auto"],

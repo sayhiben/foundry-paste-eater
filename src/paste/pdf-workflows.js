@@ -193,7 +193,7 @@ async function _clipboardResolvePdfResource(pdfInput, {beforeUpload, preview = t
   try {
     blob = blob || await _clipboardResolvePdfInputBlob(pdfInput);
   } catch (error) {
-    if (!_clipboardCanUseExternalPdfUrlFallback(pdfInput, error)) throw error;
+    if (pdfInput.check || !_clipboardCanUseExternalPdfUrlFallback(pdfInput, error)) throw error;
 
     external = true;
     src = pdfInput.url;
@@ -325,10 +325,13 @@ async function _clipboardHandleChatPdfInput(pdfInput, audience = _clipboardGetCh
   if (!_clipboardCanUseChatMedia()) return false;
 
   try {
-    const pdfData = await _clipboardResolvePdfResource(pdfInput);
+    pdfInput.check?.();
+    const pdfData = await _clipboardResolvePdfResource(pdfInput, {beforeUpload: pdfInput.check});
     if (!pdfData?.src) return false;
+    pdfInput.check?.();
 
     const {entry, page} = await _clipboardCreatePdfJournalEntry(pdfData, _clipboardGetChatJournalReaders(audience));
+    pdfInput.check?.();
     await _clipboardCreatePdfChatMessage({entry, page, pdfData}, audience);
     return true;
   } catch (error) {
