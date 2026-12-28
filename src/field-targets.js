@@ -3,16 +3,16 @@ const {
   _clipboardLog,
 } = require("./diagnostics");
 
-const CLIPBOARD_IMAGE_SUPPORTED_ART_FIELD_NAMES = new Set([
-  "img",
-  "texture.src",
-  "prototypeToken.texture.src",
-]);
 const CLIPBOARD_IMAGE_SUPPORTED_ART_FIELD_DOCUMENTS = {
   img: new Set(["Actor", "Item"]),
-  "texture.src": new Set(["Token"]),
+  "texture.src": new Set(["Token", "Tile"]),
   "prototypeToken.texture.src": new Set(["Actor", "Token"]),
+  "background.src": new Set(["Scene", "Level"]),
+  "foreground.src": new Set(["Level"]),
+  "fog.src": new Set(["Level"]),
+  "fog.overlay": new Set(["Scene"]),
 };
+const CLIPBOARD_IMAGE_SUPPORTED_ART_FIELD_NAMES = new Set(Object.keys(CLIPBOARD_IMAGE_SUPPORTED_ART_FIELD_DOCUMENTS));
 const CLIPBOARD_IMAGE_SUPPORTED_PDF_FIELD_NAMES = new Set(["src"]);
 const CLIPBOARD_IMAGE_SUPPORTED_AUDIO_FIELD_NAMES = new Set(["path", "sound"]);
 const CLIPBOARD_IMAGE_SUPPORTED_AUDIO_FIELD_DOCUMENTS = {
@@ -155,7 +155,19 @@ function _clipboardIsCurrentFieldTarget(targetInfo, resolve) {
   return current && current.app === targetInfo.app && current.appRoot === targetInfo.appRoot &&
     current.document === targetInfo.document && current.fieldName === targetInfo.fieldName &&
     current.ownerDocument === targetInfo.ownerDocument && current.picker === targetInfo.picker &&
-    current.initialValue === targetInfo.initialValue;
+    current.initialValue === targetInfo.initialValue && current.level === targetInfo.level;
+}
+
+// SceneConfig delegates the displayed paths to its current or initial Level.
+// Keep that exact Level through asynchronous downloads and form previews.
+function _clipboardIsSceneArtPicker(app, doc, picker, fieldName) {
+  const config = foundry.applications.sheets?.[`${doc.documentName}Config`];
+  if (!config || !(app instanceof config) || !doc.id ||
+      picker?.getAttribute("name") !== fieldName || picker.getAttribute("type") !== "texture") return false;
+  if (doc.collection?.get && doc.collection.get(doc.id) !== doc) return false;
+  if (doc.documentName !== "Scene" || !doc.levels) return true;
+  const level = app.defaultLevel;
+  return Boolean(level && doc.levels.get(level.id) === level);
 }
 
 function _clipboardGetFocusedArtFieldTarget(target = document.activeElement) {
@@ -166,17 +178,23 @@ function _clipboardGetFocusedArtFieldTarget(target = document.activeElement) {
 
   const {app, appRoot} = _clipboardGetAppFromElement(target);
   if (app?.isEditable === false) return null;
-  const documentName = app?.document?.documentName || app?.object?.documentName || null;
+  const doc = app?.document || app?.object;
+  const documentName = doc?.documentName;
 
   if (!_clipboardCanPopulateArtField(documentName, fieldName)) return null;
+  const picker = target.closest("file-picker[name]");
+  if (["Scene", "Level", "Tile"].includes(documentName) &&
+      !_clipboardIsSceneArtPicker(app, doc, picker, fieldName)) return null;
 
   return {
     field: target,
+    initialValue: target.value,
     ownerDocument: target.ownerDocument,
-    document: app.document || app.object,
+    document: doc,
+    level: documentName === "Scene" ? app.defaultLevel : null,
     fieldName,
     mediaKinds: _clipboardGetArtFieldMediaKinds(fieldName),
-    picker: target.closest?.("file-picker[name]") || null,
+    picker,
     app,
     appRoot,
     documentName,
@@ -365,7 +383,8 @@ function _clipboardSetFormFieldValue(field, value, {submitOnChange = false} = {}
   if (submitOnChange) return true;
   field.dispatchEvent(new FieldEvent("change", {bubbles: true}));
 
-  if (picker) {
+  // A real Foundry picker already emitted its own input and change events.
+  if (picker && picker.value !== value) {
     picker.value = value;
     picker.dispatchEvent(new FieldEvent("input", {bubbles: true}));
     picker.dispatchEvent(new FieldEvent("change", {bubbles: true}));
@@ -400,7 +419,7 @@ function _clipboardPopulateArtFieldTarget(targetInfo, value, imageInput = null) 
   if (!targetInfo || !value) return false;
   if (!_clipboardIsCurrentFieldTarget(targetInfo, _clipboardGetFocusedArtFieldTarget)) return false;
 
-  const updated = _clipboardSetFormFieldValue(targetInfo.field, value);
+  const updated = _clipboardSetFormFieldValue(targetInfo.field, value, targetInfo.app.options?.form);
   if (!updated) return false;
 
   _clipboardUpdateArtFieldPreview(targetInfo, value);

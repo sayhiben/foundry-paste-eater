@@ -8,6 +8,9 @@ const {
 } = require("../diagnostics");
 const {
   _clipboardGetMediaKind,
+  _clipboardGetFileExtension,
+  _clipboardGetFilenameExtension,
+  _clipboardGetFilenameFromUrl,
   _clipboardIsGifMedia,
   _clipboardConvertGifToStaticPng,
 } = require("../media");
@@ -24,6 +27,7 @@ const {_clipboardCanUserModifyDocument} = require("../context");
 const {_clipboardCanUseCanvasMedia} = require("../settings");
 const {
   _clipboardGetFocusedArtFieldTarget,
+  _clipboardIsCurrentFieldTarget,
   _clipboardPopulateArtFieldTarget,
 } = require("../field-targets");
 const {
@@ -33,15 +37,23 @@ const {
 } = require("./helpers");
 
 function _clipboardFieldRequiresStaticTexture(fieldName = "") {
-  return /(?:^|[.])texture\.src$/i.test(String(fieldName || "").trim());
+  return fieldName !== "img";
 }
 
-function _clipboardCheckArtField(target, mediaKind) {
-  const {field, app, fieldName, mediaKinds} = target;
-  const doc = app?.document || app?.object;
-  if (!field.isConnected || field.disabled || field.readOnly || app?.isEditable === false ||
-      !_clipboardCanUseCanvasMedia() || !_clipboardCanUserModifyDocument(doc, "update")) {
+function _clipboardCheckArtField(target, mediaKind, blob, url) {
+  const {fieldName, mediaKinds, document: doc, level} = target;
+  if (!_clipboardIsCurrentFieldTarget(target, _clipboardGetFocusedArtFieldTarget) ||
+      !_clipboardCanUseCanvasMedia() || !_clipboardCanUserModifyDocument(doc) ||
+      (level && !_clipboardCanUserModifyDocument(level))) {
     throw new Error(`The focused ${fieldName} field is no longer editable.`);
+  }
+  if (blob || url) {
+    const extension = blob ? _clipboardGetFileExtension(blob) : _clipboardGetFilenameExtension(_clipboardGetFilenameFromUrl(url));
+    const formats = mediaKind === "video" ? CONST.VIDEO_FILE_EXTENSIONS : CONST.IMAGE_FILE_EXTENSIONS;
+    if ((blob && !mediaKind) || ["basis", "ktx2"].includes(extension) ||
+        (mediaKind && formats && !Array.isArray(formats) && !Object.hasOwn(formats, extension))) {
+      throw new Error("Choose an image or video supported by this Foundry picker.");
+    }
   }
   if (mediaKind && !mediaKinds.includes(mediaKind)) {
     throw new Error(`The focused ${fieldName} field does not support pasted ${mediaKind} media.`);
@@ -61,15 +73,15 @@ async function _clipboardHandleArtFieldImageInput(imageInput, target) {
   let mediaKind = _clipboardGetMediaKind({src: imageInput?.url, filename: imageInput?.blob?.name, mimeType: imageInput?.blob?.type});
 
   try {
-    _clipboardCheckArtField(artFieldTarget, mediaKind);
+    _clipboardCheckArtField(artFieldTarget, mediaKind, imageInput?.blob, imageInput?.url);
     if (!_clipboardHasCoreFileUploadPermissions()) {
       throw _clipboardWrapStoragePermissionError(new Error("Upload permission denied"), destination, "upload media");
     }
     let blob = await _clipboardResolveImageInputBlob(imageInput);
     if (!blob) return false;
 
-    mediaKind = _clipboardGetMediaKind({blob, filename: blob.name}) || mediaKind;
-    _clipboardCheckArtField(artFieldTarget, mediaKind);
+    mediaKind = _clipboardGetMediaKind({blob, filename: blob.name});
+    _clipboardCheckArtField(artFieldTarget, mediaKind, blob);
 
     if (_clipboardFieldRequiresStaticTexture(artFieldTarget.fieldName) &&
         _clipboardIsGifMedia({blob, filename: blob?.name, mimeType: blob?.type})) {
