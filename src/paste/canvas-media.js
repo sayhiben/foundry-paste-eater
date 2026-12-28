@@ -38,6 +38,7 @@ const {
   _clipboardGetActorDocumentClass,
   _clipboardGetReplacementTarget,
   _clipboardGetTokenActorArtEligibility,
+  _clipboardRecheckTokenActorArtScope,
   _clipboardPrepareCreateLayer,
   _clipboardResolvePastedTokenCreationChoice,
   _clipboardReplaceControlledMedia,
@@ -59,7 +60,7 @@ function _clipboardAssertCompatibleMedia(target, mediaKind) {
   }
 }
 
-function _clipboardCanStartCanvasMedia(context, mediaKind) {
+function _clipboardCanStartCanvasMedia(context, mediaKind, {beforeDecision = true} = {}) {
   if (!canvas?.ready || !canvas.scene || !_clipboardCanUseCanvasMedia() || !_clipboardCanPasteToContext(context)) return false;
   const target = context.replacementTarget;
   _clipboardAssertCompatibleMedia(target, mediaKind);
@@ -72,7 +73,8 @@ function _clipboardCanStartCanvasMedia(context, mediaKind) {
     )) {
       throw new Error(`A selected ${documentName} is missing, locked or no longer editable. Check the selection and try again.`);
     }
-    if (documentName === "Token" && mediaKind === "image" && _clipboardGetSelectedTokenPasteMode() === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART) {
+    if (beforeDecision && documentName === "Token" && mediaKind === "image" &&
+        _clipboardGetSelectedTokenPasteMode() === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART) {
       const eligibility = _clipboardGetTokenActorArtEligibility(target, {mediaKind});
       if (!eligibility.eligible) throw new Error(eligibility.reason);
     }
@@ -87,7 +89,7 @@ function _clipboardCanStartCanvasMedia(context, mediaKind) {
 
 function _clipboardCheckCanvasDecision(context, mediaKind, creationChoice, replacementBehavior) {
   const target = context.replacementTarget;
-  if (!_clipboardCanStartCanvasMedia(context, mediaKind)) {
+  if (!_clipboardCanStartCanvasMedia(context, mediaKind, {beforeDecision: false})) {
     throw new Error("The canvas target or your access changed. Check the selection and try again.");
   }
   if (creationChoice?.createBackingActor && _clipboardGetActorDocumentClass()?.canUserCreate?.(game.user) === false) {
@@ -100,6 +102,9 @@ function _clipboardCheckCanvasDecision(context, mediaKind, creationChoice, repla
         current?.documents.some(doc => !target.documents.includes(doc))) {
       throw new Error("The Token selection changed. Check the selection and paste again.");
     }
+  }
+  if (replacementBehavior.eligibility?.eligible) {
+    _clipboardRecheckTokenActorArtScope(target, replacementBehavior.eligibility);
   }
 }
 

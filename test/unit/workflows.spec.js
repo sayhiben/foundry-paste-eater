@@ -73,6 +73,93 @@ describe("paste and handler workflows", () => {
     });
   });
 
+  describe("linked Token scope (CA07, CA08 and FILE03)", () => {
+    function setupLinkedScene() {
+      env.settingsValues.set("foundry-paste-eater.selected-token-paste-mode", "prompt");
+      const actor = env.createActor({id: "actor", name: "Secret Actor"});
+      actor.canUserModify = () => true;
+      const token = id => env.createControlledPlaceable("Token", {id, actor, actorLink: true});
+      const selected = [token("one"), token("two")];
+      globalThis.canvas.tokens.controlled = selected;
+      globalThis.canvas.scene.tokens.contents = [...selected, token("extra")].map(item => item.document);
+      const otherScene = {
+        name: "Secret scene",
+        tokens: {contents: [token("one").document]},
+        testUserPermission: () => true,
+        updateEmbeddedDocuments: vi.fn(),
+      };
+      globalThis.game.scenes.contents.push(otherScene);
+      const paste = () => api._clipboardHandleImageBlob(new File(["x"], "portrait.png", {type: "image/png"}));
+      return {actor, otherScene, token, paste};
+    }
+
+    it.each(["actorArt", "sceneOnly"])("counts one Actor, two selected Tokens and two additional linked Tokens for %s", async choice => {
+      const {actor, otherScene, paste} = setupLinkedScene();
+      const restore = withMockImage();
+      try {
+        const pending = paste();
+        const {content, buttons} = env.dialogInstances.at(-1).data;
+        expect(content).toContain("2 selected Tokens");
+        expect(content).toContain("1 Actor");
+        expect(content).toContain("1 additional linked Token</strong> on this scene");
+        expect(content).toContain("1 linked Token</strong> on other scenes");
+        expect(content).not.toContain("Secret");
+        buttons[choice].callback();
+        await expect(pending).resolves.toBe(true);
+      } finally {
+        restore();
+      }
+      const actorWide = choice === "actorArt";
+      expect(actor.update).toHaveBeenCalledTimes(actorWide ? 1 : 0);
+      expect(otherScene.updateEmbeddedDocuments).toHaveBeenCalledTimes(actorWide ? 1 : 0);
+      if (actorWide) {
+        expect(otherScene.updateEmbeddedDocuments).toHaveBeenCalledWith("Token", [{_id: "one", "texture.src": actor.img}]);
+      }
+      const [type, updates] = globalThis.canvas.scene.updateEmbeddedDocuments.mock.calls[0];
+      expect(type).toBe("Token");
+      expect(updates.map(update => update._id)).toEqual(actorWide ? ["one", "two", "extra"] : ["one", "two"]);
+      expect(env.MockFilePicker.upload).toHaveBeenCalledTimes(1);
+    });
+
+    it.each(["added", "replaced", "hidden", "denied", "actor"])("rejects a scope that changed while deciding (%s)", async change => {
+      const {actor, otherScene, token, paste} = setupLinkedScene();
+      globalThis.game.user.isGM = false;
+      globalThis.game.user.role = globalThis.CONST.USER_ROLES.PLAYER;
+      const pending = paste();
+      const remote = otherScene.tokens.contents;
+      if (change === "added") remote.push(token("new").document);
+      if (change === "replaced") remote[0] = token("one").document;
+      if (change === "hidden") remote[0].hidden = true;
+      if (change === "denied") remote[0].canUserModify = () => false;
+      if (change === "actor") actor.canUserModify = () => false;
+      env.dialogInstances.at(-1).data.buttons.actorArt.callback();
+      await expect(pending).rejects.toThrow(/scope changed|requires/);
+      expect(env.MockFilePicker.browse).not.toHaveBeenCalled();
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+      expect(globalThis.canvas.scene.updateEmbeddedDocuments).not.toHaveBeenCalled();
+      expect(otherScene.updateEmbeddedDocuments).not.toHaveBeenCalled();
+      expect(actor.update).not.toHaveBeenCalled();
+    });
+
+    it.each(["scene", "actor"])("never previews inaccessible %s data and refuses strict Actor mode", async hidden => {
+      const {actor, otherScene, paste} = setupLinkedScene();
+      globalThis.game.user.isGM = false;
+      globalThis.game.user.role = globalThis.CONST.USER_ROLES.PLAYER;
+      if (hidden === "scene") otherScene.testUserPermission = () => false;
+      else actor.visible = false;
+      const context = api._clipboardResolvePasteContext();
+      await expect(api._clipboardResolveTokenReplacementBehavior(context, "image")).resolves.toMatchObject({
+        mode: "scene-only",
+        eligibility: {eligible: false, actors: []},
+      });
+      expect(env.dialogInstances).toHaveLength(0);
+      env.settingsValues.set("foundry-paste-eater.selected-token-paste-mode", "actor-art");
+      await expect(paste()).rejects.toThrow(/requires/);
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+      expect(actor.update).not.toHaveBeenCalled();
+    });
+  });
+
   describe("_clipboardApplyPasteResult", () => {
     it("replaces controlled documents before creating new ones", async () => {
       await expect(api._clipboardApplyPasteResult("path.png", {

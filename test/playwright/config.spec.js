@@ -6,6 +6,7 @@ const {
   cleanupClipboardRun,
   closeUploadDestinationConfig,
   controlPlaceable,
+  controlPlaceables,
   dispatchFilePaste,
   dispatchTextPaste,
   focusCanvas,
@@ -728,6 +729,7 @@ test("ask-each-time mode prompts before applying actor-wide token art changes", 
     "selected-token-paste-mode": "prompt",
   });
 
+  let secondary = null;
   try {
     await focusCanvas(page);
     const linked = await createLinkedActorToken(page, {
@@ -738,7 +740,22 @@ test("ask-each-time mode prompts before applying actor-wide token art changes", 
       y: 700,
     });
 
-    await controlPlaceable(page, "Token", linked.tokenId);
+    secondary = await createLinkedTokenOnScene(page, {
+      sceneName: `${run.prefix} Additional Scene`,
+      actorId: linked.actorId,
+      tokenName: `${run.prefix} Additional Token`,
+      textureSrc: getFixtureUrl("test-token.png"),
+      x: 400,
+      y: 400,
+    });
+    const duplicateId = await page.evaluate(async id => {
+      const token = canvas.scene.tokens.get(id).toObject();
+      delete token._id;
+      token.x += 150;
+      const [copy] = await canvas.scene.createEmbeddedDocuments("Token", [token]);
+      return copy.id;
+    }, linked.tokenId);
+    await controlPlaceables(page, [linked.tokenId, duplicateId].map(id => ({documentName: "Token", id})));
     await focusCanvas(page);
     await dispatchFilePaste(page, {
       targetSelector: ".game",
@@ -746,14 +763,27 @@ test("ask-each-time mode prompts before applying actor-wide token art changes", 
       mimeType: "image/svg+xml",
     });
 
-    await expect(page.locator("button:has-text('Actor portrait + linked token art')")).toBeVisible();
+    const dialog = page.locator(".foundry-paste-eater-token-mode-dialog");
+    await expect(dialog).toContainText("2 selected Tokens");
+    await expect(dialog).toContainText("1 Actor");
+    await expect(dialog).toContainText("0 additional linked Tokens on this scene");
+    await expect(dialog).toContainText("1 linked Token on other scenes");
     await page.locator("button:has-text('Actor portrait + linked token art')").click();
 
     await expect.poll(() => getActorArtInfo(page, linked.actorId)).toMatchObject({
       img: expect.stringContaining(run.uploadFolder),
       prototypeTokenSrc: expect.stringContaining(run.uploadFolder),
     });
+    await expect.poll(() => getSceneTokenDocument(page, secondary)).toMatchObject({
+      textureSrc: expect.stringContaining(run.uploadFolder),
+    });
+    for (const id of [linked.tokenId, duplicateId]) {
+      await expect.poll(() => getTokenDocument(page, id)).toMatchObject({
+        textureSrc: expect.stringContaining(run.uploadFolder),
+      });
+    }
   } finally {
+    if (secondary) await page.evaluate(async id => { await game.scenes.get(id)?.delete(); }, secondary.sceneId);
     await restoreModuleSettings(page, previousSettings);
     await cleanupClipboardRun(page, run);
   }

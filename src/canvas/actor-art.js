@@ -1,21 +1,9 @@
 const {_clipboardDescribeReplacementTarget, _clipboardLog} = require("../diagnostics");
 const {_clipboardGetTileVideoData} = require("../media");
-const {_clipboardGetTokenActorArtEligibility} = require("./eligibility");
-
-function _clipboardGetAllScenesForLinkedTokenUpdates() {
-  if (Array.isArray(game?.scenes?.contents) && game.scenes.contents.length) {
-    return game.scenes.contents.filter(Boolean);
-  }
-
-  return canvas?.scene ? [canvas.scene] : [];
-}
+const {_clipboardRecheckTokenActorArtScope} = require("./eligibility");
 
 async function _clipboardReplaceControlledTokenActorArt(path, replacementTarget, options = {}) {
-  const eligibility = options.eligibility || _clipboardGetTokenActorArtEligibility(replacementTarget, {mediaKind: "image"});
-  if (!eligibility.eligible) {
-    throw new Error(eligibility.reason || "Actor portrait + linked token art is unavailable for the current token selection.");
-  }
-
+  const eligibility = _clipboardRecheckTokenActorArtScope(replacementTarget, options.eligibility);
   _clipboardLog("info", "Replacing actor portrait and linked token art", {
     actorIds: eligibility.actors.map(actor => actor.id || null),
     replacementTarget: _clipboardDescribeReplacementTarget(replacementTarget),
@@ -29,33 +17,10 @@ async function _clipboardReplaceControlledTokenActorArt(path, replacementTarget,
     });
   }
 
-  const updatesByScene = new Map();
-  const trackSceneUpdate = (scene, tokenDocument) => {
-    if (!scene?.updateEmbeddedDocuments || !tokenDocument?.id) return;
-    const existing = updatesByScene.get(scene) || new Map();
-    existing.set(tokenDocument.id, {
-      _id: tokenDocument.id,
-      "texture.src": path,
-    });
-    updatesByScene.set(scene, existing);
-  };
-
-  for (const scene of _clipboardGetAllScenesForLinkedTokenUpdates()) {
-    const tokenDocuments = scene?.tokens?.contents || [];
-    for (const tokenDocument of tokenDocuments) {
-      if (!tokenDocument?.actorLink || !tokenDocument?.actorId) continue;
-      if (!eligibility.actors.some(actor => actor.id === tokenDocument.actorId)) continue;
-      trackSceneUpdate(scene, tokenDocument);
-    }
-  }
-
-  for (const document of replacementTarget.documents) {
-    trackSceneUpdate(canvas?.scene, document);
-  }
-
-  for (const [scene, sceneUpdates] of updatesByScene.entries()) {
-    if (!sceneUpdates.size) continue;
-    await scene.updateEmbeddedDocuments("Token", Array.from(sceneUpdates.values()));
+  // Update exactly the scope shown to the user, even if another Token appears during Actor.update.
+  for (const [scene, tokens] of eligibility.byScene) {
+    const updates = Array.from(tokens.keys(), id => ({_id: id, "texture.src": path}));
+    await scene.updateEmbeddedDocuments("Token", updates);
   }
 
   return true;
@@ -94,7 +59,6 @@ async function _clipboardReplaceControlledMedia(path, replacementTarget, mediaKi
 }
 
 module.exports = {
-  _clipboardGetAllScenesForLinkedTokenUpdates,
   _clipboardReplaceControlledTokenActorArt,
   _clipboardReplaceControlledMedia,
 };
