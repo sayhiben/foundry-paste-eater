@@ -93,7 +93,7 @@ Paste a clip on the canvas to place a new sound at the pointer. Choose **Ambient
 - **Chat** — Choose **Audio card only** for listeners to start playback themselves or **Audio card + play once now** for an immediate cue.
 
 > [!TIP]
-> Choose an option explicitly. Closing a new Token, replacement art or ordinary audio dialog can apply the default. That can create a backing Actor, replace scene art, place a non-looping sound or post a quiet audio card.
+> To stop a Token or audio paste, choose **Cancel**, press Escape or close the prompt. Nothing uploads or changes until you confirm.
 
 ## Fill a document field
 

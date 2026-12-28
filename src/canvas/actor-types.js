@@ -95,6 +95,7 @@ function _clipboardPromptPastedTokenActorType() {
       };
     }
 
+    buttons.cancel = {label: "Cancel", callback: () => settle(null)};
     const DialogConstructor = /** @type {any} */ (globalThis).Dialog;
     if (typeof DialogConstructor !== "function") {
       settle(defaultSelection);
@@ -109,7 +110,7 @@ function _clipboardPromptPastedTokenActorType() {
       `,
       buttons,
       default: "systemDefault",
-      close: () => settle(defaultSelection),
+      close: () => settle(null),
     }, {
       classes: ["foundry-paste-eater-token-create-dialog"],
       width: 760,

@@ -18,6 +18,61 @@ describe("paste and handler workflows", () => {
     env.settingsValues.set("foundry-paste-eater.upload-path-organization", "flat");
   });
 
+  describe("cancelable decisions (CA09, AU03 and CH01)", () => {
+    it.each([
+      ["create", "systemDefault"],
+      ["replace", "sceneOnly"],
+      ["sound", "sound"],
+      ["chat", "card"],
+    ])("cancels %s on dismissal and accepts its default exactly once", async (kind, button) => {
+      env.settingsValues.set("foundry-paste-eater.pasted-token-actor-type", "ask");
+      env.settingsValues.set("foundry-paste-eater.selected-token-paste-mode", "prompt");
+      const actor = env.createActor({id: "selected"});
+      globalThis.canvas.activeLayer = globalThis.canvas.tokens;
+      if (kind === "replace") {
+        globalThis.canvas.tokens.controlled = [env.createControlledPlaceable("Token", {
+          actor, actorId: actor.id, actorLink: true,
+        })];
+      }
+      const restore = withMockImage();
+      const audio = {blob: new File(["x"], "clip.wav", {type: "audio/wav"})};
+      const run = () => api._clipboardExecutePasteWorkflow(() => {
+        if (kind === "chat") return api._clipboardHandleChatAudioInput(audio);
+        if (kind === "sound") return api._clipboardHandleCanvasAudioInput(audio);
+        return api._clipboardHandleImageBlob(new File(["x"], "portrait.png", {type: "image/png"}));
+      });
+      try {
+        for (const action of ["close", "cancel", "default"]) {
+          env.dialogInstances.length = 0;
+          const pending = run();
+          await vi.waitFor(() => expect(env.dialogInstances).toHaveLength(1));
+          const {data} = env.dialogInstances[0];
+          expect(data.default).toBe(button);
+          if (action !== "close") data.buttons[action === "default" ? button : action].callback();
+          data.close();
+          await expect(pending).resolves.toBe(action === "default");
+          expect(api._clipboardHasPasteConflict()).toBe(false);
+          if (action === "default") break;
+          expect(env.MockFilePicker.browse).not.toHaveBeenCalled();
+          expect(env.MockFilePicker.createDirectory).not.toHaveBeenCalled();
+          expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+          expect(globalThis.canvas.scene.createEmbeddedDocuments).not.toHaveBeenCalled();
+          expect(globalThis.canvas.scene.updateEmbeddedDocuments).not.toHaveBeenCalled();
+          expect(globalThis.foundry.documents.Actor.create).not.toHaveBeenCalled();
+          expect(actor.update).not.toHaveBeenCalled();
+          expect(globalThis.game.messages.contents).toHaveLength(0);
+        }
+        expect(env.MockFilePicker.upload).toHaveBeenCalledTimes(1);
+        expect(globalThis.canvas.scene.createEmbeddedDocuments).toHaveBeenCalledTimes(["sound", "create"].includes(kind) ? 1 : 0);
+        expect(globalThis.canvas.scene.updateEmbeddedDocuments).toHaveBeenCalledTimes(kind === "replace" ? 1 : 0);
+        expect(globalThis.foundry.documents.Actor.create).toHaveBeenCalledTimes(kind === "create" ? 1 : 0);
+        expect(globalThis.game.messages.contents).toHaveLength(kind === "chat" ? 1 : 0);
+      } finally {
+        restore();
+      }
+    });
+  });
+
   describe("_clipboardApplyPasteResult", () => {
     it("replaces controlled documents before creating new ones", async () => {
       await expect(api._clipboardApplyPasteResult("path.png", {
@@ -132,12 +187,12 @@ describe("paste and handler workflows", () => {
       });
     });
 
-    it("defaults the prompt helper to scene-only when the dialog closes", async () => {
+    it("cancels the prompt when the dialog closes", async () => {
       const prompt = api._clipboardPromptSelectedTokenPasteMode();
       expect(env.dialogInstances).toHaveLength(1);
       env.dialogInstances.at(-1).data.close();
 
-      await expect(prompt).resolves.toBe("scene-only");
+      await expect(prompt).resolves.toBeNull();
     });
 
     it("restores .game focus after the selected-token mode prompt resolves", async () => {
@@ -161,7 +216,7 @@ describe("paste and handler workflows", () => {
       expect(dialog.options.width).toBe(760);
 
       dialog.data.close();
-      await expect(prompt).resolves.toBe("scene-only");
+      await expect(prompt).resolves.toBeNull();
     });
   });
 
@@ -1606,7 +1661,7 @@ describe("paste and handler workflows", () => {
       const defaultPost = api._clipboardHandleChatAudioInput({
         blob: new File(["audio"], "chat.mp3", {type: "audio/mpeg"}),
       });
-      env.dialogInstances.at(-1).data.close();
+      env.dialogInstances.at(-1).data.buttons.card.callback();
       await expect(defaultPost).resolves.toBe(true);
 
       let message = globalThis.game.messages.contents.at(-1);
@@ -1631,7 +1686,7 @@ describe("paste and handler workflows", () => {
       const chatAudio = api._clipboardHandleChatAudioInput({
         url: "https://example.com/not-audio.txt",
       });
-      env.dialogInstances.at(-1).data.close();
+      env.dialogInstances.at(-1).data.buttons.card.callback();
       globalThis.fetch.mockResolvedValueOnce({
         ok: true,
         headers: {
@@ -1653,7 +1708,7 @@ describe("paste and handler workflows", () => {
       env.settingsValues.set("foundry-paste-eater.enable-chat-media", true);
 
       const noResource = api._clipboardHandleChatAudioInput({});
-      env.dialogInstances.at(-1).data.close();
+      env.dialogInstances.at(-1).data.buttons.card.callback();
       await expect(noResource).resolves.toBe(false);
     });
 
@@ -1661,7 +1716,7 @@ describe("paste and handler workflows", () => {
       const defaultSound = api._clipboardHandleCanvasAudioInput({
         blob: new File(["audio"], "ambient.mp3", {type: "audio/mpeg"}),
       });
-      env.dialogInstances.at(-1).data.close();
+      env.dialogInstances.at(-1).data.buttons.sound.callback();
       await expect(defaultSound).resolves.toBe(true);
 
       expect(globalThis.canvas.scene.createEmbeddedDocuments).toHaveBeenCalledWith("AmbientSound", [
@@ -1922,7 +1977,7 @@ describe("paste and handler workflows", () => {
           mousePos: {x: 100, y: 100},
         },
       });
-      env.dialogInstances.at(-1).data.close();
+      env.dialogInstances.at(-1).data.buttons.sound.callback();
       globalThis.fetch.mockResolvedValueOnce({
         ok: true,
         headers: {

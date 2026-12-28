@@ -439,6 +439,47 @@ test("default empty-canvas target steers new media creation across all configure
   }
 });
 
+test("Escape cancels Token and Ambient Sound decisions before storage and permits a retry", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  const previousSettings = await setModuleSettings(page, {
+    "default-empty-canvas-target": "token",
+    "create-backing-actors": true,
+    "pasted-token-actor-type": "ask",
+    "upload-path-organization": "flat",
+  });
+  const counts = () => page.evaluate(async folder => {
+    const files = await foundry.applications.apps.FilePicker.implementation.browse("data", folder)
+      .then(result => result.files.length, () => 0);
+    return {files, actors: game.actors.size, tokens: canvas.scene.tokens.size, sounds: canvas.scene.sounds.size};
+  }, run.uploadFolder);
+  try {
+    for (const [layer, filename, mimeType, button] of [
+      ["tokens", "test-token.png", "image/png", "Scene token only"],
+      ["sounds", "test-audio.wav", "audio/wav", "Ambient sound"],
+    ]) {
+      await page.evaluate(name => canvas[name].activate(), layer);
+      const paste = async () => {
+        await focusCanvas(page);
+        await setCanvasMousePosition(page, await getSafeCanvasPoint(page, 43));
+        await dispatchFilePaste(page, {targetSelector: ".game", filename, mimeType});
+      };
+      const before = await counts();
+      await paste();
+      const choice = page.getByRole("button", {name: button, exact: true});
+      await expect(choice).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(choice).toHaveCount(0);
+      expect(await counts()).toEqual(before);
+      await paste();
+      await choice.click();
+      await expect.poll(counts).toEqual({...before, [layer]: before[layer] + 1, files: before.files + 1});
+    }
+  } finally {
+    await restoreModuleSettings(page, previousSettings);
+    await cleanupClipboardRun(page, run);
+  }
+});
+
 test("create-backing-actors controls whether new pasted tokens get backing actors", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
   const previousSettings = await setModuleSettings(page, {

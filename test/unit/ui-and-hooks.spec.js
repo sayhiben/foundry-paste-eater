@@ -445,7 +445,7 @@ describe("ui and hook integration helpers", () => {
       });
 
       target.dispatchEvent(event);
-      env.dialogInstances.at(-1).data.close();
+      env.dialogInstances.at(-1).data.buttons.sound.callback();
       await flush();
 
       expect(globalThis.canvas.scene.createEmbeddedDocuments).toHaveBeenCalledWith("AmbientSound", [
@@ -568,13 +568,31 @@ describe("ui and hook integration helpers", () => {
 
       const prompt = api._clipboardOpenScenePastePrompt();
       const pending = api._clipboardTryScenePastePromptDirectRead(prompt);
-      api._clipboardCloseScenePastePrompt(prompt);
+      prompt.querySelector("textarea").dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
       resolveClipboardRead([{types: ["image/png"]}]);
 
       await expect(pending).resolves.toBe(false);
       expect(api._clipboardGetScenePastePrompt()).toBeNull();
       expect(globalThis.canvas.scene.createEmbeddedDocuments).not.toHaveBeenCalled();
       expect(globalThis.canvas.scene.updateEmbeddedDocuments).not.toHaveBeenCalled();
+    });
+
+    it("ignores a late direct read when a manual paste decision was canceled", async () => {
+      let finish;
+      window.navigator.clipboard.read.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+      const prompt = api._clipboardOpenScenePastePrompt();
+      const pending = api._clipboardTryScenePastePromptDirectRead(prompt);
+      const file = new File(["audio"], "manual.wav", {type: "audio/wav"});
+      const event = new Event("paste", {bubbles: true, cancelable: true});
+      Object.defineProperty(event, "clipboardData", {value: {files: [file], items: [], getData: () => ""}});
+      prompt.querySelector("textarea").dispatchEvent(event);
+      env.dialogInstances.at(-1).data.buttons.cancel.callback();
+      await flush();
+      finish([{types: ["application/pdf"], getType: async () => new File(["pdf"], "late.pdf", {type: "application/pdf"})}]);
+      await expect(pending).resolves.toBe(false);
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+      expect(globalThis.canvas.scene.createEmbeddedDocuments).not.toHaveBeenCalled();
+      api._clipboardCloseScenePastePrompt(prompt);
     });
 
     it("closes the scene paste prompt when direct read media succeeds", async () => {
@@ -612,7 +630,7 @@ describe("ui and hook integration helpers", () => {
       const prompt = api._clipboardOpenScenePastePrompt();
       const pending = api._clipboardTryScenePastePromptDirectRead(prompt);
       await flush();
-      env.dialogInstances.at(-1).data.close();
+      env.dialogInstances.at(-1).data.buttons.sound.callback();
       await expect(pending).resolves.toBe(true);
       expect(api._clipboardGetScenePastePrompt()).toBeNull();
       expect(globalThis.canvas.scene.createEmbeddedDocuments).toHaveBeenCalledWith("AmbientSound", [
@@ -1240,7 +1258,7 @@ describe("ui and hook integration helpers", () => {
       };
 
       api._clipboardOnChatDrop(event);
-      env.dialogInstances.at(-1).data.close();
+      env.dialogInstances.at(-1).data.buttons.card.callback();
       await flush();
       expect(event.preventDefault).toHaveBeenCalled();
       expect(event.stopPropagation).toHaveBeenCalled();
@@ -1839,7 +1857,7 @@ describe("ui and hook integration helpers", () => {
       };
 
       api._clipboardOnPaste(event);
-      env.dialogInstances.at(-1).data.close();
+      env.dialogInstances.at(-1).data.buttons.card.callback();
       await flush();
       expect(event.preventDefault).toHaveBeenCalled();
       expect(globalThis.game.messages.contents.at(-1).content).toContain("foundry-paste-eater-chat-audio-message");
@@ -2059,7 +2077,7 @@ describe("ui and hook integration helpers", () => {
       };
 
       api._clipboardOnPaste(event);
-      env.dialogInstances.at(-1).data.close();
+      env.dialogInstances.at(-1).data.buttons.sound.callback();
       await flush();
       expect(event.preventDefault).toHaveBeenCalled();
       expect(globalThis.canvas.scene.createEmbeddedDocuments).toHaveBeenCalledWith("AmbientSound", [

@@ -29,6 +29,7 @@ const {
   _clipboardResolvePasteContext,
   _clipboardCanPasteToContext,
   _clipboardPrepareCreateLayer,
+  _clipboardResolvePastedTokenCreationChoice,
   _clipboardReplaceControlledMedia,
 } = require("../context");
 const {_clipboardCanUseCanvasMedia} = require("../settings");
@@ -77,7 +78,9 @@ async function _clipboardApplyPasteResult(path, context, preferredDimensions = n
     imgHeight,
     mediaKind,
     mousePos: context.mousePos,
+    creationChoice: options.creationChoice,
   });
+  if (!createData) return false;
   await canvas.scene.createEmbeddedDocuments(context.createStrategy.documentName, createData);
   _clipboardLog("info", "Applied pasted media by creating new documents", {
     path,
@@ -97,9 +100,13 @@ async function _clipboardPasteBlob(blob, targetFolder, {contextOptions = {}, con
   const mediaKind = _clipboardGetMediaKind({blob, filename: blob?.name}) || "image";
   const resolvedReplacementBehavior = replacementBehavior ||
     await _clipboardResolveTokenReplacementBehavior(resolvedContext, mediaKind);
+  if (!resolvedReplacementBehavior) return false;
+  const destination = targetFolder || _clipboardGetUploadDestination({
+    uploadContext: resolvedReplacementBehavior.uploadContext,
+  });
   _clipboardLog("debug", "Resolved canvas paste context", {
     context: _clipboardDescribePasteContext(resolvedContext),
-    destination: _clipboardDescribeDestinationForLog(targetFolder),
+    destination: _clipboardDescribeDestinationForLog(destination),
     blob: _clipboardDescribeImageInput({blob}),
     replacementMode: resolvedReplacementBehavior.mode,
   });
@@ -110,11 +117,18 @@ async function _clipboardPasteBlob(blob, targetFolder, {contextOptions = {}, con
     return false;
   }
 
+  let creationChoice;
+  if (!resolvedContext.replacementTarget && resolvedContext.createStrategy?.documentName === "Token") {
+    creationChoice = await _clipboardResolvePastedTokenCreationChoice();
+    if (!creationChoice) return false;
+  }
   _clipboardPrepareCreateLayer(resolvedContext);
   const preferredDimensions = await _clipboardGetPreferredMediaDimensions(blob);
-  const uploadPath = await _clipboardUploadBlob(blob, targetFolder);
+  if (!targetFolder) await _clipboardCreateFolderIfMissing(destination);
+  const uploadPath = await _clipboardUploadBlob(blob, destination);
   return _clipboardApplyPasteResult(_clipboardCreateFreshMediaPath(uploadPath), resolvedContext, preferredDimensions, {
     replacementBehavior: resolvedReplacementBehavior,
+    creationChoice,
   });
 }
 
@@ -144,22 +158,9 @@ async function _clipboardHandleImageBlob(blob, options = {}) {
   if (!blob) return false;
 
   const context = options.context || _clipboardResolvePasteContext(options.contextOptions);
-  const mediaKind = _clipboardGetMediaKind({blob, filename: blob?.name}) || "image";
-  const replacementBehavior = options.replacementBehavior ||
-    await _clipboardResolveTokenReplacementBehavior(context, mediaKind);
-  const destination = _clipboardGetUploadDestination({
-    uploadContext: replacementBehavior.uploadContext,
-  });
   try {
-    const normalizedBlob = mediaKind === "image"
-      ? await _clipboardNormalizeCanvasBlob(blob)
-      : blob;
-    await _clipboardCreateFolderIfMissing(destination);
-    return await _clipboardPasteBlob(normalizedBlob, destination, {
-      contextOptions: options.contextOptions,
-      context,
-      replacementBehavior,
-    });
+    const normalizedBlob = await _clipboardNormalizeCanvasBlob(blob);
+    return await _clipboardPasteBlob(normalizedBlob, null, {...options, context});
   } catch (error) {
     throw _clipboardAnnotateWorkflowError(error, {
       clipboardContentSummary: _clipboardDescribeAttemptedMediaContent({blob}),

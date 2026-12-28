@@ -30,7 +30,6 @@ const {
 } = require("../settings");
 const {_clipboardGetHiddenMode} = require("../state");
 const {_clipboardCreateAudioChatMessage} = require("../chat");
-const {_clipboardIsPrivateChatAudience} = require("./chat-audience");
 const {
   _clipboardGetFocusedAudioFieldTarget,
   _clipboardGetPlaylistTargetFromElement,
@@ -148,7 +147,7 @@ async function _clipboardResolveAudioResource(audioInput) {
   };
 }
 
-function _clipboardPromptChatAudioBehavior(audience) {
+function _clipboardPromptChatAudioBehavior() {
   return new Promise(resolve => {
     let settled = false;
     const settle = behavior => {
@@ -176,9 +175,10 @@ function _clipboardPromptChatAudioBehavior(audience) {
           label: "Audio card + play once now",
           callback: () => settle({playOnceNow: true}),
         },
+        cancel: {label: "Cancel", callback: () => settle(null)},
       },
       default: "card",
-      close: () => settle(_clipboardIsPrivateChatAudience(audience) ? null : defaultBehavior),
+      close: () => settle(null),
     }).render(true);
   });
 }
@@ -187,7 +187,7 @@ async function _clipboardHandleChatAudioInput(audioInput, audience) {
   if (!_clipboardCanUseChatMedia()) return false;
 
   try {
-    const behavior = await _clipboardPromptChatAudioBehavior(audience);
+    const behavior = await _clipboardPromptChatAudioBehavior();
     if (!behavior) return false;
     const audioData = await _clipboardResolveAudioResource(audioInput);
     if (!audioData?.src) return false;
@@ -237,9 +237,10 @@ function _clipboardPromptCanvasAudioBehavior() {
           label: "Ambient loop",
           callback: () => settle({repeat: true}),
         },
+        cancel: {label: "Cancel", callback: () => settle(null)},
       },
       default: "sound",
-      close: () => settle(defaultBehavior),
+      close: () => settle(null),
     }).render(true);
   });
 }
@@ -319,6 +320,7 @@ async function _clipboardHandleCanvasAudioInput(audioInput, options = {}) {
     }
 
     const behavior = await _clipboardPromptCanvasAudioBehavior();
+    if (!behavior) return false;
     const audioData = await _clipboardResolveAudioResource(audioInput);
     if (!audioData?.src) return false;
     return _clipboardCreateAmbientSound(audioData, behavior, context);

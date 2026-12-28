@@ -815,15 +815,12 @@ describe("canvas context helpers", () => {
       });
     });
 
-    it("defaults the new-token creation prompt to the system-default actor choice when the dialog closes", async () => {
+    it("cancels new-token creation when the dialog closes", async () => {
       const prompt = api._clipboardPromptPastedTokenActorType();
       expect(env.dialogInstances).toHaveLength(1);
       env.dialogInstances.at(-1).data.close();
 
-      await expect(prompt).resolves.toEqual({
-        createBackingActor: true,
-        actorType: "character",
-      });
+      await expect(prompt).resolves.toBeNull();
     });
 
     it("restores .game focus after the new-token creation prompt resolves", async () => {
@@ -852,10 +849,7 @@ describe("canvas context helpers", () => {
       expect(dialog.options.width).toBe(760);
 
       dialog.data.close();
-      await expect(prompt).resolves.toEqual({
-        createBackingActor: true,
-        actorType: "character",
-      });
+      await expect(prompt).resolves.toBeNull();
     });
 
     it("offers explicit non-default actor types in the new-token creation prompt", async () => {

@@ -117,6 +117,7 @@ async function _clipboardCreatePastedTokenActorWithType({path, mediaKind, width,
 }
 
 async function _clipboardResolvePastedTokenCreationChoice() {
+  if (!_clipboardShouldCreateBackingActors()) return {createBackingActor: false, actorType: null};
   const configuredType = _clipboardGetConfiguredPastedTokenActorType();
   if (configuredType === CLIPBOARD_IMAGE_PASTED_TOKEN_ACTOR_TYPE_ASK) {
     return _clipboardPromptPastedTokenActorType();
@@ -133,24 +134,21 @@ const CLIPBOARD_IMAGE_PLACEABLE_STRATEGIES = {
     documentName: "Token",
     getControlledDocuments: () => _clipboardGetControlledPlaceables(canvas?.tokens).map(token => token.document),
     getLayer: () => canvas?.tokens,
-    createData: async ({path, imgWidth, imgHeight, mousePos, mediaKind}) => {
+    createData: async ({path, imgWidth, imgHeight, mousePos, mediaKind, creationChoice}) => {
       const snappedPosition = _clipboardGetTokenPosition(mousePos);
       const dimensions = _clipboardScaleTokenDimensions(imgWidth, imgHeight);
-      const createBackingActors = _clipboardShouldCreateBackingActors();
+      const choice = creationChoice ?? await _clipboardResolvePastedTokenCreationChoice();
+      if (!choice) return null;
       const lockRotation = _clipboardShouldLockPastedTokenRotation();
-      let actor = null;
-      if (createBackingActors) {
-        const tokenCreationChoice = await _clipboardResolvePastedTokenCreationChoice();
-        if (tokenCreationChoice?.createBackingActor) {
-          actor = await _clipboardCreatePastedTokenActorWithType({
-            path,
-            mediaKind,
-            width: dimensions.width,
-            height: dimensions.height,
-            actorType: tokenCreationChoice.actorType,
-          });
-        }
-      }
+      const actor = choice.createBackingActor
+        ? await _clipboardCreatePastedTokenActorWithType({
+          path,
+          mediaKind,
+          width: dimensions.width,
+          height: dimensions.height,
+          actorType: choice.actorType,
+        })
+        : null;
 
       const tokenData = {
         name: actor?.name || _clipboardGetPastedDocumentName(path),
