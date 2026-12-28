@@ -149,3 +149,34 @@ The initial track test timed out twice during pointer hit testing on a clipped l
 [pdf-issue]: https://github.com/sayhiben/foundry-paste-eater/issues/13
 [scene-issue]: https://github.com/sayhiben/foundry-paste-eater/issues/17
 [prototype-issue]: https://github.com/sayhiben/foundry-paste-eater/issues/27
+
+## Link and clipboard review series
+
+Continue from the placement and field series above in this order. [#41](https://github.com/sayhiben/foundry-paste-eater/issues/41) covers link privacy, [#61](https://github.com/sayhiben/foundry-paste-eater/issues/61) local file checks, [#58](https://github.com/sayhiben/foundry-paste-eater/issues/58) SVG, [#20](https://github.com/sayhiben/foundry-paste-eater/issues/20) fallback and [#5](https://github.com/sayhiben/foundry-paste-eater/issues/5) file choice. The combined tree at `952d8f6` passed 1,046 Vitest cases with coverage, ESLint, type checks, inventory checks and bundle parity.
+
+### Automated browser inputs
+
+Windows, Chrome 159 unless specified, Foundry 14.371, Universal Tabletop 1.2.1, GM, User Data, local 1.4.2 preview. Playwright served the indicated runtime and stylesheet from the tested checkout in a disposable world. These are programmatic pastes, drops, picker inputs or simulated direct reads. Repeats below cover changes in shared paths.
+
+| Revision and runtime SHA-256 prefix | Passing cases | Observations |
+| --- | --- | --- |
+| `3bd71d7` · `21668e65ed18` | 5 | Ordinary chat URL stayed editable. A permitted local static asset created a Tile. A blocked direct file left the URL in the art field or chat and created no broken scene content. |
+| `4f13b86` · `94c7d9483141` | 4 | URL01, URL02, URL12, URL13. [Keep link](review/check-link.png) and a signed link sent zero requests. The redirect produced no second request. A disguised ZIP paste, unsupported chat drop and script picker selection caused no upload or change to the selected Tile. |
+| `29e6c73` · `276f466adfdf` | 1 | A square SVG kept its intrinsic size. |
+| `e1232fd` · `31c03cbe4c0b` | 2 | External SVG, cancellation, [PNG conversion and Keep SVG](review/svg-format.png) passed together. WI06 FILE18 showed a [manual fallback](review/fallback.png) on denial. A file URI did nothing and a real PNG fixture created one Tile. |
+| Working tree after `e1232fd` · `e6fee2e078d3` | 7 | PDF field, Token art fields, Playlist track, signed link, file rejection, manual fallback and [one file choice](review/file-choice.png). Canceling the direct choice created nothing. The empty PDF was disabled. Selecting the second PNG produced one Tile and no extra sound or Journal. |
+| `952d8f6` · `1974457b70b7` | 3 Chrome, 2 Firefox 146 | Chrome repeated SVG conversion, manual fallback and file choice after adding guards for denied items and sensitive thumbnails. Firefox passed square SVG placement and conversion. On both browsers the portrait PNG measured 50 × 100, with alpha 255 and 0 at the two sample points. Tile geometry stayed fixed. The synthetic Actor field kept a vector and the external SVG reference triggered zero requests. |
+
+The first Chrome link confirmation returned before Foundry restored focus. The fix in `594559c` waits for the dialog to close before inserting text. The first SVG conversion case tried to focus the Actor field while the previous dialog was closing. The test in `1152b66` waits for closure and checks focus. The review image was captured after the opening animation.
+
+A separate browser-only probe on Windows Chrome 159 and Firefox 146 ran 11 checks each using the file and SVG helpers with mock settings and permissions. It accepted PNG, three SVGs, WAV, WebM video and PDF with generic binary MIME, rejected a renamed ZIP and two unsafe SVGs, and checked the PNG dimensions and alpha. No Foundry world or native clipboard was involved.
+
+### Windows system clipboard
+
+Windows build 26300, same Foundry world, GM and User Data as above, `952d8f6`. A local Windows Forms producer put a PNG (25,658 bytes) and GIF (147 bytes) on the initially empty system clipboard as a file list. Playwright sent Ctrl+V to the focused manual **Paste Media** box on the Tiles layer. The probe recorded trust, file types and sizes without substituting data. Each run returned the clipboard to empty.
+
+- Headed Chrome 159.0.8154.113 and Edge 159.0.4402.78 each delivered a trusted `Files` event with both files. Selecting the PNG produced one upload, one new Tile and no extra Journal or message.
+- The first harness launch lacked a usable shell for the fixture script. A PowerShell 7 launch succeeded. Headless Chrome delivered a trusted event with **no formats or files**. The headed result above is the applicable system clipboard check.
+- Headed Playwright Firefox 146.0.1 failed the two-file expectation. The trusted event advertised `application/x-moz-file` and `Files` but exposed only one PNG. A second run inspected both the item list and file list. Each contained just the PNG. The single-file path uploaded it once and created one Tile without a chooser or extra Journal or message. Use the upload picker to select a specific file if a browser exposes only the first.
+
+This tests an automated shortcut with an OS file list. Physical keyboard and menu actions, Explorer and other producers, private chat, non-GM roles, alternate storage, macOS, Linux X11 and Wayland, touch devices, Foundry desktop and Foundry 13 remain unverified for this series. See the living checklist in [#20](https://github.com/sayhiben/foundry-paste-eater/issues/20).
