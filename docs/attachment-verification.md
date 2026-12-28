@@ -4,6 +4,29 @@
 
 **Baseline on 28 December 2026.** Windows host, Foundry VTT 14.371, Universal Tabletop 1.2.1, GM account, local build of Paste Eater 1.4.2. Record newer results alongside their versions. Count a native check only for the exact producer, gesture, target, role and device tested. Keep failures and blocked cases visible. A blank platform history means pending.
 
+## Paste defaults and document targets
+
+**28 December 2026 · Windows · Chrome 159.0.8154.113 · Foundry 14.371 · Universal Tabletop System 1.2.1.** A single Playwright worker delivered synthetic paste events to the disposable world. The local harness served the candidate JavaScript and CSS in the test browser. Foundry handled the sheets, documents, permissions and uploads. The GM used User Data unless specified. The Player check used a second login.
+
+Starting at `6f96f7c`, the ordered changes were [#18](https://github.com/sayhiben/foundry-paste-eater/issues/18) `fd446d7`, [#36](https://github.com/sayhiben/foundry-paste-eater/issues/36) `6d45e23`, [#26](https://github.com/sayhiben/foundry-paste-eater/issues/26) `60446d9`, [#28](https://github.com/sayhiben/foundry-paste-eater/issues/28) `171b4c5`, [#29](https://github.com/sayhiben/foundry-paste-eater/issues/29) `562ef70` and `2d62570`, [#22](https://github.com/sayhiben/foundry-paste-eater/issues/22) `0fd2da4`, [#31](https://github.com/sayhiben/foundry-paste-eater/issues/31) `6d2d165`, [#23](https://github.com/sayhiben/foundry-paste-eater/issues/23) `4845062`, [#25](https://github.com/sayhiben/foundry-paste-eater/issues/25) `089e19f`, [#34](https://github.com/sayhiben/foundry-paste-eater/issues/34) `f7a8781`. The shared runtime at `f7a8781` had SHA-256 prefix `5b06b8075b05`. All 1,388 unit tests in 41 files passed, with 99.80% statement, 100% function and 90.49% branch coverage. Lint, type checking, bundle parity, inventory validation, diff checks and packaging through Git Bash passed.
+
+**21 distinct live checks passed**, counting each case once after corrections. The builds below were tested as the changes accumulated. Later directory changes did not alter earlier field or editor implementations.
+
+| Target and capture | Revision | Result |
+| --- | --- | --- |
+| [AU01, CH01](review/target-18.png) | fd446d7, f7a8781 | Saved only the canvas audio exception. After reload two WAV pastes created two looping sounds and no post. A first assertion compared an encoded path to a raw name. Comparing new sound IDs fixed that test. |
+| EX01 | 171b4c5 | A test system registration on an editable Scene sheet staged a PNG. Teardown left the next paste alone. |
+| [AR02, AR03](review/target-26.png) | 171b4c5, f7a8781 | Canceled and then confirmed a synthetic Actor portrait change. Base Actor, prototype and placed Token artwork stayed intact. The repeat used a short fictional name for the capture. |
+| [AR08, AR09, CT01](review/target-28.png) | 171b4c5 | Three cases checked placed Token image cancellation and WebM save, a staged tracker marker and an Actor-type override cancellation. |
+| [SC10, SC12, SC14, CA15](review/target-29.png) | 2d62570 with the picker changes, f7a8781 | Four checks saved only the intended artwork and staged two Drawing fills until Apply. Foundry serialized an unset door sound as an empty value. Retested with a configured sound and confirmed it stayed unchanged. |
+| [FS01, FS04](review/target-22.png) | 0fd2da4 | Two checks. A focused grid selected PNG, WebM, WAV and PDF in User Data without submitting the parent. With the default still on User Data a focused S3 picker wrote one PNG. Object type and size matched. The test verified its previously empty prefix was empty after cleanup. |
+| [SC11](review/target-31.png) | 6d2d165, f7a8781 | Rejected a different parent, canceled a full page reference, then saved a relative link without creating a Note. |
+| [ED02, JO04](review/target-23.png) and [JO02](review/target-25.png) | 089e19f with directory changes | Four checks. Inserted and undid audio and video links, saved and reopened a PDF link, then checked a separate WAV page in the second category with the same readers. Neighboring Journal media sources and Insert Image kept their normal save boundaries. |
+| [DI01–03](review/target-34.png) | f7a8781 | Three checks. The first Scene had dimensions but no background. Setting the initial Level fixed it. The system's only Item type was filtered out. Accepting the sole base type fixed that case. A canceled review wrote nothing. Verified a 512 × 512 inactive Scene, one Actor and one Item in their intended destinations. |
+| Player, AU01 and AR02 | f7a8781 | A separate local scenario confirmed the canvas loop setting and unchanged chat prompt. The Player lacked Scene update rights and two pastes created no sounds. Confirming an owned Actor portrait updated the portrait and preserved prototype art. |
+
+**Still open for verification.** No physical keyboard, OS menu, mobile client, other operating system, Foundry 13 or second system was tested in this series. Successful sound creation was exercised as GM. Other pack permissions, specialist picker formats, concurrent editor changes and package conflicts have unit coverage. Direct storage beyond the tested User Data and S3 paths remains unverified.
+
 ## Clipboard budget and canvas link retest
 
 **28 December 2026 · Windows · Chrome 159.0.8154.113 · Foundry 14.371 · Universal Tabletop 1.2.1 · GM · User Data.** Both findings were reproduced before the fixes. The retest used the same disposable world and local module routing as the [original series](#attachment-and-targeting-series). Only the harness routed assets locally. The candidate JS bundle had SHA-256 prefix `121489d7b9e7`. The direct clipboard read was stubbed and the browser paste events were synthetic. Physical clipboard gestures remain pending.
