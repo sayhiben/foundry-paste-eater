@@ -150,7 +150,7 @@ Direct clipboard access can require HTTPS or localhost and browser permission. T
 - **Audio** includes MP3, OGG, WAV, AAC, FLAC, M4A, MIDI, Opus and audio WebM.
 - **Documents** include PDF files, direct PDF links and plain text for canvas notes.
 
-Foundry, the browser and the clipboard source determine what can actually be decoded. A paste handles a single result. Copy one file at a time, especially when a web page supplies both an image and a link.
+Foundry, the browser and the clipboard source determine what can actually be decoded. If several pasted files fit the target, choose one by name and type or cancel before upload. Chat drops use the same choice. One compatible file goes straight to the usual workflow. A browser image with alternate formats counts once.
 
 Ordinary page links follow text handling. In **Public chat web links**, GMs can opt into **Ask before checking** or **Check approved hosts** for an empty public editor. List exact HTTPS hostnames in **Approved public link hosts**. A successful check posts a compatible image or video. A page stays editable. No provider or preview service is used.
 

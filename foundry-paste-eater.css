@@ -124,6 +124,51 @@
   outline-offset: 2px;
 }
 
+.foundry-paste-eater-file-choice[open] {
+  display: grid;
+  gap: 1rem;
+  width: min(28rem, 94vw);
+  max-height: 85vh;
+  padding: 1.25rem;
+  margin: auto;
+  overflow: auto;
+  pointer-events: auto;
+  color: var(--color-text-primary, CanvasText);
+  background: var(--color-bg-option, Canvas);
+  border: 1px solid var(--color-border-light-primary, currentColor);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px #0007;
+}
+
+.foundry-paste-eater-file-choice::backdrop {
+  background: #0f0a08a8;
+}
+
+.foundry-paste-eater-file-choice h2 {
+  font-size: 1.3rem;
+  margin: 0;
+}
+
+.foundry-paste-eater-file-choice > div {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.foundry-paste-eater-file-choice button {
+  min-height: 2.75rem;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+  padding: 0.6rem;
+}
+
+.foundry-paste-eater-file-choice > div button {
+  justify-content: start;
+  text-align: start;
+}
+
 .foundry-paste-eater-scene-paste-prompt {
   position: fixed;
   inset: 0;

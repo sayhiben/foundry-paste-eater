@@ -4,6 +4,8 @@ const {
 } = require("../constants");
 const {_clipboardDescribeFile, _clipboardLog} = require("../diagnostics");
 const {
+  _clipboardHasTypedFile,
+  _clipboardReadClipboardText,
   _clipboardReadClipboardItems,
   _clipboardExtractImageInput,
   _clipboardExtractAudioInput,
@@ -31,71 +33,82 @@ const {
 } = require("./audio-workflows");
 const {_clipboardExecutePasteWorkflow} = require("./workflow-runner");
 const {_clipboardResolvePasteContext} = require("../context");
+const {protectedTransferLink} = require("../storage/link-policy");
+const {_clipboardChooseFile} = require("./file-choice");
 
 async function _clipboardReadSceneInput(options = {}) {
   const items = await _clipboardReadClipboardItems();
-  if (!items?.length || options.isExpired?.()) return {items};
-  const pdf = await _clipboardExtractPdfInput(items);
-  if (pdf) return {kind: "pdf", input: pdf};
-  const audio = await _clipboardExtractAudioInput(items, {
-    explicitAudioContext: Boolean(options.explicitAudioContext || canvas?.activeLayer === canvas?.sounds),
-  });
-  if (audio) return {kind: "audio", input: audio};
-  return {kind: "media", input: await _clipboardExtractImageInput(items), items};
+  const choices = [];
+  const explicitAudioContext = Boolean(options.explicitAudioContext || canvas?.activeLayer === canvas?.sounds);
+  const typed = (items || []).filter(item => _clipboardHasTypedFile([item]));
+  const textItems = [];
+  for (const item of typed.length ? typed : items || []) {
+    if (options.isExpired?.()) return {};
+    // Alternate MIME types describe one item. Never pair a link from a
+    // different ClipboardItem with this item's raster or audio representation.
+    const cache = new Map();
+    const group = [{types: item.types, getType(type) {
+      if (!cache.has(type)) cache.set(type, item.getType(type));
+      return cache.get(type);
+    }}];
+    try {
+      const data = {
+        "text/plain": await _clipboardReadClipboardText(group, "text/plain"),
+        "text/uri-list": await _clipboardReadClipboardText(group, "text/uri-list"),
+      };
+      if (protectedTransferLink({getData: type => data[type]})) continue;
+      const pdf = await _clipboardExtractPdfInput(group);
+      const audio = !pdf && await _clipboardExtractAudioInput(group, {explicitAudioContext});
+      const input = pdf || audio || await _clipboardExtractImageInput(group);
+      if (input) choices.push({kind: pdf ? "pdf" : audio ? "audio" : "media", input});
+      else if (!typed.length) textItems.push(...group);
+    } catch {
+      // A denied virtual item must not prevent reading a later real file.
+      continue;
+    }
+  }
+  const files = choices.filter(({input}) => input.blob || input.fallbackBlob);
+  const candidates = files.length ? files : choices;
+  if (candidates.length > 1) return {choices: candidates};
+  return candidates[0] || {items, textItems};
 }
 
-async function _clipboardReadAndPasteImage(options = {}) {
-  const {kind, input, items} = await _clipboardReadSceneInput(options);
-  if (!input) {
+function _clipboardReadAndPasteImage(options = {}) {
+  return _clipboardReadAndPasteClipboardContent({...options, mediaOnly: true});
+}
+
+async function _clipboardReadAndPasteClipboardContent(options = {}) {
+  const context = options.context || _clipboardResolvePasteContext(options.contextOptions);
+  const result = await _clipboardReadSceneInput(options);
+  const selected = result.choices ? await _clipboardChooseFile(result.choices, {context}) : result;
+  if (!selected) return false;
+  const {kind, input, items} = selected;
+  const captured = {...options, context};
+  if (kind === "pdf") return options.handlePdfInput ? options.handlePdfInput(input) : _clipboardHandleCanvasPdfInput(input, captured);
+  if (kind === "audio") return options.handleAudioInput ? options.handleAudioInput(input) : _clipboardHandleCanvasAudioInput(input, captured);
+  if (input) {
+    if (options.handleImageInput) return options.handleImageInput(input);
+    if (options.handleImageBlob) {
+      const blob = await require("../storage")._clipboardResolveImageInputBlob(input);
+      if (!blob) return false;
+      return options.handleImageBlob(blob);
+    }
+    return options.mediaOnly ? _clipboardHandleImageInput(input, captured) : _clipboardHandleImageInputWithTextFallback(input, captured);
+  }
+  if (options.mediaOnly) {
     if (options.notifyNoImage) ui.notifications.warn(items?.length
       ? "Foundry Paste Eater: No supported media, PDF, audio, or direct URL was found in the clipboard."
       : "Foundry Paste Eater: No clipboard media, PDF, or audio was available.");
     return false;
   }
-  if (kind === "pdf") return options.handlePdfInput ? options.handlePdfInput(input) : _clipboardHandleCanvasPdfInput(input, options);
-  if (kind === "audio") return options.handleAudioInput ? options.handleAudioInput(input) : _clipboardHandleCanvasAudioInput(input, options);
-  const imageInput = input;
-  if (options.handleImageInput) return options.handleImageInput(imageInput);
-  if (options.handleImageBlob) {
-    const blob = await require("../storage")._clipboardResolveImageInputBlob(imageInput);
-    if (!blob) return false;
-    return options.handleImageBlob(blob);
-  }
-
-  return _clipboardHandleImageInput(imageInput, options);
-}
-
-async function _clipboardReadAndPasteClipboardContent(options = {}) {
-  const clipItems = await _clipboardReadClipboardItems();
-  if (!clipItems?.length) {
+  if (!items?.length) {
     if (options.notifyNoContent) ui.notifications.warn("Foundry Paste Eater: No clipboard data was available.");
     return false;
   }
-
-  const pdfInput = await _clipboardExtractPdfInput(clipItems);
-  if (pdfInput) {
-    if (options.handlePdfInput) return options.handlePdfInput(pdfInput);
-    return _clipboardHandleCanvasPdfInput(pdfInput, options);
-  }
-
-  const audioInput = await _clipboardExtractAudioInput(clipItems, {
-    explicitAudioContext: Boolean(options.explicitAudioContext || canvas?.activeLayer === canvas?.sounds),
-  });
-  if (audioInput) {
-    if (options.handleAudioInput) return options.handleAudioInput(audioInput);
-    return _clipboardHandleCanvasAudioInput(audioInput, options);
-  }
-
-  const mediaInput = await _clipboardExtractImageInput(clipItems);
-  if (mediaInput) {
-    if (options.handleImageInput) return options.handleImageInput(mediaInput);
-    return _clipboardHandleImageInputWithTextFallback(mediaInput, options);
-  }
-
-  const textInput = await _clipboardExtractTextInput(clipItems);
+  const textInput = await _clipboardExtractTextInput(result.textItems);
   if (textInput) {
     if (options.handleTextInput) return options.handleTextInput(textInput);
-    return _clipboardHandleTextInput(textInput, options);
+    return _clipboardHandleTextInput(textInput, captured);
   }
 
   if (options.notifyNoContent) {

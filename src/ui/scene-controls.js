@@ -11,6 +11,7 @@ const {
   _clipboardExtractAudioInputFromDataTransfer,
   _clipboardExtractPdfInputFromDataTransfer,
 } = require("../clipboard");
+const {protectedTransferLink} = require("../storage/link-policy");
 const {_clipboardLog} = require("../diagnostics");
 const {_clipboardResolvePasteContext} = require("../context");
 const {
@@ -28,6 +29,7 @@ const {
   _clipboardHandleSceneUploadAction,
 } = require("../workflows");
 const {_clipboardConsumePasteEvent} = require("./paste-events");
+const {_clipboardChooseFile, _clipboardTransferChoices} = require("../paste/file-choice");
 
 const CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_ID = "foundry-paste-eater-scene-paste-prompt";
 const CLIPBOARD_IMAGE_SCENE_PASTE_TARGET_ID = "foundry-paste-eater-scene-paste-target";
@@ -129,11 +131,15 @@ const sceneActions = {
   media: {apply: _clipboardHandleImageInput, description: "media"},
 };
 
-async function applyPromptInput(prompt, {kind, input}, context, source) {
-  const {apply, description} = sceneActions[kind];
+async function applyPromptInput(prompt, result, context, source) {
+  const description = sceneActions[result.kind]?.description || "media";
   busyPrompts.add(prompt);
   try {
-    const handled = await _clipboardExecutePasteWorkflow(() => apply(input, {context}), {respectCopiedObjects: false});
+    const handled = await _clipboardExecutePasteWorkflow(async () => {
+      const selected = result.choices ? await _clipboardChooseFile(result.choices, {context}) : result;
+      if (!selected || !_clipboardScenePastePromptIsOpen(prompt) || !_clipboardCanUseScenePasteTool()) return false;
+      return sceneActions[selected.kind].apply(selected.input, {context});
+    }, {respectCopiedObjects: false});
     if (handled) _clipboardCloseScenePastePrompt(prompt);
     else if (_clipboardScenePastePromptIsOpen(prompt)) {
       _clipboardSetScenePastePromptMessage(prompt, source + " did not create " + description + ". Try another file or cancel.");
@@ -153,6 +159,12 @@ function _clipboardOnScenePastePromptPaste(event) {
   if (busyPrompts.has(prompt) || !_clipboardCanUseScenePasteTool()) return;
   const context = _clipboardResolvePasteContext(CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS);
   const data = event.clipboardData;
+  if (protectedTransferLink(data)) {
+    _clipboardSetScenePastePromptMessage(prompt, "This link may be private. Paste the original file or cancel.");
+    return;
+  }
+  const choices = _clipboardTransferChoices(data, {explicitAudioContext: canvas?.activeLayer === canvas?.sounds});
+  if (choices) return applyPromptInput(prompt, {choices}, context, "Paste");
   const pdf = _clipboardExtractPdfInputFromDataTransfer(data);
   if (pdf) return applyPromptInput(prompt, {kind: "pdf", input: pdf}, context, "Paste");
   const audio = _clipboardExtractAudioInputFromDataTransfer(data, {
@@ -293,7 +305,7 @@ async function _clipboardTryScenePastePromptDirectRead(prompt) {
   }
 
   if (!_clipboardScenePastePromptIsOpen(prompt) || busyPrompts.has(prompt) || !_clipboardCanUseScenePasteTool()) return false;
-  if (expired || !result?.input) {
+  if (expired || (!result?.input && !result?.choices)) {
     _clipboardSetScenePastePromptMessage(prompt, _clipboardGetScenePastePromptFallbackMessage(result?.items));
     return false;
   }

@@ -14,7 +14,6 @@ const {
   _clipboardGetFilenameFromUrl,
   _clipboardGetMediaKind,
   _clipboardIsAudioMimeType,
-  _clipboardIsMediaMimeType,
   _clipboardIsMediaFileCandidate,
   _clipboardIsPdfMimeType,
   _clipboardIsSupportedMediaBlob,
@@ -620,12 +619,26 @@ function _clipboardExtractAudioInputFromValues(
 // A different typed file owns the gesture. An HTML or text representation
 // must not route it to a second handler before the file handler sees it.
 function _clipboardHasTypedFile(source) {
-  const supported = type => _clipboardIsMediaMimeType(type) || _clipboardIsAudioMimeType(type) || _clipboardIsPdfMimeType(type);
-  if (Array.isArray(source)) return source.some(item => item.types.some(supported));
+  // Unreadable or unsupported binary formats also own their text alternatives.
+  if (Array.isArray(source)) return source.some(item => item.types.some(type => !/^text\//i.test(type)));
   return Boolean(source?.files?.length || Array.from(source?.items || []).some(item => item.kind === "file"));
 }
 
+// Single-result helpers can safely return one unambiguous item. Workflows
+// which can ask the user to choose call these once per item instead.
+async function extractSingleItem(items, extract, options) {
+  const typed = items.filter(item => _clipboardHasTypedFile([item]));
+  let result = null;
+  for (const item of typed.length ? typed : items) {
+    const input = await extract([item], options);
+    if (result && input) return null;
+    if (input) result = input;
+  }
+  return result;
+}
+
 async function _clipboardExtractImageInput(clipItems) {
+  if (clipItems?.length > 1) return extractSingleItem(clipItems, _clipboardExtractImageInput);
   const blob = await _clipboardExtractImageBlob(clipItems);
   if (!blob && _clipboardHasTypedFile(clipItems)) return null;
   return _clipboardExtractImageInputFromValues({
@@ -642,6 +655,7 @@ async function _clipboardExtractImageInput(clipItems) {
 }
 
 async function _clipboardExtractAudioInput(clipItems, {explicitAudioContext = false} = {}) {
+  if (clipItems?.length > 1) return extractSingleItem(clipItems, _clipboardExtractAudioInput, {explicitAudioContext});
   const blob = await _clipboardExtractAudioBlob(clipItems, {explicitAudioContext});
   if (!blob && _clipboardHasTypedFile(clipItems)) return null;
   return _clipboardExtractAudioInputFromValues({
@@ -659,6 +673,7 @@ async function _clipboardExtractAudioInput(clipItems, {explicitAudioContext = fa
 }
 
 async function _clipboardExtractPdfInput(clipItems) {
+  if (clipItems?.length > 1) return extractSingleItem(clipItems, _clipboardExtractPdfInput);
   const blob = await _clipboardExtractPdfBlob(clipItems);
   if (!blob && _clipboardHasTypedFile(clipItems)) return null;
   return _clipboardExtractPdfInputFromValues({
@@ -775,7 +790,8 @@ function _clipboardIsLocalPath(text) {
 }
 
 function _clipboardHasShellMetadata(source) {
-  return Array.from(source?.types || []).some(type => /gnome-copied-files|filepromise|filegroupdescriptor/i.test(type));
+  return Array.from(source?.types || []).some(type => /gnome-copied-files|filepromise|filegroupdescriptor/i.test(type) ||
+    (type === "Files" && !source.files?.length));
 }
 
 // Shell metadata is neither a URL to fetch nor text to publish on the scene.
@@ -799,9 +815,14 @@ function _clipboardExtractTextInputFromDataTransfer(dataTransfer) {
 function _clipboardExtractImageInputFromDataTransfer(dataTransfer) {
   const blob = _clipboardExtractImageBlobFromDataTransfer(dataTransfer);
   if (!blob && _clipboardHasTypedFile(dataTransfer)) return null;
+  const text = _clipboardTransferText(dataTransfer);
+  // A bare string beside a file has no source association in DataTransfer.
+  // Only an actual HTML media element identifies a rasterized web copy.
+  if (blob && !_clipboardIsTextSelection(text) &&
+      !/<(?:img|video|source)\b/i.test(text.html || "")) return {blob};
   return _clipboardExtractImageInputFromValues({
     blob,
-    ..._clipboardTransferText(dataTransfer),
+    ...text,
   }, {
     blobMessage: "Resolved media input from paste/drop file data",
     uriListMessage: "Resolved media input from paste/drop uri-list",
@@ -940,6 +961,7 @@ function _clipboardInsertTextAtTarget(target, text) {
 }
 
 module.exports = {
+  _clipboardHasTypedFile,
   _clipboardReadClipboardItems,
   _clipboardExtractImageBlob,
   _clipboardExtractPdfBlob,
