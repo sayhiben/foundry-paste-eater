@@ -14,7 +14,7 @@ const {
   _clipboardCanUseScenePasteTool,
   _clipboardCanUseSceneUploadTool,
 } = require("../settings");
-const {_clipboardIsAudioBlob, _clipboardIsPdfBlob} = require("../media");
+const {_clipboardIsAudioBlob, _clipboardIsPdfBlob, _clipboardIsSupportedMediaBlob} = require("../media");
 const {
   _clipboardHandleImageInput,
   _clipboardHandleImageInputWithTextFallback,
@@ -193,6 +193,9 @@ async function _clipboardChooseAndHandleMediaFile({emptyMessage, selectedMessage
   }
 
   _clipboardLog("info", selectedMessage, _clipboardDescribeFile(file));
+  if (!_clipboardIsPdfBlob(file) && !_clipboardIsAudioBlob(file, {explicitAudioContext: true}) && !_clipboardIsSupportedMediaBlob(file)) {
+    throw new Error("Unsupported file. Choose an image, video, PDF or supported audio recording.");
+  }
   return handler(file);
 }
 

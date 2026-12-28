@@ -1383,6 +1383,7 @@ var FoundryPasteEaterRuntime = (() => {
         return normalized;
       }
       function _clipboardGetFileExtension(blob) {
+        if (_clipboardNormalizeMimeType(blob?.type) === "video/webm") return "webm";
         if (blob instanceof File && blob.name.includes(".")) {
           const extension = blob.name.split(".").pop().toLowerCase();
           return _clipboardNormalizeAudioExtension(extension) || extension;
@@ -1470,18 +1471,24 @@ var FoundryPasteEaterRuntime = (() => {
       function _clipboardIsMediaMimeType(mimeType) {
         return _clipboardIsImageMimeType(mimeType) || _clipboardIsVideoMimeType(mimeType);
       }
+      function _clipboardDeclaredType(blob, hint) {
+        const type = _clipboardNormalizeMimeType(blob?.type);
+        return type && type !== "application/octet-stream" ? type : _clipboardNormalizeMimeType(hint);
+      }
       function _clipboardGetMediaKind({ blob, filename, mimeType, src } = {}) {
-        const normalizedMimeType = _clipboardNormalizeMimeType(mimeType || blob?.type);
+        const normalizedMimeType = _clipboardDeclaredType(blob, mimeType);
         if (_clipboardIsVideoMimeType(normalizedMimeType)) return "video";
         if (_clipboardIsImageMimeType(normalizedMimeType)) return "image";
+        if (_clipboardIsAudioMimeType(normalizedMimeType) || _clipboardIsPdfMimeType(normalizedMimeType)) return null;
         const candidate = filename || (src ? _clipboardGetFilenameFromUrl(src) || src : "");
         if (_clipboardLooksLikeVideoFilename(candidate)) return "video";
         if (_clipboardLooksLikeImageFilename(candidate)) return "image";
         return null;
       }
       function _clipboardGetAudioKind({ blob, filename, mimeType, src, explicitAudioContext = false } = {}) {
-        const normalizedMimeType = _clipboardNormalizeMimeType(mimeType || blob?.type);
+        const normalizedMimeType = _clipboardDeclaredType(blob, mimeType);
         if (_clipboardIsAudioMimeType(normalizedMimeType)) return "audio";
+        if (_clipboardIsMediaMimeType(normalizedMimeType) || _clipboardIsPdfMimeType(normalizedMimeType)) return null;
         const candidate = filename || blob?.name || (src ? _clipboardGetFilenameFromUrl(src) || src : "");
         if (_clipboardLooksLikeAudioFilename(candidate, { explicitAudioContext })) return "audio";
         return null;
@@ -1491,6 +1498,7 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function _clipboardIsPdfBlob(blob, { filename = "", mimeType = "" } = {}) {
         if (!blob) return false;
+        if (_clipboardIsMediaMimeType(blob.type || mimeType) || _clipboardIsAudioMimeType(blob.type || mimeType)) return false;
         return _clipboardIsPdfMimeType(mimeType || blob.type) || _clipboardLooksLikePdfFilename(filename || blob.name);
       }
       function _clipboardIsAudioBlob(blob, { filename = "", mimeType = "", explicitAudioContext = false } = {}) {
@@ -1545,17 +1553,17 @@ var FoundryPasteEaterRuntime = (() => {
         if (!blob || !_clipboardIsAudioBlob(blob, { filename, mimeType, explicitAudioContext })) return null;
         const candidateFilename = filename || (blob instanceof File ? blob.name : "") || "pasted_audio";
         const candidateExtension = _clipboardNormalizeAudioExtension(_clipboardGetFilenameExtension(candidateFilename));
-        const resolvedFilename = CLIPBOARD_IMAGE_AUDIO_EXTENSIONS.has(candidateExtension) ? candidateFilename.replace(/\.(midi)(?=$|[?#])/i, ".mid") : `${candidateFilename.replace(/\.[^./]+$/, "") || "pasted_audio"}.mp3`;
         const normalizedBlobType = _clipboardNormalizeMimeType(blob.type);
-        let resolvedMimeType = _clipboardIsAudioMimeType(normalizedBlobType) ? normalizedBlobType : _clipboardNormalizeMimeType(mimeType);
-        if (!_clipboardIsAudioMimeType(resolvedMimeType)) {
-          resolvedMimeType = _clipboardGetAudioMimeTypeFromFilename(resolvedFilename);
-        }
+        const declared = _clipboardIsAudioMimeType(normalizedBlobType) ? normalizedBlobType : _clipboardNormalizeMimeType(mimeType);
+        const extension = _clipboardIsAudioMimeType(declared) ? _clipboardGetAudioExtensionFromMimeType(declared) : candidateExtension;
+        if (!CLIPBOARD_IMAGE_AUDIO_EXTENSIONS.has(extension)) return null;
+        const resolvedFilename = `${candidateFilename.replace(/\.[^./]+$/, "") || "pasted_audio"}.${extension}`;
+        const resolvedMimeType = _clipboardIsAudioMimeType(declared) ? declared : _clipboardGetAudioMimeTypeFromFilename(resolvedFilename);
         const typedBlob = normalizedBlobType === resolvedMimeType ? blob : new Blob([blob], { type: resolvedMimeType });
         if (blob instanceof File && blob.name === resolvedFilename && normalizedBlobType === resolvedMimeType) {
           return blob;
         }
-        return new File([typedBlob], resolvedFilename, { type: resolvedMimeType });
+        return new File([typedBlob], resolvedFilename, { type: normalizedBlobType === resolvedMimeType ? blob.type : resolvedMimeType });
       }
       function _clipboardGetAudioExtensionFromMimeType(mimeType) {
         switch (_clipboardNormalizeMimeType(mimeType)) {
@@ -5071,7 +5079,7 @@ var FoundryPasteEaterRuntime = (() => {
           if (audioElement.querySelector("img, video")) continue;
           const candidate = audioElement.getAttribute("src") || audioElement.getAttribute("href") || "";
           const url = _clipboardParseSupportedUrl(candidate.trim());
-          if (url && _clipboardLooksLikeAudioUrl(url, { explicitAudioContext })) return url;
+          if (url && _clipboardLooksLikeAudioUrl(url, { explicitAudioContext: explicitAudioContext || Boolean(audioElement.closest("audio")) })) return url;
         }
         return null;
       }
@@ -7861,6 +7869,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardSerializeError
       } = require_diagnostics();
       var {
+        _clipboardCoerceAudioFile,
         _clipboardGetFilenameExtension,
         _clipboardGetFilenameFromUrl,
         _clipboardNormalizeAudioExtension,
@@ -7912,6 +7921,9 @@ var FoundryPasteEaterRuntime = (() => {
         };
       }
       function _clipboardGetAudioFilename(audioInput = {}, blob = null) {
+        const source = blob || audioInput.blob;
+        const file = _clipboardCoerceAudioFile(source, { explicitAudioContext: true });
+        if (file) return file.name;
         const candidate = blob?.name || audioInput.blob?.name || _clipboardGetFilenameFromUrl(audioInput.url) || "Pasted Audio.mp3";
         const extension = _clipboardNormalizeAudioExtension(_clipboardGetFilenameExtension(candidate));
         if (extension) return candidate.replace(/\.(midi)(?=$|[?#])/i, ".mid");
@@ -7963,13 +7975,17 @@ var FoundryPasteEaterRuntime = (() => {
           };
         }
         if (!blob) return null;
+        const audioFile = _clipboardCoerceAudioFile(blob, { explicitAudioContext: true });
+        if (!audioFile || /codecs\s*=/i.test(blob.type) && !document.createElement("audio").canPlayType(blob.type)) {
+          throw new Error("Unsupported audio format. Export the recording as WAV or MP3 and try again.");
+        }
         const destination = _clipboardGetUploadDestination({
           uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_AUDIO
         });
         beforeUpload?.();
         await _clipboardCreateFolderIfMissing(destination);
         beforeUpload?.();
-        const uploadPath = await _clipboardUploadAudioBlob(blob, destination);
+        const uploadPath = await _clipboardUploadAudioBlob(audioFile, destination);
         _clipboardLog("info", "Resolved pasted audio resource", {
           name,
           src: uploadPath,
@@ -8352,7 +8368,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardCanUseScenePasteTool,
         _clipboardCanUseSceneUploadTool
       } = require_settings();
-      var { _clipboardIsAudioBlob, _clipboardIsPdfBlob } = require_media();
+      var { _clipboardIsAudioBlob, _clipboardIsPdfBlob, _clipboardIsSupportedMediaBlob } = require_media();
       var {
         _clipboardHandleImageInput,
         _clipboardHandleImageInputWithTextFallback,
@@ -8506,6 +8522,9 @@ var FoundryPasteEaterRuntime = (() => {
           return false;
         }
         _clipboardLog("info", selectedMessage, _clipboardDescribeFile(file));
+        if (!_clipboardIsPdfBlob(file) && !_clipboardIsAudioBlob(file, { explicitAudioContext: true }) && !_clipboardIsSupportedMediaBlob(file)) {
+          throw new Error("Unsupported file. Choose an image, video, PDF or supported audio recording.");
+        }
         return handler(file);
       }
       async function _clipboardOpenUploadPicker() {

@@ -5,6 +5,7 @@ const {
   _clipboardSerializeError,
 } = require("../diagnostics");
 const {
+  _clipboardCoerceAudioFile,
   _clipboardGetFilenameExtension,
   _clipboardGetFilenameFromUrl,
   _clipboardNormalizeAudioExtension,
@@ -59,6 +60,9 @@ function _clipboardDescribeAudioInput(audioInput) {
 }
 
 function _clipboardGetAudioFilename(audioInput = {}, blob = null) {
+  const source = blob || audioInput.blob;
+  const file = _clipboardCoerceAudioFile(source, {explicitAudioContext: true});
+  if (file) return file.name;
   const candidate = blob?.name ||
     audioInput.blob?.name ||
     _clipboardGetFilenameFromUrl(audioInput.url) ||
@@ -130,13 +134,17 @@ async function _clipboardResolveAudioResource(audioInput, {beforeUpload} = {}) {
 
   if (!blob) return null;
 
+  const audioFile = _clipboardCoerceAudioFile(blob, {explicitAudioContext: true});
+  if (!audioFile || (/codecs\s*=/i.test(blob.type) && !document.createElement("audio").canPlayType(blob.type))) {
+    throw new Error("Unsupported audio format. Export the recording as WAV or MP3 and try again.");
+  }
   const destination = _clipboardGetUploadDestination({
     uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_AUDIO,
   });
   beforeUpload?.();
   await _clipboardCreateFolderIfMissing(destination);
   beforeUpload?.();
-  const uploadPath = await _clipboardUploadAudioBlob(blob, destination);
+  const uploadPath = await _clipboardUploadAudioBlob(audioFile, destination);
 
   _clipboardLog("info", "Resolved pasted audio resource", {
     name,

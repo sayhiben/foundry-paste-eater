@@ -231,7 +231,7 @@ function _clipboardExtractAudioUrlFromHtml(html, {explicitAudioContext = false} 
       audioElement.getAttribute("href") ||
       "";
     const url = _clipboardParseSupportedUrl(candidate.trim());
-    if (url && _clipboardLooksLikeAudioUrl(url, {explicitAudioContext})) return url;
+    if (url && _clipboardLooksLikeAudioUrl(url, {explicitAudioContext: explicitAudioContext || Boolean(audioElement.closest("audio"))})) return url;
   }
 
   return null;
