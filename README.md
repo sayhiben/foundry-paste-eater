@@ -156,6 +156,12 @@ For a turn marker, choose **Custom** and paste into the marker source. Save the 
 
 In Foundry 14, Scene configuration shows the viewed Level for the open Scene and the initial Level otherwise. Open a specific Level to edit its own artwork. Use the texture picker in the configuration sheet, even if a different Tile is selected. GIF textures use a still PNG. Paste a self-contained 2D BASIS or KTX2 file into a Scene, Level or Tile texture picker only when Foundry offers the format and the client can decode it. Use PNG for a Token, portrait or unsupported client.
 
+## Paste into the File Picker
+
+In a writable Foundry 14 File Picker, open the destination folder. Click inside the file list or tab to it, then paste a file. Choose one if several fit. Paste Eater uploads to that folder and selects the result. **Select File** and your form's **Save** stay separate. Search, path text, folder choosers and read-only sources keep their usual behavior.
+
+Use a matching picker for images, video, recordings or PDFs. Typed pickers also support UTF-8 TXT, Markdown, CSV, TSV, JSON and simple XML, browser-decodable fonts, standalone GLB or OBJ, and supported 2D compressed textures. Models with sidecars need a different workflow. Paste Eater never imports a document from these files or follows a local path copied as text.
+
 ## When the browser cannot read the clipboard
 
 Look for two buttons on the **Tokens**, **Tiles** and **Sounds** toolbars. They accept images, video, PDFs and audio, skip plain text and bypass Foundry's copied-object buffer.

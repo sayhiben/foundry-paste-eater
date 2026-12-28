@@ -61,6 +61,10 @@ function compatible({kind, input}, {owner, context}) {
 
 async function _clipboardChooseFile(choices, destination) {
   const enabled = choices.filter(choice => compatible(choice, destination));
+  return chooseOneFile(choices, enabled, destination.owner?.target?.ownerDocument || document);
+}
+
+function chooseOneFile(choices, enabled, doc) {
   if (!enabled.length) {
     ui.notifications.warn("No clipboard file fits this target. Choose a compatible file and try again.");
     return null;
@@ -68,7 +72,6 @@ async function _clipboardChooseFile(choices, destination) {
   if (enabled.length === 1) return enabled[0];
 
   // Use the originating window. Keep filenames local and render them as text.
-  const doc = destination.owner?.target.ownerDocument || document;
   const dialog = doc.createElement("dialog");
   dialog.className = "foundry-paste-eater-file-choice";
   dialog.setAttribute("aria-label", "Choose one file to paste");
@@ -105,4 +108,4 @@ async function _clipboardChooseFile(choices, destination) {
   });
 }
 
-module.exports = {_clipboardTransferChoices, _clipboardChooseFile, fileChoice, compatible};
+module.exports = {_clipboardTransferChoices, _clipboardChooseFile, fileChoice, compatible, chooseOneFile};

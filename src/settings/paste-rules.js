@@ -11,6 +11,7 @@ const targets = {
   Note: ["Selected Note", ["image", "text", "pdf"], "Icon or linked Journal page"],
   chat: ["Chat composer", ["image", "video", "pdf", "audio"], "Media card with draft and whisper checks"],
   field: ["Focused media field", ["image", "video", "pdf", "audio"], "Compatible editable source only"],
+  picker: ["File Picker", ["image", "video", "audio", "pdf", "text", "font", "graphics", "texture"], "Upload to the focused grid"],
   playlist: ["Playlist", ["audio"], "Track changes still need confirmation"],
 };
 const labels = {
