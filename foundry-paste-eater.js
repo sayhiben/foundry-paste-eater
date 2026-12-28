@@ -4441,6 +4441,78 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/ui/target-registry.js
+  var require_target_registry = __commonJS({
+    "src/ui/target-registry.js"(exports, module) {
+      var { CLIPBOARD_IMAGE_MODULE_ID } = require_constants();
+      var { readPasteRules } = require_paste_rules();
+      var bindings = /* @__PURE__ */ new WeakMap();
+      var identifier = /^[\w.-]{1,100}$/;
+      var supported = /* @__PURE__ */ new Set(["image", "video", "pdf", "audio", "texture"]);
+      function registerPasteTarget(config) {
+        const { packageId, application, documentType, element, field, kinds } = config;
+        const doc = application?.document ?? application?.object;
+        if (!element?.ownerDocument || !doc || doc.documentName !== documentType || ![packageId, field, documentType].every((id) => typeof id === "string" && identifier.test(id)) || !Array.isArray(kinds) || !kinds.length || !kinds.every((kind) => supported.has(kind)) || !["canEdit", "preview", "apply", "cancel"].every((name) => typeof config[name] === "function")) {
+          throw new TypeError("A paste target requires an exact field, document, supported kinds and lifecycle callbacks.");
+        }
+        const entries = bindings.get(element) || /* @__PURE__ */ new Map();
+        const key = [documentType, application.constructor.name, field].join("/");
+        const entry = { ...config, doc, key, kinds: [...kinds] };
+        entries.set(packageId, entry);
+        bindings.set(element, entries);
+        return () => {
+          if (entries.get(packageId) === entry) entries.delete(packageId);
+        };
+      }
+      function active(entry) {
+        const { element, application: app, documentType, doc, packageId } = entry;
+        const root = app.element?.nodeType === 1 ? app.element : app.element?.[0];
+        const control = element.getRootNode()?.host || element;
+        return (game.system?.id === packageId || game.modules?.get(packageId)?.active) && root?.isConnected && root.contains(control) && element.isConnected && !element.ownerDocument.defaultView?.closed && !entry.readOnly && app.isEditable !== false && !control.closest("[hidden], [inert], :disabled, [readonly], [aria-disabled=true], [aria-readonly=true]") && !element.matches(":disabled, [readonly]") && (app.document ?? app.object) === doc && doc.documentName === documentType && !doc.compendium?.locked && !doc.pack?.locked && doc.canUserModify?.(game.user, "update") === true;
+      }
+      function candidates(element) {
+        const entries = bindings.get(element);
+        try {
+          return entries ? [...entries.values()].filter(active) : [];
+        } catch {
+          return [];
+        }
+      }
+      function resolveRegistration(element, kind, { offer = false } = {}) {
+        const matches = candidates(element).filter((entry) => entry.kinds.includes(kind));
+        if (matches.length < 2) return matches[0];
+        const { key } = matches[0];
+        if (matches.some((entry) => entry.key !== key)) return null;
+        const pref = "adapter/" + key + "/" + kind;
+        const rules = readPasteRules();
+        const chosen = matches.find((entry) => entry.packageId === rules[pref]);
+        if (chosen || !offer || !game.user.isGM) return chosen;
+        const buttons = { cancel: { label: "Keep native paste" } };
+        matches.forEach(({ packageId }, index) => {
+          buttons["choice" + index] = {
+            label: packageId,
+            callback: async () => {
+              if (game.user.isGM) await game.settings.set(
+                CLIPBOARD_IMAGE_MODULE_ID,
+                "paste-rules",
+                JSON.stringify({ ...readPasteRules(), [pref]: packageId })
+              );
+            }
+          };
+        });
+        const DialogConstructor = Reflect.get(globalThis, "Dialog");
+        new DialogConstructor({
+          title: "Choose a paste handler",
+          content: "<p>Several packages support this field. Choose a world default for future pastes here, then paste again.</p>",
+          buttons,
+          default: "cancel"
+        }).render(true);
+        return null;
+      }
+      module.exports = { registerPasteTarget, candidates, resolveRegistration };
+    }
+  });
+
   // src/support/api.js
   var require_api = __commonJS({
     "src/support/api.js"(exports, module) {
@@ -4450,6 +4522,7 @@ var FoundryPasteEaterRuntime = (() => {
       var { _clipboardCollectMediaAuditReport } = require_media_audit();
       function _clipboardCreateRuntimeApi() {
         return Object.freeze({
+          registerPasteTarget: require_target_registry().registerPasteTarget,
           getReadinessReport: () => _clipboardGetReadinessReport(),
           collectSupportBundle: () => _clipboardCollectSupportBundle(),
           collectMediaAuditReport: () => _clipboardCollectMediaAuditReport()
@@ -11482,6 +11555,74 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/ui/target-files.js
+  var require_target_files = __commonJS({
+    "src/ui/target-files.js"(exports, module) {
+      var { resolveRegistration } = require_target_registry();
+      var { _clipboardGetMediaKind, _clipboardGetAudioKind, _clipboardIsPdfMimeType } = require_media();
+      var { _clipboardGetTransferFile, _clipboardReadDataTransferText } = require_clipboard();
+      var { _clipboardCanUseCanvasMedia, explainPasteRule } = require_settings();
+      var { _clipboardHasPasteConflict, _clipboardExecutePasteWorkflow } = require_workflow_runner();
+      var {
+        _clipboardHasCoreFileUploadPermissions,
+        _clipboardGetUploadDestination,
+        _clipboardCreateFolderIfMissing,
+        _clipboardUploadBlob
+      } = require_storage();
+      var { textureExtension, compatibleFormat } = require_media_capabilities();
+      var { verifyLocalFile } = require_media_response();
+      var { prepareVisualFile } = require_svg2();
+      function writable(entry, kind) {
+        try {
+          return _clipboardCanUseCanvasMedia() && _clipboardHasCoreFileUploadPermissions() && explainPasteRule("field", kind === "texture" ? "image" : kind).action !== "native" && resolveRegistration(entry.element, kind) === entry && entry.canEdit() === true;
+        } catch {
+          return false;
+        }
+      }
+      async function applyFile(entry, file, kind, expected) {
+        const { element } = entry;
+        const original = element.value ?? element.innerHTML;
+        const current = () => writable(entry, kind) && (element.value ?? element.innerHTML) === original;
+        let applied = false;
+        try {
+          const blob = expected === "media" ? await prepareVisualFile(file) : await verifyLocalFile(file, expected);
+          if (!blob || !current()) return false;
+          if (await entry.preview({ kind, type: blob.type, size: blob.size }) !== true || !current()) return false;
+          require_budgets().checkOutput(blob);
+          const destination = _clipboardGetUploadDestination({ uploadContext: "document-art" });
+          await _clipboardCreateFolderIfMissing(destination);
+          if (!current()) return false;
+          const path = await _clipboardUploadBlob(blob, destination, { expected, coerceMedia: expected === "media" });
+          if (!current()) return false;
+          applied = await entry.apply({ kind, path }) !== false;
+          return applied;
+        } finally {
+          if (!applied) await entry.cancel();
+        }
+      }
+      function pasteRegisteredFile(event, target) {
+        const data = event.clipboardData;
+        const items = Array.from(data?.items || []).filter((item) => item.kind === "file");
+        if (Math.max(data?.files?.length || 0, items.length) !== 1 || ["text/plain", "text/uri-list", "text/html"].some((type) => _clipboardReadDataTransferText(data, type, null) !== "") || _clipboardHasPasteConflict({ respectCopiedObjects: false })) return;
+        const file = data.files?.[0] || _clipboardGetTransferFile(items[0]);
+        if (!file?.size) return;
+        const input = { blob: file, filename: file.name };
+        const kind = textureExtension(input) ? "texture" : _clipboardIsPdfMimeType(file.type) ? "pdf" : _clipboardGetAudioKind(input) ? "audio" : _clipboardGetMediaKind(input);
+        const expected = kind === "pdf" ? "PDF" : ["image", "video"].includes(kind) ? "media" : kind;
+        if (!kind || !compatibleFormat(input, expected)) return;
+        const entry = resolveRegistration(target, kind, { offer: true });
+        if (!entry || !writable(entry, kind)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        void _clipboardExecutePasteWorkflow(
+          () => applyFile(entry, file, kind, expected),
+          { respectCopiedObjects: false, privateChat: true }
+        );
+      }
+      module.exports = { pasteRegisteredFile };
+    }
+  });
+
   // src/ui/paste-events.js
   var require_paste_events = __commonJS({
     "src/ui/paste-events.js"(exports, module) {
@@ -11632,6 +11773,9 @@ var FoundryPasteEaterRuntime = (() => {
             return { target: editor2, isChatTarget: true };
           }
           return null;
+        }
+        if (!target.closest(".ProseMirror, .editor-menu, #chat, [data-keybinding], .macro-command") && target !== _clipboardGetGameRoot() && require_target_registry().candidates(target).length) {
+          return { target, registered: true };
         }
         if (_clipboardIsEditableTarget(target)) return null;
         if (owner === document && target === _clipboardGetGameRoot()) return { target, isCanvasTarget: true };
@@ -11792,6 +11936,7 @@ var FoundryPasteEaterRuntime = (() => {
         if (isCanvasTarget && !_clipboardCanHandleCanvasGesture("unknown")) return;
         if (require_personal_excerpt().hasPersonalTransfer(event.clipboardData)) return;
         if (!require_budgets().allowTransfer(event.clipboardData)) return;
+        if (owner.registered) return require_target_files().pasteRegisteredFile(event, target);
         const isEditableTarget = _clipboardIsEditableTarget(target);
         _clipboardLog("debug", "Received paste event.", {
           targetTagName: target.tagName,

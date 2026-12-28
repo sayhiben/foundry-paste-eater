@@ -158,6 +158,10 @@ function _clipboardResolvePasteTarget(event) {
     return null;
   }
 
+  if (!target.closest(".ProseMirror, .editor-menu, #chat, [data-keybinding], .macro-command") &&
+      target !== _clipboardGetGameRoot() && require("./target-registry").candidates(target).length) {
+    return {target, registered: true};
+  }
   if (_clipboardIsEditableTarget(target)) return null;
   if (owner === document && target === _clipboardGetGameRoot()) return {target, isCanvasTarget: true};
   const panel = target.closest(PLAYLIST_ROOT);
@@ -332,6 +336,7 @@ function _clipboardOnPaste(event) {
   if (isCanvasTarget && !_clipboardCanHandleCanvasGesture("unknown")) return;
   if (require("../paste/personal-excerpt").hasPersonalTransfer(event.clipboardData)) return;
   if (!require("../storage/budgets").allowTransfer(event.clipboardData)) return;
+  if (owner.registered) return require("./target-files").pasteRegisteredFile(event, target);
   const isEditableTarget = _clipboardIsEditableTarget(target);
   _clipboardLog("debug", "Received paste event.", {
     targetTagName: target.tagName,
