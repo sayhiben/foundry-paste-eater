@@ -23,6 +23,7 @@ const {
 const {
   _clipboardNormalizePastedText,
   _clipboardExtractTextFromHtml,
+  _clipboardParseClipboardHtml,
 } = require("./text");
 
 async function _clipboardReadClipboardItems() {
@@ -117,6 +118,7 @@ async function _clipboardReadClipboardText(clipItems, mimeType) {
 
 async function _clipboardExtractTextInput(clipItems) {
   return _clipboardExtractTextInputFromValues({
+    uriList: await _clipboardReadClipboardText(clipItems, "text/uri-list"),
     plainText: await _clipboardReadClipboardText(clipItems, "text/plain"),
     html: await _clipboardReadClipboardText(clipItems, "text/html"),
   });
@@ -197,7 +199,7 @@ function _clipboardExtractAudioUrlFromText(text, {explicitAudioContext = false} 
 function _clipboardExtractImageUrlFromHtml(html) {
   if (!html?.trim()) return null;
 
-  const documentFragment = new DOMParser().parseFromString(html, "text/html");
+  const documentFragment = _clipboardParseClipboardHtml(html);
   const mediaElement = documentFragment.querySelector("img[src], video[src], source[src]");
   return _clipboardParseSupportedUrl(mediaElement?.getAttribute("src")?.trim());
 }
@@ -205,8 +207,9 @@ function _clipboardExtractImageUrlFromHtml(html) {
 function _clipboardExtractPdfUrlFromHtml(html) {
   if (!html?.trim()) return null;
 
-  const documentFragment = new DOMParser().parseFromString(html, "text/html");
+  const documentFragment = _clipboardParseClipboardHtml(html);
   for (const pdfElement of documentFragment.querySelectorAll("a[href], iframe[src], embed[src], object[data]")) {
+    if (pdfElement.querySelector("img, video")) continue;
     const candidate = pdfElement.getAttribute("href") ||
       pdfElement.getAttribute("src") ||
       pdfElement.getAttribute("data") ||
@@ -221,8 +224,9 @@ function _clipboardExtractPdfUrlFromHtml(html) {
 function _clipboardExtractAudioUrlFromHtml(html, {explicitAudioContext = false} = {}) {
   if (!html?.trim()) return null;
 
-  const documentFragment = new DOMParser().parseFromString(html, "text/html");
+  const documentFragment = _clipboardParseClipboardHtml(html);
   for (const audioElement of documentFragment.querySelectorAll("audio[src], audio source[src], a[href]")) {
+    if (audioElement.querySelector("img, video")) continue;
     const candidate = audioElement.getAttribute("src") ||
       audioElement.getAttribute("href") ||
       "";
@@ -453,12 +457,55 @@ function _clipboardCreateLoggedAudioInput(audioInput, message, details = undefin
   return audioInput;
 }
 
-function _clipboardExtractTextInputFromValues({plainText = "", html = ""} = {}) {
-  const normalizedPlainText = _clipboardNormalizePastedText(plainText);
-  if (normalizedPlainText) return {text: normalizedPlainText};
-  if (!html?.trim()) return null;
+// A URI list and HTML often describe the same selection. Check for prose
+// before any individual extractor can promote one link to media.
+function _clipboardIsTextSelection({plainText, html, uriList}) {
+  const urls = new Set(_clipboardUriLines(uriList));
+  if (urls.size > 1) return true;
+  if (!html?.trim() && !urls.size) return false;
 
-  const extractedText = _clipboardExtractTextFromHtml(html);
+  const plain = plainText?.trim();
+  if (plain && !_clipboardExtractImageUrlFromText(plain)) return true;
+  if (plain) urls.add(plain);
+  if (!html?.trim()) return urls.size > 1;
+
+  const fragment = _clipboardParseClipboardHtml(html);
+  const visible = fragment.textContent.trim();
+  // URL-shaped labels still carry meaning as list entries and captions.
+  if (visible && fragment.querySelector("li, figcaption")) return true;
+  if (visible && !_clipboardExtractImageUrlFromText(visible)) return true;
+  if (visible) urls.add(visible);
+  const assets = fragment.querySelectorAll("img[src], video, audio, object[data], embed[src], iframe[src]");
+  if (assets.length > 1) return true;
+  const asset = assets[0];
+  if (asset) {
+    // A copied image can carry its enclosing link as another clipboard flavor.
+    const wrapper = asset.closest("a[href]");
+    if (wrapper && !visible) urls.delete(wrapper.getAttribute("href").trim());
+    const source = asset.getAttribute("src") || asset.getAttribute("data") ||
+      asset.querySelector("source[src]")?.getAttribute("src");
+    if (source?.trim()) urls.add(source.trim());
+  }
+  for (const link of fragment.querySelectorAll("a[href]")) {
+    if (!link.contains(asset || null)) urls.add(link.getAttribute("href").trim());
+  }
+  return urls.size > 1;
+}
+
+function _clipboardUriLines(uriList) {
+  return (uriList || "").split(/\r?\n/).map(line => line.trim())
+    .filter(line => line && !line.startsWith("#"));
+}
+
+function _clipboardExtractTextInputFromValues({plainText = "", html = "", uriList = ""} = {}) {
+  const normalizedPlainText = _clipboardNormalizePastedText(plainText);
+  if (normalizedPlainText && !_clipboardExtractImageUrlFromText(normalizedPlainText)) return {text: normalizedPlainText};
+  const lines = [...new Set(_clipboardUriLines(uriList))];
+  const extractedText = _clipboardExtractTextFromHtml(html) || normalizedPlainText;
+  // HTML and plain text can describe just the first item in a URL selection.
+  if (lines.length > 1 && (!extractedText || lines.includes(extractedText.trim()))) {
+    return {text: lines.join("\n")};
+  }
   return extractedText ? {text: extractedText} : null;
 }
 
@@ -472,6 +519,7 @@ function _clipboardExtractImageInputFromValues(
     details,
   } = {}
 ) {
+  if (_clipboardIsTextSelection({plainText, html, uriList})) return null;
   const urlCandidate = _clipboardGetUrlBackedImageInputCandidate({
     uriList,
     html,
@@ -506,6 +554,7 @@ function _clipboardExtractPdfInputFromValues(
     details,
   } = {}
 ) {
+  if (_clipboardIsTextSelection({plainText, html, uriList})) return null;
   const pdfBlob = _clipboardCoercePdfFile(blob, {
     filename: blob?.name,
     mimeType: blob?.type,
@@ -537,6 +586,7 @@ function _clipboardExtractAudioInputFromValues(
     explicitAudioContext = false,
   } = {}
 ) {
+  if (_clipboardIsTextSelection({plainText, html, uriList})) return null;
   const audioBlob = _clipboardCoerceAudioFile(blob, {
     filename: blob?.name,
     mimeType: blob?.type,
@@ -687,6 +737,7 @@ function _clipboardReadDataTransferText(dataTransfer, mimeType) {
 
 function _clipboardExtractTextInputFromDataTransfer(dataTransfer) {
   return _clipboardExtractTextInputFromValues({
+    uriList: _clipboardReadDataTransferText(dataTransfer, "text/uri-list"),
     plainText: _clipboardReadDataTransferText(dataTransfer, "text/plain"),
     html: _clipboardReadDataTransferText(dataTransfer, "text/html"),
   });

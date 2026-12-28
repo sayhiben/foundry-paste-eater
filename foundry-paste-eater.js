@@ -4752,11 +4752,23 @@ var FoundryPasteEaterRuntime = (() => {
       function _clipboardEscapeHtml(text) {
         return foundry.utils.escapeHTML(text || "");
       }
+      function _clipboardParseClipboardHtml(html) {
+        const template = document.createElement("template");
+        template.innerHTML = html;
+        for (const node of template.content.querySelectorAll("script, style, noscript, title")) node.remove();
+        return template.content;
+      }
       function _clipboardExtractTextFromHtml(html) {
         if (!html?.trim()) return "";
-        const documentFragment = new DOMParser().parseFromString(html, "text/html");
-        const body = documentFragment.body;
-        if (!body) return "";
+        const body = _clipboardParseClipboardHtml(html);
+        const documentFragment = body.ownerDocument;
+        for (const list of body.querySelectorAll("ol")) {
+          let index = list.start;
+          for (const item of list.querySelectorAll(":scope > li")) {
+            if (item.hasAttribute("value")) index = item.value;
+            item.prepend(String(index++) + ". ");
+          }
+        }
         for (const lineBreak of body.querySelectorAll("br")) {
           lineBreak.replaceWith(documentFragment.createTextNode("\n"));
         }
@@ -4881,6 +4893,7 @@ var FoundryPasteEaterRuntime = (() => {
       module.exports = {
         _clipboardNormalizePastedText,
         _clipboardEscapeHtml,
+        _clipboardParseClipboardHtml,
         _clipboardExtractTextFromHtml,
         _clipboardConvertTextToHtml,
         _clipboardGetTextPreview,
@@ -4922,7 +4935,8 @@ var FoundryPasteEaterRuntime = (() => {
       } = require_media();
       var {
         _clipboardNormalizePastedText,
-        _clipboardExtractTextFromHtml
+        _clipboardExtractTextFromHtml,
+        _clipboardParseClipboardHtml
       } = require_text();
       async function _clipboardReadClipboardItems() {
         let clipItems;
@@ -5001,6 +5015,7 @@ var FoundryPasteEaterRuntime = (() => {
       }
       async function _clipboardExtractTextInput(clipItems) {
         return _clipboardExtractTextInputFromValues({
+          uriList: await _clipboardReadClipboardText(clipItems, "text/uri-list"),
           plainText: await _clipboardReadClipboardText(clipItems, "text/plain"),
           html: await _clipboardReadClipboardText(clipItems, "text/html")
         });
@@ -5065,14 +5080,15 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function _clipboardExtractImageUrlFromHtml(html) {
         if (!html?.trim()) return null;
-        const documentFragment = new DOMParser().parseFromString(html, "text/html");
+        const documentFragment = _clipboardParseClipboardHtml(html);
         const mediaElement = documentFragment.querySelector("img[src], video[src], source[src]");
         return _clipboardParseSupportedUrl(mediaElement?.getAttribute("src")?.trim());
       }
       function _clipboardExtractPdfUrlFromHtml(html) {
         if (!html?.trim()) return null;
-        const documentFragment = new DOMParser().parseFromString(html, "text/html");
+        const documentFragment = _clipboardParseClipboardHtml(html);
         for (const pdfElement of documentFragment.querySelectorAll("a[href], iframe[src], embed[src], object[data]")) {
+          if (pdfElement.querySelector("img, video")) continue;
           const candidate = pdfElement.getAttribute("href") || pdfElement.getAttribute("src") || pdfElement.getAttribute("data") || "";
           const url = _clipboardParseSupportedUrl(candidate.trim());
           if (url && _clipboardLooksLikePdfUrl(url)) return url;
@@ -5081,8 +5097,9 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function _clipboardExtractAudioUrlFromHtml(html, { explicitAudioContext = false } = {}) {
         if (!html?.trim()) return null;
-        const documentFragment = new DOMParser().parseFromString(html, "text/html");
+        const documentFragment = _clipboardParseClipboardHtml(html);
         for (const audioElement of documentFragment.querySelectorAll("audio[src], audio source[src], a[href]")) {
+          if (audioElement.querySelector("img, video")) continue;
           const candidate = audioElement.getAttribute("src") || audioElement.getAttribute("href") || "";
           const url = _clipboardParseSupportedUrl(candidate.trim());
           if (url && _clipboardLooksLikeAudioUrl(url, { explicitAudioContext })) return url;
@@ -5272,11 +5289,44 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardLog("debug", message, logDetails);
         return audioInput;
       }
-      function _clipboardExtractTextInputFromValues({ plainText = "", html = "" } = {}) {
+      function _clipboardIsTextSelection({ plainText, html, uriList }) {
+        const urls = new Set(_clipboardUriLines(uriList));
+        if (urls.size > 1) return true;
+        if (!html?.trim() && !urls.size) return false;
+        const plain = plainText?.trim();
+        if (plain && !_clipboardExtractImageUrlFromText(plain)) return true;
+        if (plain) urls.add(plain);
+        if (!html?.trim()) return urls.size > 1;
+        const fragment = _clipboardParseClipboardHtml(html);
+        const visible = fragment.textContent.trim();
+        if (visible && fragment.querySelector("li, figcaption")) return true;
+        if (visible && !_clipboardExtractImageUrlFromText(visible)) return true;
+        if (visible) urls.add(visible);
+        const assets = fragment.querySelectorAll("img[src], video, audio, object[data], embed[src], iframe[src]");
+        if (assets.length > 1) return true;
+        const asset = assets[0];
+        if (asset) {
+          const wrapper = asset.closest("a[href]");
+          if (wrapper && !visible) urls.delete(wrapper.getAttribute("href").trim());
+          const source = asset.getAttribute("src") || asset.getAttribute("data") || asset.querySelector("source[src]")?.getAttribute("src");
+          if (source?.trim()) urls.add(source.trim());
+        }
+        for (const link of fragment.querySelectorAll("a[href]")) {
+          if (!link.contains(asset || null)) urls.add(link.getAttribute("href").trim());
+        }
+        return urls.size > 1;
+      }
+      function _clipboardUriLines(uriList) {
+        return (uriList || "").split(/\r?\n/).map((line) => line.trim()).filter((line) => line && !line.startsWith("#"));
+      }
+      function _clipboardExtractTextInputFromValues({ plainText = "", html = "", uriList = "" } = {}) {
         const normalizedPlainText = _clipboardNormalizePastedText(plainText);
-        if (normalizedPlainText) return { text: normalizedPlainText };
-        if (!html?.trim()) return null;
-        const extractedText = _clipboardExtractTextFromHtml(html);
+        if (normalizedPlainText && !_clipboardExtractImageUrlFromText(normalizedPlainText)) return { text: normalizedPlainText };
+        const lines = [...new Set(_clipboardUriLines(uriList))];
+        const extractedText = _clipboardExtractTextFromHtml(html) || normalizedPlainText;
+        if (lines.length > 1 && (!extractedText || lines.includes(extractedText.trim()))) {
+          return { text: lines.join("\n") };
+        }
         return extractedText ? { text: extractedText } : null;
       }
       function _clipboardExtractImageInputFromValues({ blob = null, uriList = "", html = "", plainText = "" } = {}, {
@@ -5286,6 +5336,7 @@ var FoundryPasteEaterRuntime = (() => {
         plainTextMessage,
         details
       } = {}) {
+        if (_clipboardIsTextSelection({ plainText, html, uriList })) return null;
         const urlCandidate = _clipboardGetUrlBackedImageInputCandidate({
           uriList,
           html,
@@ -5312,6 +5363,7 @@ var FoundryPasteEaterRuntime = (() => {
         plainTextMessage,
         details
       } = {}) {
+        if (_clipboardIsTextSelection({ plainText, html, uriList })) return null;
         const pdfBlob = _clipboardCoercePdfFile(blob, {
           filename: blob?.name,
           mimeType: blob?.type
@@ -5337,6 +5389,7 @@ var FoundryPasteEaterRuntime = (() => {
         details,
         explicitAudioContext = false
       } = {}) {
+        if (_clipboardIsTextSelection({ plainText, html, uriList })) return null;
         const audioBlob = _clipboardCoerceAudioFile(blob, {
           filename: blob?.name,
           mimeType: blob?.type,
@@ -5468,6 +5521,7 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function _clipboardExtractTextInputFromDataTransfer(dataTransfer) {
         return _clipboardExtractTextInputFromValues({
+          uriList: _clipboardReadDataTransferText(dataTransfer, "text/uri-list"),
           plainText: _clipboardReadDataTransferText(dataTransfer, "text/plain"),
           html: _clipboardReadDataTransferText(dataTransfer, "text/html")
         });

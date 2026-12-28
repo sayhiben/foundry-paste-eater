@@ -79,6 +79,8 @@ New canvas and public chat PDF Journals give players **Observer** access. A firs
 
 Click the empty chat editor and paste a screenshot. You can also drop a file into chat or choose **Upload Chat Media, PDF, or Audio**. Images and videos use **Thumbnail** by default. The GM can choose **Full preview** or **Link only**. A PDF card opens its Journal page, as shown in the Cinder Pass example above.
 
+A caption, list or paragraph with embedded file links stays editable. On the canvas the same selection follows the text note setting. A single linked image or bare asset URL still uses the media workflow.
+
 ### Drafts and whispers
 
 With an empty editor, the chat visibility setting at the start of the action determines the audience, even if it changes during upload. With a draft, pasted URLs stay editable. Finish or clear an ordinary draft before posting a file.
