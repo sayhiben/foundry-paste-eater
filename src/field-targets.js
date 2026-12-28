@@ -162,6 +162,7 @@ function _clipboardIsCurrentFieldTarget(targetInfo, resolve) {
     current.initialValue === targetInfo.initialValue && current.level === targetInfo.level &&
     current.prototypeActor === targetInfo.prototypeActor && current.wildcard === targetInfo.wildcard &&
     current.pickerType === targetInfo.pickerType && current.editor === targetInfo.editor &&
+    current.worldSetting === targetInfo.worldSetting && current.marker === targetInfo.marker &&
     current.immediate === targetInfo.immediate && current.originalPortrait === targetInfo.originalPortrait &&
     current.dialog === targetInfo.dialog;
 }
@@ -278,6 +279,11 @@ function _clipboardGetFocusedArtFieldTarget(target = document.activeElement) {
     return portraitTarget(target, app, appRoot);
   }
   if (!_clipboardIsWritableField(target)) return null;
+  const marker = target.closest('file-picker[name$="turnMarker.src"]');
+  if (marker) {
+    const {app, appRoot} = _clipboardGetAppFromElement(target);
+    return require("./paste/turn-markers").turnMarkerTarget(target, marker, app, appRoot);
+  }
   const source = target.closest('file-picker[name="src"]');
   if (source) return journalMediaSource(target, source);
 
@@ -559,7 +565,7 @@ function _clipboardPopulateArtFieldTarget(targetInfo, value, imageInput = null) 
   const updated = _clipboardSetFormFieldValue(targetInfo.field, value, source ? {submitOnChange: true} : targetInfo.app.options?.form);
   if (!updated) return false;
 
-  if (!source) _clipboardUpdateArtFieldPreview(targetInfo, value);
+  if (!source && !targetInfo.marker) _clipboardUpdateArtFieldPreview(targetInfo, value);
   _clipboardLog("info", "Populated a focused document art field from pasted media", {
     documentName: targetInfo.documentName,
     fieldName: targetInfo.fieldName,

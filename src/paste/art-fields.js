@@ -45,7 +45,7 @@ function _clipboardFieldRequiresStaticTexture(fieldName = "") {
 function _clipboardCheckArtField(target, mediaKind, blob, url) {
   const {fieldName, mediaKinds, document: doc, level, prototypeActor} = target;
   if (!_clipboardIsCurrentFieldTarget(target, _clipboardGetFocusedArtFieldTarget) ||
-      !_clipboardCanUseCanvasMedia() || !_clipboardCanUserModifyDocument(doc) ||
+      !_clipboardCanUseCanvasMedia() || (target.worldSetting ? !game.user.isGM : !_clipboardCanUserModifyDocument(doc)) ||
       (prototypeActor && prototypeActor !== doc && !_clipboardCanUserModifyDocument(prototypeActor)) ||
       (level && !_clipboardCanUserModifyDocument(level))) {
     throw new Error(`The focused ${fieldName} field is no longer editable.`);

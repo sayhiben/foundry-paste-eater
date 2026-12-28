@@ -154,8 +154,8 @@ Check the [editor creation hook](https://foundryvtt.com/api/v14/functions/hookEv
 | AR05 | Placed Token texture.src | **L** Image/video picker | **Yes** Real picker matched | I,V – Preserve preview and form state. Leave ring and Actor unchanged. | Paste PNG, WebM, GIF. Cancel and save separately. | [#8][8] [#27][27] |
 | AR06 | Prototype Token texture.src | **L** Own prototype application | **Yes** Stage on the standalone or Actor-prefixed form | I,V – Resolve prototype from its Actor. No live Token fan-out. | Compare wildcard, owner denial and existing placed copies. | [#27][27] |
 | AR07 | Placed or prototype ring.subject.texture | **L** Separate image control | **Yes** Images in the enabled ring field | I – Preserve scale, token art and ring colors. | Test disabled ring, wrong video and hidden tab. | [#27][27] |
-| AR08 | Token or prototype turnMarker.src | **L** Conditional image/video control | **No** Missing marker matcher | I,V – Honor local override versus inherited value. | Verify texture, current turn and inherited default. | [#28][28] |
-| AR09 | Actor type prototype overrides | **L** Type-specific turnMarker.src | **No** Settings owner unmatched | I,V – Edit only enabled type tab, with GM scope. | Save second tab. Check first and new Tokens. | [#28][28] |
+| AR08 | Token or prototype turnMarker.src | **L** Conditional image/video control | **Yes** Custom mode in the active Resources tab | I,V – Honor local override versus inherited value. | Verify texture, current turn and inherited default. | [#28][28] |
+| AR09 | Actor type prototype overrides | **L** Type-specific turnMarker.src | **Yes** Custom mode in the active GM marker subtab | I,V – Edit only enabled type tab, with GM scope. | Save second tab. Check first and new Tokens. | [#28][28] |
 | AR10 | User profile avatar | **L** avatar image picker | **Yes** Editable User image picker | I – Fill only authorized user avatar. Keep linked character. | Player edits self. Reject another user and video. | [#26][26] [#42][42] [#45][45] [#57][57] |
 | AR11 | Linked character selector and embedded relations | **S** Document references or selectors | **No** Missing general UUID matcher | R – Resolve existing compatible references only where editable. | Do not transfer ownership or implicitly import. | [#31][31] [#36][36] |
 
@@ -179,7 +179,7 @@ See [combat](https://foundryvtt.com/article/combat/), [roll tables](https://foun
 
 | ID | Surface | Core | Paste Eater | Proposed behavior | Verify | Issues |
 | --- | --- | --- | --- | --- | --- | --- |
-| CT01 | Combat Tracker settings | **L** Global turnMarker.src picker | **No** Settings field unmatched | I,V – Edit enabled marker only. Keep Token overrides. | Check inherited marker during a turn without advancing. | [#28][28] |
+| CT01 | Combat Tracker settings | **L** Global turnMarker.src picker | **Yes** Enabled GM tracker picker | I,V – Edit enabled marker only. Keep Token overrides. | Check inherited marker during a turn without advancing. | [#28][28] |
 | CT02 | Combatant img | **L** Image picker | **Yes** Editable Combatant image picker | I – Stage encounter portrait only. | Compare Token, Actor and tracker before and after. | [#26][26] |
 | CT03 | Combatant group img | **X** Schema exists, generic sheet in tested system | **Some** Requires an editable group image picker | I – Require a real editable group control. | Reject absent control and read-only group. | [#26][26] [#36][36] |
 | CT04 | Tracker row, initiative, effects or turn controls | **L** Tracker and actions | **Guard** No implicit combat action | * – Keep numeric and command input native. Require explicit configuration. | No roll, combat start or turn advance. | [#19][19] [#28][28] |
