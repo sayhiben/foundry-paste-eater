@@ -161,6 +161,24 @@
   border-inline-start: 3px solid var(--color-warm-2, #935629);
 }
 
+.foundry-paste-eater-draft .excerpt:not([hidden]) {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.foundry-paste-eater-draft .excerpt button {
+  height: auto;
+  justify-content: start;
+  white-space: normal;
+  text-align: start;
+}
+
+.foundry-paste-eater-draft .excerpt textarea {
+  resize: vertical;
+  min-height: 5em;
+  width: 100%;
+}
+
 .foundry-paste-eater-draft input {
   display: block;
   width: 100%;

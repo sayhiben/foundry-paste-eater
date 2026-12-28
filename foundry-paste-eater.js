@@ -5901,6 +5901,101 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/paste/personal-excerpt.js
+  var require_personal_excerpt = __commonJS({
+    "src/paste/personal-excerpt.js"(exports, module) {
+      var { bounded } = require_budgets();
+      var { _clipboardReadDataTransferText } = require_transfer_text();
+      var { _clipboardGetTransferFile } = require_transfer_text();
+      var personalExtensions = ".ics,.ifb,.vcs,.vcf,.vcard,.eml,.msg,.gpx,.kml,.kmz";
+      var maxSource = 64 * 1024;
+      var kinds = /* @__PURE__ */ new Map([
+        ["text/calendar", "calendar"],
+        ["text/x-vcalendar", "calendar"],
+        ["application/ics", "calendar"],
+        ["text/vcard", "contact"],
+        ["text/x-vcard", "contact"],
+        ["text/directory", "contact"],
+        ["message/rfc822", "email"],
+        ["application/vnd.ms-outlook", "message"],
+        ["application/gpx+xml", "route"],
+        ["application/vnd.google-earth.kml+xml", "route"],
+        ["application/vnd.google-earth.kmz", "archive"]
+      ]);
+      function personalType(type) {
+        return kinds.get(String(type).toLowerCase().split(";")[0].trim().replace(/^web /, ""));
+      }
+      var fileKinds = /* @__PURE__ */ new Map([
+        ["ics", "calendar"],
+        ["ifb", "calendar"],
+        ["vcs", "calendar"],
+        ["vcf", "contact"],
+        ["vcard", "contact"],
+        ["eml", "email"],
+        ["msg", "message"],
+        ["gpx", "route"],
+        ["kml", "route"],
+        ["kmz", "archive"]
+      ]);
+      function personalKind(file) {
+        const suffix = file?.name?.match(/\.([^.]+)$/)?.[1].toLowerCase();
+        return personalType(file?.type) || fileKinds.get(suffix);
+      }
+      function hasPersonalTransfer(transfer) {
+        return Array.from(transfer?.types || []).some(personalType) || Array.from(transfer?.files || []).some(personalKind) || Array.from(transfer?.items || []).some((item) => personalType(item.type) || item.kind === "file" && !transfer.files?.length && personalKind(_clipboardGetTransferFile(item)));
+      }
+      function personalFiles(transfer, files) {
+        const selected = files.filter(personalKind);
+        if (selected.length) return selected;
+        return Array.from(transfer.types || []).filter(personalType).map((type) => {
+          const text = _clipboardReadDataTransferText(transfer, type);
+          return new File([text.length <= maxSource ? text : ""], "excerpt", { type });
+        });
+      }
+      function extractFields(kind, text) {
+        const fields = [];
+        function add(label, value) {
+          const clean = value?.replace(/[\p{Cc}\p{Cf}]/gu, " ").trim();
+          if (clean && clean.length <= 160 && !/[<>]|(?:https?|data|mailto):/i.test(clean)) fields.push({ label, value: clean });
+        }
+        if (kind === "calendar" || kind === "contact") {
+          const section = kind === "calendar" ? "VEVENT" : "VCARD";
+          const labels = kind === "calendar" ? /* @__PURE__ */ new Map([["SUMMARY", "Title"], ["DTSTART", "Starts"], ["DTEND", "Ends"]]) : /* @__PURE__ */ new Map([["FN", "Name"], ["NICKNAME", "Nickname"], ["TITLE", "Title"]]);
+          let inside = false;
+          for (const line of text.split(/\r?\n/)) {
+            if (!inside) {
+              inside = line.toUpperCase() === "BEGIN:" + section;
+              continue;
+            }
+            if (/^(?:BEGIN|END):/i.test(line)) break;
+            const match = /^([A-Z]+)(?:;TZID=[\w/+-]+)?:(.*)$/i.exec(line);
+            const key = match?.[1].toUpperCase();
+            if (!labels.has(key)) continue;
+            add(labels.get(key), match[2]);
+            labels.delete(key);
+          }
+        } else if (kind === "email") {
+          const parts = text.split(/\r?\n\r?\n/, 2);
+          if (/^Content-Type:\s*text\/plain(?:;|$)/im.test(parts[0]) && !/^Content-(?:Transfer-Encoding|Disposition):/im.test(parts[0])) {
+            add("Opening line", parts[1]?.split(/\r?\n/)[0]);
+          }
+        } else if (kind === "route" && !/<!/i.test(text)) {
+          add("Route name", /<name>([^<&]{1,160})<\/name>/i.exec(text)?.[1]);
+        }
+        return fields;
+      }
+      async function excerptFields(file, kind) {
+        if (!file.size || file.size > maxSource || kind === "message" || kind === "archive") return [];
+        try {
+          return extractFields(kind, await bounded(() => file.text()));
+        } catch {
+          return [];
+        }
+      }
+      module.exports = { personalExtensions, personalKind, hasPersonalTransfer, personalFiles, excerptFields };
+    }
+  });
+
   // src/clipboard.js
   var require_clipboard = __commonJS({
     "src/clipboard.js"(exports, module) {
@@ -6552,6 +6647,7 @@ var FoundryPasteEaterRuntime = (() => {
         return { plainText, uriList, html: _clipboardReadDataTransferText(dataTransfer, "text/html") };
       }
       function _clipboardExtractTextInputFromDataTransfer(dataTransfer) {
+        if (require_personal_excerpt().hasPersonalTransfer(dataTransfer)) return null;
         if (_clipboardHasTypedFile(dataTransfer) && !Array.from(dataTransfer.files || []).some(_clipboardIsMediaFileCandidate)) return null;
         return _clipboardExtractTextInputFromValues(_clipboardTransferText(dataTransfer));
       }
@@ -9995,6 +10091,7 @@ var FoundryPasteEaterRuntime = (() => {
       }
       async function readSceneItems(options) {
         const items = await _clipboardReadClipboardItems();
+        if (items?.some(require_personal_excerpt().hasPersonalTransfer)) return { items, textItems: [] };
         const { checkBatch } = require_budgets();
         const representations = [];
         let clipboardBytes = checkBatch(representations, items?.length || 0);
@@ -10513,7 +10610,7 @@ var FoundryPasteEaterRuntime = (() => {
         const current = () => currentDraft(target, owner, editor, raw);
         if (!review || !current()) return null;
         function check() {
-          if (!current() || game.user.id !== sender || !_clipboardCanUseChatUploadButton() || JSON.stringify(_clipboardGetChatAudience()) !== originalMode) throw new Error("Draft changed");
+          if (foundry.documents.ChatMessage.canUserCreate?.(game.user) === false || !current() || game.user.id !== sender || !_clipboardCanUseChatUploadButton() || JSON.stringify(_clipboardGetChatAudience()) !== originalMode) throw new Error("Draft changed");
         }
         async function recheck() {
           const latest = await resolveDraft(draft);
@@ -10545,6 +10642,11 @@ var FoundryPasteEaterRuntime = (() => {
       }
       async function sendDraftAttachment(review, attachment, isOpen) {
         const { kind, input } = attachment;
+        if (kind === "excerpt") {
+          await review.recheck();
+          if (!isOpen() || !attachment.excerpt?.trim() || attachment.excerpt.length > 1e3) return false;
+          return publish(review, attachment, captionHtml(attachment.excerpt));
+        }
         const check = () => {
           review.check();
           if (input.blob.type === "image/svg+xml" && require_svg().svgMode() === "ask") throw new Error("SVG choice required");
@@ -10576,6 +10678,9 @@ var FoundryPasteEaterRuntime = (() => {
           await review.recheck();
           check();
         }
+        return publish(review, attachment, card);
+      }
+      async function publish(review, attachment, card) {
         attachment.committed = true;
         const created = await _clipboardSendChatCard({ content: captionHtml(review.caption) + card }, review.audience);
         if (!created) throw new Error("Delivery unconfirmed");
@@ -10594,13 +10699,19 @@ var FoundryPasteEaterRuntime = (() => {
       var { fileChoice, compatible } = require_file_choice();
       var { _clipboardGetTransferFile } = require_clipboard();
       var { protectedTransferLink } = require_link_policy();
+      var { personalExtensions, personalKind, personalFiles, hasPersonalTransfer, excerptFields } = require_personal_excerpt();
       var { checkBatch } = require_budgets();
       var { svgMode } = require_svg();
       var { _clipboardExecutePasteWorkflow } = require_workflow_runner();
       function pasteFiles(transfer) {
-        if (!transfer || protectedTransferLink(transfer)) return [];
+        if (!transfer) return [];
         const items = Array.from(transfer.items || []).filter((item) => item.kind === "file");
-        return items.length > transfer.files.length ? items.map(_clipboardGetTransferFile) : Array.from(transfer.files);
+        const files = items.length > (transfer.files?.length || 0) ? items.map(_clipboardGetTransferFile) : Array.from(transfer.files || []);
+        if (hasPersonalTransfer(transfer)) {
+          if (files.length > 1) return [];
+          return personalFiles(transfer, files);
+        }
+        return protectedTransferLink(transfer) ? [] : files;
       }
       async function openDraftAttachment(target) {
         const review = await captureDraft(target).catch(() => null);
@@ -10617,10 +10728,11 @@ var FoundryPasteEaterRuntime = (() => {
     <h2>Attach to draft</h2>
     <div>Send to <strong></strong></div>
     <blockquote></blockquote>
-    <label>Paste one file here or choose an image, video, PDF or recording.
+    <label>Paste or choose one media file, PDF, contact, event, email or route.
       <input type="file" autofocus>
     </label>
     <div class="attachment-preview" hidden><span></span><button type="button" name="remove">Remove</button></div>
+    <section class="excerpt" hidden></section>
     <small>Files are uploaded only when you send. Anyone with access to storage may still open a private file.</small>
     <div role="status"></div>
     <footer>
@@ -10630,7 +10742,9 @@ var FoundryPasteEaterRuntime = (() => {
         dialog.querySelector("strong").textContent = review.label;
         dialog.querySelector("blockquote").textContent = review.caption || "No caption";
         const picker = dialog.querySelector("input");
-        picker.accept = CLIPBOARD_IMAGE_MEDIA_FILE_ACCEPT;
+        picker.accept = CLIPBOARD_IMAGE_MEDIA_FILE_ACCEPT + "," + personalExtensions;
+        const excerpt = dialog.querySelector(".excerpt");
+        const notice = dialog.querySelector("small");
         const preview = dialog.querySelector(".attachment-preview");
         const remove = dialog.querySelector("[name=remove]");
         const cancel = dialog.querySelector("[name=cancel]");
@@ -10658,10 +10772,51 @@ var FoundryPasteEaterRuntime = (() => {
           } catch {
           }
         }
+        async function stageExcerpt(file, kind) {
+          const choice = { kind: "excerpt" };
+          attachment = choice;
+          preview.hidden = false;
+          preview.querySelector("span").textContent = "Text only \xB7 Original stays on your device";
+          notice.hidden = true;
+          excerpt.hidden = false;
+          send.textContent = "Review excerpt";
+          const fields = await excerptFields(file, kind);
+          if (!dialog.open || attachment !== choice) return;
+          const help = owner.createElement("p");
+          help.textContent = fields.length ? "Choose individual fields or type an excerpt. Check for personal details before sending." : "No supported fields to show. Type an excerpt to share.";
+          const text = owner.createElement("textarea");
+          text.rows = 4;
+          text.maxLength = 1e3;
+          text.placeholder = "Type a short excerpt";
+          text.setAttribute("aria-label", "Excerpt");
+          const update = () => {
+            send.disabled = !text.value.trim() || text.value.length > text.maxLength;
+          };
+          text.addEventListener("input", update);
+          excerpt.append(help);
+          for (const field of fields) {
+            const button = owner.createElement("button");
+            button.type = "button";
+            button.textContent = "+ " + field.label + " \xB7 " + field.value;
+            button.addEventListener("click", () => {
+              const combined = [text.value, field.value].filter(Boolean).join("\n");
+              if (combined.length > text.maxLength) return;
+              text.value = combined;
+              button.disabled = true;
+              update();
+            });
+            excerpt.append(button);
+          }
+          excerpt.append(text);
+        }
         function clear() {
           revokeThumbnail();
           attachment = null;
           picker.value = "";
+          excerpt.hidden = true;
+          excerpt.replaceChildren();
+          notice.hidden = false;
+          send.textContent = "Send together";
           preview.hidden = true;
           preview.querySelector("span").textContent = "";
           status.textContent = "";
@@ -10674,6 +10829,8 @@ var FoundryPasteEaterRuntime = (() => {
             checkBatch(files);
             if (files.length !== 1 || !files[0]) throw new Error();
             const file = files[0];
+            const kind = personalKind(file);
+            if (kind) return void stageExcerpt(file, kind);
             const choice = fileChoice(file, file.type, false);
             if (!compatible(choice, { owner: { isChatTarget: true } })) throw new Error();
             if (choice.input.blob.type === "image/svg+xml" && svgMode() === "ask") {
@@ -10692,6 +10849,7 @@ var FoundryPasteEaterRuntime = (() => {
         remove.addEventListener("click", clear);
         picker.addEventListener("change", () => stage(Array.from(picker.files)));
         dialog.addEventListener("paste", (event) => {
+          if (event.target.matches("textarea")) return;
           if (event.defaultPrevented || event.isComposing || require_paste_events().bypassPaste(owner, event)) return;
           event.preventDefault();
           event.stopPropagation();
@@ -10705,8 +10863,18 @@ var FoundryPasteEaterRuntime = (() => {
           revokeThumbnail();
           dialog.remove();
         }, { once: true });
-        send.addEventListener("click", async () => {
-          if (busy || !attachment || attachment.committed) return;
+        send.addEventListener("click", async (event) => {
+          if (event.detail > 1 || busy || !attachment || attachment.committed) return;
+          if (attachment.kind === "excerpt" && !attachment.excerpt) {
+            const value = excerpt.querySelector("textarea").value.trim();
+            if (!value || value.length > 1e3) return;
+            attachment.excerpt = value;
+            const final = owner.createElement("blockquote");
+            final.textContent = value;
+            excerpt.replaceChildren(final);
+            send.textContent = "Send excerpt";
+            return;
+          }
           busy = picker.disabled = send.disabled = remove.disabled = cancel.disabled = true;
           status.textContent = "Checking the audience and sending\u2026";
           const sent = await _clipboardExecutePasteWorkflow(async () => {
@@ -10719,7 +10887,7 @@ var FoundryPasteEaterRuntime = (() => {
           if (sent) return dialog.close();
           busy = cancel.disabled = false;
           picker.disabled = send.disabled = remove.disabled = Boolean(attachment.committed);
-          status.textContent = attachment.committed ? "Delivery is uncertain. Check chat before sending again." : "Could not send. Check the draft, recipients, permissions and file format. An upload may already exist.";
+          status.textContent = attachment.committed ? "Delivery is uncertain. Check chat before sending again." : attachment.kind === "excerpt" ? "Could not send this excerpt. Check your draft, recipients and permissions." : "Could not send. Check the draft, recipients, permissions and file format. An upload may already exist.";
         });
         owner.body.append(dialog);
         dialog.showModal();
@@ -10824,6 +10992,13 @@ var FoundryPasteEaterRuntime = (() => {
         if (!_clipboardCanUseChatMedia()) return;
         const root = event.currentTarget;
         _clipboardToggleChatDropTarget(root, false);
+        if (require_personal_excerpt().hasPersonalTransfer(event.dataTransfer)) {
+          if (event.dataTransfer.files?.length) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+          return;
+        }
         if (!require_budgets().allowTransfer(event.dataTransfer)) {
           event.preventDefault();
           return;
@@ -11418,6 +11593,7 @@ var FoundryPasteEaterRuntime = (() => {
           return;
         }
         if (isCanvasTarget && !_clipboardCanHandleCanvasGesture("unknown")) return;
+        if (require_personal_excerpt().hasPersonalTransfer(event.clipboardData)) return;
         if (!require_budgets().allowTransfer(event.clipboardData)) return;
         const isEditableTarget = _clipboardIsEditableTarget(target);
         _clipboardLog("debug", "Received paste event.", {
@@ -11784,6 +11960,10 @@ var FoundryPasteEaterRuntime = (() => {
         if (busyPrompts.has(prompt) || !_clipboardCanUseScenePasteTool()) return;
         const context = _clipboardResolvePasteContext(CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS);
         const data = event.clipboardData;
+        if (require_personal_excerpt().hasPersonalTransfer(data)) {
+          _clipboardSetScenePastePromptMessage(prompt, "Use Attach to draft in chat to review a text excerpt.");
+          return;
+        }
         if (!require_budgets().allowTransfer(data)) return;
         if (protectedTransferLink(data)) {
           _clipboardSetScenePastePromptMessage(prompt, "This link may be private. Paste the original file or cancel.");

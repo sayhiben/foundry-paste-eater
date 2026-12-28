@@ -56,7 +56,8 @@ async function captureDraft(target) {
   if (!review || !current()) return null;
 
   function check() {
-    if (!current() || game.user.id !== sender || !_clipboardCanUseChatUploadButton() ||
+    if (foundry.documents.ChatMessage.canUserCreate?.(game.user) === false ||
+        !current() || game.user.id !== sender || !_clipboardCanUseChatUploadButton() ||
         JSON.stringify(_clipboardGetChatAudience()) !== originalMode) throw new Error("Draft changed");
   }
   async function recheck() {
@@ -97,6 +98,11 @@ function verifyJournal({entry, page}, readers, src) {
 // Once create starts, a missing acknowledgement must never trigger a second post.
 async function sendDraftAttachment(review, attachment, isOpen) {
   const {kind, input} = attachment;
+  if (kind === "excerpt") {
+    await review.recheck();
+    if (!isOpen() || !attachment.excerpt?.trim() || attachment.excerpt.length > 1000) return false;
+    return publish(review, attachment, captionHtml(attachment.excerpt));
+  }
   const check = () => {
     review.check();
     if (input.blob.type === "image/svg+xml" && require("../storage/svg").svgMode() === "ask") throw new Error("SVG choice required");
@@ -128,6 +134,10 @@ async function sendDraftAttachment(review, attachment, isOpen) {
     await review.recheck();
     check();
   }
+  return publish(review, attachment, card);
+}
+
+async function publish(review, attachment, card) {
   attachment.committed = true;
   const created = await _clipboardSendChatCard({content: captionHtml(review.caption) + card}, review.audience);
   if (!created) throw new Error("Delivery unconfirmed");

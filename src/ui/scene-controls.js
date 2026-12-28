@@ -165,6 +165,10 @@ function _clipboardOnScenePastePromptPaste(event) {
   if (busyPrompts.has(prompt) || !_clipboardCanUseScenePasteTool()) return;
   const context = _clipboardResolvePasteContext(CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS);
   const data = event.clipboardData;
+  if (require("../paste/personal-excerpt").hasPersonalTransfer(data)) {
+    _clipboardSetScenePastePromptMessage(prompt, "Use Attach to draft in chat to review a text excerpt.");
+    return;
+  }
   if (!require("../storage/budgets").allowTransfer(data)) return;
   if (protectedTransferLink(data)) {
     _clipboardSetScenePastePromptMessage(prompt, "This link may be private. Paste the original file or cancel.");

@@ -279,6 +279,166 @@ describe("CH02–CH06 explicit draft attachments", () => {
     expect(editor.value).toBe(draft);
   });
 
+  describe("FILE15 personal data stays local", () => {
+    const calendar = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:Game night\r\nDTSTART:20300202T184500Z\r\n" +
+      "ATTENDEE:mailto:private@example.invalid\r\nLOCATION:Secret Road\r\nATTACH:https://private.invalid/s.jpg\r\nEND:VEVENT";
+    const contact = "BEGIN:VCARD\nFN:Example Sage\nEMAIL:private@example.invalid\nADR:Secret Road\nPHOTO:https://private.invalid/s.jpg\nEND:VCARD";
+    const email = "From: private@example.invalid\nSubject: Private item\nContent-Type: text/plain\n\nMeet outside\nSecret Road";
+    const route = '<gpx><trk><name>East trail</name><trkpt lat="11.234" lon="51.781"/></trk></gpx>';
+    const privateData = /private@example|Secret Road|private.invalid|11\.234|Private item|confidential\./;
+    function personalFile(extension, source, type = "") {
+      const file = new File([source], "confidential." + extension, {type});
+      file.text = vi.fn(async () => source);
+      return file;
+    }
+
+    it.each([
+      ["ics", calendar, "Game night"], ["vcf", contact, "Example Sage"], ["eml", email, "Meet outside"],
+      ["gpx", route, "East trail"], ["kml", "<kml><name>East trail</name><coordinates>11.234</coordinates></kml>", "East trail"],
+    ])("requires a separate confirmation of an explicit %s field", async (ext, source, value) => {
+      await open();
+      paste([personalFile(ext, source)]);
+      await flush();
+      expect(modal.textContent).not.toMatch(privateData);
+      expect(modal.querySelector("textarea").value).toBe("");
+      expect(control("send").disabled).toBe(true);
+      modal.querySelector(".excerpt button").click();
+      expect(modal.querySelector("textarea").value).toBe(value);
+      await send();
+      expect(modal.querySelector(".excerpt blockquote").textContent).toBe(value);
+      expect(control("send").textContent).toBe("Send excerpt");
+      control("send").dispatchEvent(new MouseEvent("click", {detail: 2}));
+      await flush();
+      expect(modal.querySelector("strong").textContent).toBe(user.name);
+      expectNoWrites();
+      await send();
+      expect(chat.create).toHaveBeenCalledTimes(1);
+      const [message] = chat.create.mock.calls[0];
+      expect(message.content).toBe("<p>Keep this private</p><p>" + value + "</p>");
+      expect(message.whisper).toEqual([user.id]);
+      expect(JSON.stringify(env.api._clipboardGetLogHistory())).not.toMatch(privateData);
+      expect(JSON.stringify(env.api._clipboardGetLogHistory())).not.toContain(value);
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      expect(game.socket.emit).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["msg", "Private item"], ["kmz", "compressed"], ["eml", "Content-Type: text/html\n\n<img src='https://private.invalid'>"],
+      ["vcf", "BEGIN:VCARD\nFN:https://private.invalid\nEND:VCARD"], ["gpx", "<!DOCTYPE gpx><gpx><name>Private item</name></gpx>"],
+      ["ics", "x".repeat(65537)],
+    ])("allows only manual text on unreadable or unsupported %s", async (ext, source) => {
+      await open("");
+      const file = personalFile(ext, source);
+      paste([file]);
+      await flush();
+      if (ext === "msg" || ext === "kmz" || ext === "ics") expect(file.text).not.toHaveBeenCalled();
+      expect(modal.querySelectorAll(".excerpt button")).toHaveLength(0);
+      expect(modal.textContent).not.toMatch(privateData);
+      const manual = modal.querySelector("textarea");
+      const event = new Event("paste", {bubbles: true, cancelable: true});
+      manual.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+      manual.value = "x".repeat(1001);
+      manual.dispatchEvent(new Event("input"));
+      expect(control("send").disabled).toBe(true);
+      manual.value = "<img src=x> [[1d20]]";
+      manual.dispatchEvent(new Event("input"));
+      await send();
+      expectNoWrites();
+      await send();
+      expect(chat.create.mock.calls[0][0].content).toContain("&lt;img src=x&gt;");
+      expect(chat.create.mock.calls[0][0].content).not.toMatch(/<img|\[\[1d20/);
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+    });
+
+    it("recognizes a structured MIME beside a PNG, even when reading fails", async () => {
+      await open();
+      paste([files.image], {"text/calendar": calendar, "text/html": '<img src="https://private.invalid">'});
+      await flush();
+      expect(modal.querySelector("textarea")).not.toBeNull();
+      expect(modal.querySelector("img")).toBeNull();
+      control("cancel").click();
+      expect(editor.value).toBe(draft);
+      expectNoWrites();
+    });
+
+    it("discards a late read and keeps subsequent files independent", async () => {
+      await open();
+      const pending = Promise.withResolvers();
+      const file = personalFile("vcf", contact);
+      file.text.mockReturnValue(pending.promise);
+      paste([file]);
+      control("remove").click();
+      paste([files.image]);
+      pending.resolve(contact);
+      await flush();
+      expect(modal.querySelector("textarea")).toBeNull();
+      expect(modal.textContent).not.toContain("Example Sage");
+      expectNoWrites();
+    });
+
+    it.each(["denied", "audience", "cancel"])("rechecks the audience and role on %s before sending text", async change => {
+      await open();
+      paste([personalFile("ics", calendar)]);
+      await flush();
+      modal.querySelector(".excerpt button").click();
+      await send();
+      if (change === "audience") chat.getWhisperRecipients.mockReturnValue([]);
+      if (change === "denied") chat.canUserCreate = () => false;
+      if (change === "cancel") control("cancel").click();
+      else await send();
+      expectNoWrites();
+      expect(editor.value).toBe(draft);
+    });
+
+    it("does not read ordinary text for a personal record, or scan a QR image", async () => {
+      const qr = new File(["qr"], "qr.png", {type: "image/png"});
+      const transfer = createDataTransfer({files: [qr], data: {"text/calendar": calendar, "text/plain": "https://private.invalid"}});
+      const event = {target: editor, clipboardData: transfer, preventDefault: vi.fn(), stopPropagation: vi.fn()};
+      editor.focus();
+      env.api._clipboardOnPaste(event);
+      expect(event.preventDefault).not.toHaveBeenCalled();
+      expect(transfer.getData).not.toHaveBeenCalled();
+      env.api._clipboardOnChatDrop({...event, currentTarget: editor, dataTransfer: transfer});
+      expect(event.preventDefault).toHaveBeenCalledOnce();
+      const search = document.createElement("input");
+      search.type = "search";
+      document.body.append(search);
+      search.focus();
+      env.api._clipboardOnPaste({...event, target: search});
+      expect(transfer.getData).not.toHaveBeenCalled();
+      expectNoWrites();
+      await open("Contact code");
+      paste([qr]);
+      await send();
+      expect(chat.create.mock.calls[0][0].content).toContain("Contact code");
+      expect(env.MockFilePicker.upload).toHaveBeenCalledTimes(1);
+    });
+
+    it("ignores personal file previews in both scene tools and on canvas", async () => {
+      const item = {types: ["image/png", "text/vcard"], getType: vi.fn()};
+      navigator.clipboard.read.mockResolvedValue([item]);
+      await env.api._clipboardReadAndPasteClipboardContent();
+      expect(item.getType).not.toHaveBeenCalled();
+      expect(env.api._clipboardExtractTextInputFromDataTransfer(createDataTransfer({
+        data: {"text/plain": "Private event", "text/calendar": calendar},
+      }))).toBeNull();
+      const transfer = createDataTransfer({files: [personalFile("vcf", contact)], data: {"text/plain": "https://private.invalid"}});
+      const event = {clipboardData: transfer, preventDefault: vi.fn(), stopPropagation: vi.fn()};
+      env.api._clipboardFocusGameRoot();
+      env.api._clipboardOnPaste({...event, target: document.querySelector(".game")});
+      env.api._clipboardOpenScenePastePrompt();
+      const target = document.getElementById("foundry-paste-eater-scene-paste-target");
+      env.api._clipboardOnScenePastePromptPaste({...event, currentTarget: target});
+      expect(target.parentElement.textContent).toContain("review a text excerpt");
+      env.api._clipboardCloseScenePastePrompt();
+      expect(transfer.getData).not.toHaveBeenCalled();
+      expect(JSON.stringify(env.api._clipboardGetLogHistory())).not.toMatch(privateData);
+      expectNoWrites();
+    });
+  });
+
   it.each([true, false])("resets only an unchanged ProseMirror draft after delivery (changed=%s)", async changed => {
     editor.outerHTML = '<prose-mirror id="chat-message"><div contenteditable="true"></div></prose-mirror>';
     editor = document.querySelector("[contenteditable]");

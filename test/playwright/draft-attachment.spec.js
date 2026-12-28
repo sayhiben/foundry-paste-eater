@@ -43,8 +43,8 @@ const test = buildSharedFoundryTest(base, {}, {acceptDownloads: true}).extend({
   },
 });
 
-async function send({dialog, page, selector, before}) {
-  await dialog.getByRole("button", {name: "Send together"}).click();
+async function send({dialog, page, selector, before}, name = "Send together") {
+  await dialog.getByRole("button", {name}).click();
   await expect(dialog).toHaveCount(0);
   await expect.poll(async () => (await getChatInputText(page, selector)).trim()).toBe("");
   const after = await getStateSnapshot(page);
@@ -134,4 +134,55 @@ test("CH03 FILE10 only the named recipient can see the captioned PDF and Journal
       }, {messageId: message.id, entryId: entries[0].id})).toEqual({card: !index, journal: !index});
     }
   });
+});
+
+test("FILE15 review only the chosen event title and whisper it without uploading", async ({browser, composer}, testInfo) => {
+  const {page, open, dialog, selector, uploads, before} = composer;
+  const caption = "/w [" + recipient + "] Save the date";
+  const event = {
+    name: "fixture.ics", mimeType: "text/calendar",
+    buffer: Buffer.from([
+      "BEGIN:VCALENDAR", "VERSION:2.0", "BEGIN:VEVENT", "SUMMARY:The wizard's banquet",
+      "DTSTART:20300120T190000Z", "ATTENDEE:mailto:private@example.invalid", "LOCATION:Fictional Hall",
+      "ATTACH:https://private.invalid/poster.png", "END:VEVENT", "END:VCALENDAR",
+    ].join("\r\n")),
+  };
+  const requests = [];
+  const watch = request => {
+    if (request.url().includes("private.invalid")) requests.push(request.method());
+  };
+  page.on("request", watch);
+  try {
+    await asPlayers(browser, async sessions => {
+      await open(caption);
+      await dialog.locator("input[type=file]").setInputFiles(event);
+      await expect(dialog.getByLabel("Excerpt", {exact: true})).toHaveValue("");
+      await expect(dialog).not.toContainText(/private@example|private\.invalid|Fictional Hall/);
+      await dialog.getByRole("button", {name: "Cancel"}).click();
+      expect(await getChatInputText(page, selector)).toBe(caption);
+      await open(caption);
+      await dialog.locator("input[type=file]").setInputFiles(event);
+      await dialog.getByRole("button", {name: /Title/}).click();
+      await dialog.getByRole("button", {name: "Review excerpt"}).click();
+      await expect(dialog.locator("strong")).toHaveText(recipient);
+      await expect(dialog.locator(".excerpt blockquote")).toHaveText("The wizard's banquet");
+      await dialog.screenshot({path: testInfo.outputPath("excerpt-review.png")});
+      expect(getNewDocuments(before, await getStateSnapshot(page), "messages")).toHaveLength(0);
+      const {message, entries} = await send(composer, "Send excerpt");
+      expect(entries).toHaveLength(0);
+      expect(uploads).toHaveLength(0);
+      expect(requests).toHaveLength(0);
+      expect(message.content).toContain("Save the date");
+      expect(message.content).toContain("banquet");
+      expect(message.content).not.toMatch(/private|Fictional Hall|20300120|BEGIN:VEVENT|fixture\.ics/);
+      for (const [index, session] of sessions.entries()) {
+        await expect.poll(() => session.page.evaluate(id => {
+          const card = game.messages.get(id);
+          return Boolean(card?.visible && card.isContentVisible && card.content.includes("banquet"));
+        }, message.id)).toBe(index === 0);
+      }
+    });
+  } finally {
+    page.off("request", watch);
+  }
 });

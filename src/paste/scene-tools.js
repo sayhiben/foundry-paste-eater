@@ -65,6 +65,7 @@ async function _clipboardReadSceneInput(options = {}) {
 
 async function readSceneItems(options) {
   const items = await _clipboardReadClipboardItems();
+  if (items?.some(require("./personal-excerpt").hasPersonalTransfer)) return {items, textItems: []};
   const {checkBatch} = require("../storage/budgets");
   const representations = [];
   let clipboardBytes = checkBatch(representations, items?.length || 0);

@@ -793,6 +793,7 @@ function _clipboardTransferText(dataTransfer) {
 }
 
 function _clipboardExtractTextInputFromDataTransfer(dataTransfer) {
+  if (require("./paste/personal-excerpt").hasPersonalTransfer(dataTransfer)) return null;
   // Keep real captions, but never turn a rejected file or virtual item into
   // a Note using its alternate path or URL representation.
   if (_clipboardHasTypedFile(dataTransfer) && !Array.from(dataTransfer.files || []).some(_clipboardIsMediaFileCandidate)) return null;
