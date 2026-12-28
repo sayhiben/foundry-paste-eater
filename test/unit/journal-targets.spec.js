@@ -207,10 +207,45 @@ describe("CA10, CA13 • FILE01 and FILE10 shared Journal destinations", () => {
     await expect(pastePdf()).rejects.toThrow("no longer available");
     pins.pop();
     pins[2].document.parent = {};
-    await expect(pastePdf()).rejects.toThrow("changed");
-    await expect(pasteText()).rejects.toThrow("changed");
+    // The canvas owner now rejects the stale Scene before a Journal workflow can begin.
+    await expect(pastePdf()).resolves.toBe(false);
+    await expect(pasteText()).resolves.toBe(false);
     expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
     expect(entry.pages.get("a").update).not.toHaveBeenCalled();
+  });
+
+  it("blocks the whole selection if any pin is locked", async () => {
+    pins[2].document.locked = true;
+    await expect(pastePdf()).rejects.toThrow("editable");
+    await expect(pasteText()).rejects.toThrow("editable");
+    expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+    expect(entry.pages.get("a").update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["text", "Level"],
+    ["PDF", "Level"],
+    ["text", "Scene"],
+    ["PDF", "selection"],
+    ["text", "selection"],
+  ])("leaves a single pin untouched when the %s page is created during a %s change", async (kind, change) => {
+    const [pin] = pins;
+    canvas.notes.controlled = [pin];
+    canvas.level = {id: "original"};
+    const journal = env.createJournalEntry({pages: [{id: "handout", type: "pdf"}]});
+    Object.assign(pin.document, {entryId: journal.id, pageId: "handout"});
+    changeDuringWrite(journal.createEmbeddedDocuments, () => {
+      if (change === "Level") canvas.level = {id: "other"};
+      if (change === "Scene") canvas.scene = {...canvas.scene};
+      if (change === "selection") canvas.notes.controlled = [pins[1]];
+    });
+
+    await expect(kind === "text" ? pasteText() : pastePdf()).rejects.toThrow(
+      "1 Journal page written. 0 of 1 selected targets completed."
+    );
+    expect(journal.pages.contents).toHaveLength(2);
+    expect(pin.document.pageId).toBe("handout");
+    for (const target of pins) expect(target.document.update).not.toHaveBeenCalled();
   });
 
   it("requires file rights for an otherwise eligible PDF upload", async () => {

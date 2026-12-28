@@ -39,6 +39,8 @@ const {
   _clipboardGetReplacementTarget,
   _clipboardGetTokenActorArtEligibility,
   _clipboardRecheckTokenActorArtScope,
+  _clipboardIsCurrentCanvasContext,
+  _clipboardLevelData,
   _clipboardPrepareCreateLayer,
   _clipboardResolvePastedTokenCreationChoice,
   _clipboardReplaceControlledMedia,
@@ -90,7 +92,7 @@ function _clipboardCanStartCanvasMedia(context, mediaKind, {beforeDecision = tru
 function _clipboardCheckCanvasDecision(context, mediaKind, creationChoice, replacementBehavior) {
   const target = context.replacementTarget;
   if (!_clipboardCanStartCanvasMedia(context, mediaKind, {beforeDecision: false})) {
-    throw new Error("The canvas target or your access changed. Check the selection and try again.");
+    throw new Error("The target, access or selection changed. Check the canvas and try again.");
   }
   if (creationChoice?.createBackingActor && _clipboardGetActorDocumentClass()?.canUserCreate?.(game.user) === false) {
     throw new Error("You do not have permission to create a backing Actor. Choose a scene-only Token.");
@@ -114,6 +116,7 @@ async function _clipboardNormalizeCanvasBlob(blob) {
 }
 
 async function _clipboardApplyPasteResult(path, context, preferredDimensions = null, options = {}) {
+  if (!_clipboardIsCurrentCanvasContext(context, {checkSelection: Boolean(context.replacementTarget), allowPinned: true})) return false;
   const mediaKind = _clipboardGetMediaKind({src: path}) || "image";
   _clipboardAssertCompatibleMedia(context.replacementTarget, mediaKind);
 
@@ -128,6 +131,7 @@ async function _clipboardApplyPasteResult(path, context, preferredDimensions = n
   }
 
   const {width: imgWidth, height: imgHeight} = preferredDimensions || await _clipboardLoadMediaDimensions(path);
+  if (!_clipboardIsCurrentCanvasContext(context, {checkSelection: false})) return false;
   const createData = await context.createStrategy.createData({
     path,
     imgWidth,
@@ -136,8 +140,12 @@ async function _clipboardApplyPasteResult(path, context, preferredDimensions = n
     mousePos: context.mousePos,
     creationChoice: options.creationChoice,
   });
-  if (!createData) return false;
-  await canvas.scene.createEmbeddedDocuments(context.createStrategy.documentName, createData);
+  if (!createData || !_clipboardIsCurrentCanvasContext(context, {checkSelection: false})) return false;
+  const documentName = context.createStrategy.documentName;
+  await canvas.scene.createEmbeddedDocuments(documentName, createData.map(data => ({
+    ...data,
+    ..._clipboardLevelData(documentName),
+  })));
   _clipboardLog("info", "Applied pasted media by creating new documents", {
     path,
     mediaKind,

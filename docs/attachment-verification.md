@@ -19,6 +19,10 @@ The first key counter stopped at the Control key. A desktop shortcut attempt als
 
 **Browser menu with a substituted payload.** In Windows Chrome 159.0.8154.113, choosing **Find and edit → Paste** on the focused PDF path in the main window delivered one trusted paste event with no Ctrl+V keydown. The probe substituted a local `text/plain` PDF URL during capture to leave the system clipboard private. One request and one input/change pair staged that URL. There were no uploads, document count changes or page errors. The detached Edge window offered no context menu. This earlier check covered only the main window with substituted data.
 
+**Region shapes · CA02 · [#21](https://github.com/sayhiben/foundry-paste-eater/issues/21).** Nine live checks passed as GM on Foundry 14.371 with Universal Tabletop 1.2.1, User Data and Windows headless Chrome 159. Playwright sent keyboard events using `5db0840` (bundle SHA-256 prefix `6f5144271a85`). The browser's isolated clipboard held an unrelated PNG throughout. Foundry handled the shortcuts before any DOM paste event.
+
+On both gridless and square-grid scenes, Ctrl+C followed by Ctrl+V, Ctrl+Shift+V or Ctrl+Alt+V added one shape. Ctrl+X followed by Ctrl+V moved one shape. Ctrl+Z restored the original geometry in all eight sequences. Plain and Alt paste snapped on the square grid, while Shift bypassed snapping. With no controlled Region, nothing changed. No extra Regions, non-Region count changes, uploads or page errors were observed. This checks Foundry's native operations with automated input. Physical shortcuts remain unverified.
+
 ## 1.4.2 release verification
 
 On 28 December 2026 (UTC), the full Playwright suite ran on Windows Chrome 159.0.8154.113 with Foundry 14.371 and Universal Tabletop 1.2.1. **104 passed, four macOS Finder cases skipped, zero failures.** The 11 Chrome cases below overlap this run. Paste events used programmatic inputs. Native keyboard, menu and touch verification remains pending.

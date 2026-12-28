@@ -44,6 +44,8 @@ Use **Ctrl+V** on Windows or Linux and **Cmd+V** on macOS. Click the field or ch
 
 ## Place and replace artwork
 
+Use Tokens, Tiles or Notes for ordinary canvas paste. Foundry keeps control of copied objects, Region shapes and specialized tools. The explicit paste and upload buttons remain available. If a control clears your selection, a pending Tile replacement keeps its original target. Selecting a different object stops the replacement.
+
 To put the Ember Warden on the map, switch to **Tokens**, clear the selection and paste an image. Choose **Scene token only** for a one-off encounter, or pick **System default** or a system Actor type to create a linked world Actor. New Tokens start with rotation locked.
 
 Select the Warden and paste another portrait. If every selected Token is linked to an Actor you can update, the default **Ask each time** mode shows how many Actors and selected Tokens would change, plus additional linked Tokens here and on other scenes. If access or scope changes, start again.

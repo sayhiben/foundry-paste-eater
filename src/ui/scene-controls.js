@@ -16,6 +16,7 @@ const {
   _clipboardReadClipboardItems,
 } = require("../clipboard");
 const {_clipboardLog} = require("../diagnostics");
+const {_clipboardResolvePasteContext} = require("../context");
 const {
   _clipboardCanUseScenePasteTool,
   _clipboardCanUseSceneUploadTool,
@@ -286,6 +287,7 @@ async function _clipboardTryScenePastePromptDirectRead(prompt) {
     return false;
   }
 
+  const context = _clipboardResolvePasteContext(CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS);
   const clipItems = await _clipboardReadClipboardItems();
   if (!_clipboardScenePastePromptIsOpen(prompt) || manualPastePrompts.has(prompt)) return false;
 
@@ -300,7 +302,7 @@ async function _clipboardTryScenePastePromptDirectRead(prompt) {
 
   if (pdfInput) {
     const handled = await _clipboardExecutePasteWorkflow(() => _clipboardHandleCanvasPdfInput(pdfInput, {
-      contextOptions: CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS,
+      context,
     }), {
       respectCopiedObjects: false,
     });
@@ -324,7 +326,7 @@ async function _clipboardTryScenePastePromptDirectRead(prompt) {
 
   if (audioInput) {
     const handled = await _clipboardExecutePasteWorkflow(() => _clipboardHandleCanvasAudioInput(audioInput, {
-      contextOptions: CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS,
+      context,
     }), {
       respectCopiedObjects: false,
     });
@@ -351,7 +353,7 @@ async function _clipboardTryScenePastePromptDirectRead(prompt) {
   }
 
   const handled = await _clipboardExecutePasteWorkflow(() => _clipboardHandleImageInput(imageInput, {
-    contextOptions: CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS,
+    context,
   }), {
     respectCopiedObjects: false,
   });

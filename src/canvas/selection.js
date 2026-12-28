@@ -3,7 +3,8 @@ const {_clipboardCanReplaceDocument} = require("./eligibility");
 
 function _clipboardHasCopiedObjects() {
   const layer = canvas?.activeLayer;
-  return Boolean(layer?.clipboard?.objects?.length);
+  const objects = layer?.clipboard?.objects;
+  return Boolean(objects?.length || objects?.size);
 }
 
 function _clipboardGetControlledPlaceables(layer) {

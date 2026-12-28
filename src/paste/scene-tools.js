@@ -30,6 +30,7 @@ const {
   _clipboardHandleChatAudioInput,
 } = require("./audio-workflows");
 const {_clipboardExecutePasteWorkflow} = require("./workflow-runner");
+const {_clipboardResolvePasteContext} = require("../context");
 
 async function _clipboardReadAndPasteImage(options = {}) {
   const clipItems = await _clipboardReadClipboardItems();
@@ -196,14 +197,13 @@ async function _clipboardChooseAndHandleMediaFile({emptyMessage, selectedMessage
 }
 
 async function _clipboardOpenUploadPicker() {
+  const context = _clipboardResolvePasteContext(CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS);
   return _clipboardChooseAndHandleMediaFile({
     emptyMessage: "Upload picker closed without selecting a file.",
     selectedMessage: "Selected a media, PDF, or audio file from the upload picker",
     handler: file => {
       if (_clipboardIsPdfBlob(file, {filename: file?.name, mimeType: file?.type})) {
-        return _clipboardHandleCanvasPdfInput({blob: file}, {
-          contextOptions: CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS,
-        });
+        return _clipboardHandleCanvasPdfInput({blob: file}, {context});
       }
 
       if (_clipboardIsAudioBlob(file, {
@@ -211,14 +211,10 @@ async function _clipboardOpenUploadPicker() {
         mimeType: file?.type,
         explicitAudioContext: canvas?.activeLayer === canvas?.sounds,
       })) {
-        return _clipboardHandleCanvasAudioInput({blob: file}, {
-          contextOptions: CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS,
-        });
+        return _clipboardHandleCanvasAudioInput({blob: file}, {context});
       }
 
-      return _clipboardHandleImageBlob(file, {
-        contextOptions: CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS,
-      });
+      return _clipboardHandleImageBlob(file, {context});
     },
   });
 }
@@ -253,7 +249,7 @@ function _clipboardHandleScenePasteAction() {
   });
   void _clipboardExecutePasteWorkflow(() => _clipboardReadAndPasteImage({
     notifyNoImage: true,
-    contextOptions: CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS,
+    context: _clipboardResolvePasteContext(CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS),
   }), {
     respectCopiedObjects: false,
   });

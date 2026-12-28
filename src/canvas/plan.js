@@ -13,6 +13,11 @@ const {
   _clipboardResolveReplacementTargetFromCandidates,
   _clipboardGetReplacementTarget,
 } = require("./selection");
+const {
+  _clipboardCaptureCanvasOwner,
+  _clipboardIsCurrentCanvasContext,
+  _clipboardCanCreateOnScene,
+} = require("./ownership");
 const {_clipboardGetPlaceableStrategy} = require("./create-strategies");
 
 function _clipboardGetMousePosition() {
@@ -74,6 +79,7 @@ function _clipboardResolvePasteContext({fallbackToCenter = false, requireCanvasF
   const mousePos = _clipboardGetMousePosition() || (fallbackToCenter ? _clipboardGetCanvasCenter() : null);
 
   return {
+    ..._clipboardCaptureCanvasOwner(),
     mousePos,
     activeDocumentName,
     createDocumentName: mediaPlan.createDocumentName,
@@ -90,7 +96,7 @@ function _clipboardHasCanvasFocus() {
 
 function _clipboardIsMouseWithinCanvas(mousePos) {
   return Boolean(
-    mousePos &&
+    Number.isFinite(mousePos?.x) && Number.isFinite(mousePos?.y) &&
     mousePos.x >= 0 &&
     mousePos.y >= 0 &&
     mousePos.x <= canvas.dimensions.width &&
@@ -99,10 +105,12 @@ function _clipboardIsMouseWithinCanvas(mousePos) {
 }
 
 function _clipboardCanPasteToContext(context, {requireCreateStrategy = true} = {}) {
+  if (!_clipboardIsCurrentCanvasContext(context, {allowPinned: requireCreateStrategy})) return false;
   if (context.requireCanvasFocus && !_clipboardHasCanvasFocus()) return false;
   if (context.replacementTarget?.documents?.length) return true;
   if (context.replacementTarget?.blocked) return false;
-  if (requireCreateStrategy && Object.hasOwn(context, "createStrategy") && !context.createStrategy) return false;
+  if (requireCreateStrategy && Object.hasOwn(context, "createStrategy") &&
+      (!context.createStrategy || !_clipboardCanCreateOnScene(context.createDocumentName))) return false;
   return _clipboardIsMouseWithinCanvas(context.mousePos);
 }
 

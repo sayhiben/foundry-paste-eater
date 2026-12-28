@@ -1,4 +1,4 @@
-const {_clipboardCanUserModifyDocument} = require("../context");
+const {_clipboardCanUserModifyDocument, _clipboardCaptureCanvasOwner, _clipboardIsCurrentCanvasContext} = require("../context");
 const {_clipboardGetAssociatedTextNoteData, _clipboardGetSceneNoteEntryAndPage} = require("../notes");
 
 function _clipboardRequireJournalCreation() {
@@ -47,6 +47,7 @@ function _clipboardCheckTextDestination(document) {
 // change or relink must never redirect a later write to a different Journal.
 function _clipboardJournalSelectionGuard(documents, checkDocument) {
   const scene = canvas.scene;
+  const owner = _clipboardCaptureCanvasOwner();
   const checks = documents.map(document => {
     if (!document) throw new Error("A selected document is no longer available.");
     const link = document.documentName === "Note" ? document : _clipboardGetAssociatedTextNoteData(document);
@@ -71,7 +72,9 @@ function _clipboardJournalSelectionGuard(documents, checkDocument) {
   });
 
   return index => {
-    if (!canvas.ready || canvas.scene !== scene) throw new Error("The active Scene changed during paste.");
+    if (!_clipboardIsCurrentCanvasContext(owner)) {
+      throw new Error("The active Scene, Level or selection changed during paste.");
+    }
     if (index === undefined) checks.forEach(check => check());
     else checks[index]();
   };

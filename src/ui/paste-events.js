@@ -21,7 +21,7 @@ const {
   _clipboardGetFocusedPdfFieldTarget,
   _clipboardGetPlaylistTargetFromElement,
 } = require("../field-targets");
-const {_clipboardResolvePasteContext, _clipboardCanPasteToContext} = require("../context");
+const {_clipboardResolvePasteContext, _clipboardCanPasteToContext, _clipboardCanHandleCanvasGesture} = require("../context");
 const {
   _clipboardCanUseChatMedia,
   _clipboardShouldBypassPaste,
@@ -312,6 +312,7 @@ function _clipboardOnPaste(event) {
   if (!owner) return;
   const {target, isChatTarget = false, isCanvasTarget = false, artFieldTarget,
     audioFieldTarget, pdfFieldTarget, playlistAudioTarget} = owner;
+  if (isCanvasTarget && !_clipboardCanHandleCanvasGesture("unknown")) return;
   const isEditableTarget = _clipboardIsEditableTarget(target);
   _clipboardLog("debug", "Received paste event.", {
     targetTagName: target.tagName,
@@ -323,6 +324,7 @@ function _clipboardOnPaste(event) {
   const pdfInput = _clipboardExtractPdfInputFromDataTransfer(event.clipboardData);
   const context = isCanvasTarget ? _clipboardResolvePasteContext() : null;
   if (pdfInput) {
+    if (isCanvasTarget && !_clipboardCanHandleCanvasGesture()) return;
     if (!isCanvasTarget && !isChatTarget && !pdfFieldTarget) return;
     const route = _clipboardResolveNativePasteRoute({
       hasPdfInput: true,
@@ -430,6 +432,7 @@ function _clipboardOnPaste(event) {
     return;
   }
 
+  if (isCanvasTarget && !_clipboardCanHandleCanvasGesture()) return;
   const imageInput = _clipboardExtractImageInputFromDataTransfer(event.clipboardData);
   // Ordinary links can still be pasted as text when a media upload isn't possible.
   const plainLink = isCanvasTarget && imageInput?.url && /^https?:/i.test(imageInput.url) &&
