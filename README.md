@@ -97,6 +97,8 @@ For a whisper, type `/w [Ada, Ben]` or `/whisper Ada`, then paste or drop a file
 
 A WebM file’s media type takes priority over the canvas layer and competing audio links on the clipboard. Untyped WebM defaults to video outside audio targets. Paste, drop and upload correct misleading extensions for recognized image and video formats without converting the file. Unnamed recordings retain their audio format. Export unsupported recordings to WAV or MP3 first.
 
+Paste Eater checks local file signatures and browser decoding, audio or video tracks, or PDF and MIDI structure before upload. A blank or generic file type can work with a recognized extension and matching bytes. Empty files, archives, scripts, shortcuts, templates and unsupported packages stay out of these workflows. Export the content as a supported image, video, PDF or recording and choose that file. Renaming an archive will not convert it.
+
 Paste a clip on the canvas to place a new sound at the pointer. Choose **Ambient sound** for a non-repeating clip or **Ambient loop** for continuous ambience. Foundry's current sound palette supplies defaults when available.
 
 ![Create Ambient Sound dialog with Ambient sound and Ambient loop choices](docs/screenshots/ambient-sound.png)

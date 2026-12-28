@@ -5,7 +5,7 @@ describe("CA10, CA13 • FILE01 and FILE10 shared Journal destinations", () => {
   let env, entry, pins;
 
   beforeEach(() => {
-    env = loadRuntime();
+    env = loadRuntime({mockLocalMedia: true});
     canvas.activeLayer = canvas.notes;
     entry = env.createJournalEntry({
       ownership: {default: 0},

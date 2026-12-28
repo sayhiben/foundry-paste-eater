@@ -1,3 +1,4 @@
+const {verifyLocalFile} = require("../storage/media-response");
 const {CLIPBOARD_IMAGE_UPLOAD_CONTEXT_AUDIO} = require("../constants");
 const {
   _clipboardEscapeHtml,
@@ -140,6 +141,7 @@ async function _clipboardResolveAudioResource(audioInput, {beforeUpload} = {}) {
   if (!audioFile || (/codecs\s*=/i.test(blob.type) && !document.createElement("audio").canPlayType(blob.type))) {
     throw new Error("Unsupported audio format. Export the recording as WAV or MP3 and try again.");
   }
+  await verifyLocalFile(audioFile, "audio");
   const destination = _clipboardGetUploadDestination({
     uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_AUDIO,
   });

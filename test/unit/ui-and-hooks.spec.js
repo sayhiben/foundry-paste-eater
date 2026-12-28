@@ -8,7 +8,7 @@ describe("ui and hook integration helpers", () => {
   let api;
 
   beforeEach(() => {
-    env = loadRuntime();
+    env = loadRuntime({mockLocalMedia: true});
     api = env.api;
     env.settingsValues.set("foundry-paste-eater.default-empty-canvas-target", "active-layer");
     env.settingsValues.set("foundry-paste-eater.create-backing-actors", true);

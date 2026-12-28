@@ -1,5 +1,8 @@
+const {_clipboardHasCoreFileUploadPermissions} = require("./permissions");
 const {
   _clipboardNormalizeMimeType,
+  _clipboardGetMimeTypeFromFilename,
+  _clipboardIsMediaFileCandidate,
   _clipboardIsAudioMimeType,
   _clipboardIsMediaMimeType,
   _clipboardIsPdfMimeType,
@@ -152,4 +155,33 @@ function acceptsType(expected, type) {
   return _clipboardIsMediaMimeType(type);
 }
 
-module.exports = {validateDownload, acceptsType};
+// A File is immutable. Reuse the result for this exact object from download
+// through target checks and storage, never for a matching name or MIME.
+const verifiedFiles = new WeakSet();
+
+function rememberVerified(file) {
+  verifiedFiles.add(file);
+  return file;
+}
+
+function rejectedAttachment(message = "This attachment is unreadable or its contents disagree with its format. Export a supported image, video, PDF or recording and try again.") {
+  return Object.assign(new Error(message), {clipboardFileRejected: true});
+}
+
+async function verifyLocalFile(file, expected = "media") {
+  if (!_clipboardHasCoreFileUploadPermissions()) throw rejectedAttachment("You need file browse and upload permissions. Ask your GM before trying again.");
+  if (!_clipboardIsMediaFileCandidate(file)) throw rejectedAttachment();
+  const hint = canonicalType(file.type) || _clipboardGetMimeTypeFromFilename(file.name);
+  let type;
+  try {
+    type = verifiedFiles.has(file) ? hint : await validateDownload(file, hint, expected);
+  } catch (error) {
+    // Do not expose filenames, paths, parser errors or device-specific details.
+    throw rejectedAttachment();
+  }
+  if (!acceptsType(expected, type) || type !== hint) throw rejectedAttachment();
+  const typed = canonicalType(file.type) ? file : new File([file], file.name, {type});
+  return rememberVerified(typed);
+}
+
+module.exports = {validateDownload, acceptsType, rememberVerified, verifyLocalFile, rejectedAttachment};

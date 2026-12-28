@@ -12,7 +12,7 @@ describe("chat attachment privacy", () => {
   let chat;
 
   beforeEach(() => {
-    env = loadRuntime();
+    env = loadRuntime({mockLocalMedia: true});
     api = env.api;
     env.settingsValues.set("foundry-paste-eater.verbose-logging", true);
     env.settingsValues.set("core.messageMode", "public");

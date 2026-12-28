@@ -1,3 +1,4 @@
+const {verifyLocalFile} = require("../storage/media-response");
 const {CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF, CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_TEXT_SETTING} = require("../constants");
 const {
   _clipboardDescribeDestinationForLog,
@@ -215,6 +216,7 @@ async function _clipboardResolvePdfResource(pdfInput, {beforeUpload, preview = t
 
   if (!blob) return null;
 
+  blob = await verifyLocalFile(blob, "PDF");
   const destination = _clipboardGetUploadDestination({
     uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF,
   });

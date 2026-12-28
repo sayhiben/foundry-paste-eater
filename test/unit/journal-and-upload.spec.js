@@ -9,7 +9,7 @@ describe("journal, note, and upload workflows", () => {
   let api;
 
   beforeEach(() => {
-    env = loadRuntime();
+    env = loadRuntime({mockLocalMedia: true});
     api = env.api;
   });
 

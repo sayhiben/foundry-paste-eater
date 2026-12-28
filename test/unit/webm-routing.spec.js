@@ -4,7 +4,7 @@ import {createClipboardItem, createDataTransfer, flush, setInputClickBehavior} f
 
 describe("FILE07 FILE08 WebM and audio targeting", () => {
   it.each([false, true])("chooses exactly one typed route (explicit audio %s)", explicitAudioContext => {
-    const {api} = loadRuntime();
+    const {api} = loadRuntime({mockLocalMedia: true});
     for (const type of ["video/webm", "audio/webm;codecs=opus"]) {
       const file = new File(["clip"], "voice.webm", {type});
       const transfer = createDataTransfer({files: [file]});
@@ -22,7 +22,7 @@ describe("FILE07 FILE08 WebM and audio targeting", () => {
     ["audio/x-wav", "wav"], ["audio/webm;codecs=opus", "webm"], ["audio/ogg;codecs=opus", "ogg"],
     ["audio/x-m4a", "m4a"], ["audio/midi", "mid"], ["audio/opus", "opus"],
   ])("keeps the bytes of a nameless %s recording", async (type, extension) => {
-    const {api} = loadRuntime();
+    const {api} = loadRuntime({mockLocalMedia: true});
     const blob = new Blob(["voice"], {type});
     const upload = api._clipboardCreateAudioUploadFile(blob, 9);
     expect(upload.name).toBe("pasted_audio-9." + extension);
@@ -35,7 +35,7 @@ describe("FILE07 FILE08 WebM and audio targeting", () => {
   });
 
   it("rejects unsupported recordings and repairs misleading extensions", async () => {
-    const env = loadRuntime();
+    const env = loadRuntime({mockLocalMedia: true});
     for (const type of ["audio/amr", "audio/aiff", "audio/webm;codecs=unknown"]) {
       const blob = new File(["x"], "a.mp3", {type});
       await expect(env.api._clipboardResolveAudioResource({blob})).rejects.toThrow("Export");
@@ -47,7 +47,7 @@ describe("FILE07 FILE08 WebM and audio targeting", () => {
   });
 
   it("keeps competing audio markup out of both video file routes", async () => {
-    const {api} = loadRuntime();
+    const {api} = loadRuntime({mockLocalMedia: true});
     const file = new File(["clip"], "clip.webm", {type: "video/webm"});
     const html = '<audio src="https://example.org/clip.webm"></audio>';
     const data = {"text/html": html};
@@ -61,7 +61,7 @@ describe("FILE07 FILE08 WebM and audio targeting", () => {
   });
 
   it("keeps an audio WebM ahead of an HTML video or PDF link", () => {
-    const {api} = loadRuntime();
+    const {api} = loadRuntime({mockLocalMedia: true});
     const file = new File(["clip"], "clip.webm", {type: "audio/webm"});
     for (const html of ['<video src="https://example.org/clip.webm"></video>', '<a href="https://example.org/handout.pdf"></a>']) {
       const transfer = createDataTransfer({files: [file], data: {"text/html": html}});
@@ -72,7 +72,7 @@ describe("FILE07 FILE08 WebM and audio targeting", () => {
   });
 
   it("uses a declared video type before a GIF suffix and keeps compatible aliases", () => {
-    const {api} = loadRuntime();
+    const {api} = loadRuntime({mockLocalMedia: true});
     const generic = new File(["clip"], "clip.gif", {type: "application/octet-stream"});
     const file = api._clipboardCoerceMediaFile(generic, {mimeType: "video/mp4"});
     expect(file.name).toBe("clip.mp4");
@@ -88,7 +88,7 @@ describe("FILE07 FILE08 WebM and audio targeting", () => {
       ["video/ogg", "clip.mp3", "ogv", "video"],
       ["image/png", "clip.webm", "png", "img"],
     ])("routes %s named %s once", async (type, name, extension, tag) => {
-      const env = loadRuntime();
+      const env = loadRuntime({mockLocalMedia: true});
       const target = document.createElement("textarea");
       target.dataset.foundryPasteEaterChatRoot = "true";
       document.body.append(target);
@@ -126,7 +126,7 @@ describe("FILE07 FILE08 WebM and audio targeting", () => {
   });
 
   it.each(["tokens", "sounds"])("CH01 treats video as video on %s", async layer => {
-    const env = loadRuntime();
+    const env = loadRuntime({mockLocalMedia: true});
     globalThis.canvas.activeLayer = globalThis.canvas[layer];
     const target = document.createElement("textarea");
     target.dataset.foundryPasteEaterChatRoot = "true";

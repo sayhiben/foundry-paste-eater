@@ -780,6 +780,12 @@ function loadRuntime(options = {}) {
   for (const cacheKey of Object.keys(require.cache)) {
     if (cacheKey.startsWith(SOURCE_ROOT)) delete require.cache[cacheKey];
   }
+  // Routing tests use one-byte placeholders. Keep byte inspection enabled by
+  // default, including in the real-file and download suites.
+  if (options.mockLocalMedia) {
+    const media = require(path.join(SOURCE_ROOT, "storage/media-response.js"));
+    media.verifyLocalFile = async file => file;
+  }
   const runtime = require(RUNTIME_PATH);
 
   env.runtime = runtime;

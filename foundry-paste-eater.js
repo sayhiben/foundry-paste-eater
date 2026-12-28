@@ -1540,8 +1540,15 @@ var FoundryPasteEaterRuntime = (() => {
         const candidate = filename || blob?.name || (src ? _clipboardGetFilenameFromUrl(src) || src : "");
         return _clipboardGetFilenameExtension(candidate) === "gif";
       }
+      function _clipboardIsMediaFileCandidate(file) {
+        if (!file?.size || /[\\/:?#\p{Cc}]/u.test(file.name || "")) return false;
+        const type = _clipboardNormalizeMimeType(file.type);
+        const extension = _clipboardGetFilenameExtension(file.name);
+        if (type && !["application/octet-stream", "binary/octet-stream", "application/ogg"].includes(type) && !_clipboardIsMediaMimeType(type) && !_clipboardIsPdfMimeType(type) && !_clipboardIsAudioMimeType(type)) return false;
+        return !extension || extension === "pdf" || CLIPBOARD_IMAGE_IMAGE_EXTENSIONS.has(extension) || CLIPBOARD_IMAGE_VIDEO_EXTENSIONS.has(extension) || CLIPBOARD_IMAGE_AUDIO_EXTENSIONS.has(extension);
+      }
       function _clipboardCoerceMediaFile(blob, { filename = "", mimeType = "" } = {}) {
-        if (!blob) return null;
+        if (!_clipboardIsMediaFileCandidate(blob)) return null;
         const candidateFilename = filename || (blob instanceof File ? blob.name : "") || "pasted_image";
         const resolvedMediaKind = _clipboardGetMediaKind({
           blob,
@@ -1562,7 +1569,7 @@ var FoundryPasteEaterRuntime = (() => {
         return new File([typedBlob], resolvedFilename, { type: resolvedMimeType });
       }
       function _clipboardCoercePdfFile(blob, { filename = "", mimeType = "" } = {}) {
-        if (!blob || !_clipboardIsPdfBlob(blob, { filename, mimeType })) return null;
+        if (!_clipboardIsMediaFileCandidate(blob) || !_clipboardIsPdfBlob(blob, { filename, mimeType })) return null;
         const candidateFilename = filename || (blob instanceof File ? blob.name : "") || "pasted_pdf.pdf";
         const resolvedFilename = _clipboardLooksLikePdfFilename(candidateFilename) ? candidateFilename : `${candidateFilename.replace(/\.[^./]+$/, "") || "pasted_pdf"}.pdf`;
         const normalizedBlobType = _clipboardNormalizeMimeType(blob.type);
@@ -1574,7 +1581,7 @@ var FoundryPasteEaterRuntime = (() => {
         return new File([typedBlob], resolvedFilename, { type: resolvedMimeType });
       }
       function _clipboardCoerceAudioFile(blob, { filename = "", mimeType = "", explicitAudioContext = false } = {}) {
-        if (!blob || !_clipboardIsAudioBlob(blob, { filename, mimeType, explicitAudioContext })) return null;
+        if (!_clipboardIsMediaFileCandidate(blob) || !_clipboardIsAudioBlob(blob, { filename, mimeType, explicitAudioContext })) return null;
         const candidateFilename = filename || (blob instanceof File ? blob.name : "") || "pasted_audio";
         const candidateExtension = _clipboardNormalizeAudioExtension(_clipboardGetFilenameExtension(candidateFilename));
         const normalizedBlobType = _clipboardNormalizeMimeType(blob.type);
@@ -1974,6 +1981,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardIsPdfBlob,
         _clipboardIsAudioBlob,
         _clipboardIsGifMedia,
+        _clipboardIsMediaFileCandidate,
         _clipboardCoerceMediaFile,
         _clipboardCoercePdfFile,
         _clipboardCoerceAudioFile,
@@ -2001,191 +2009,14 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
-  // src/storage/upload.js
-  var require_upload = __commonJS({
-    "src/storage/upload.js"(exports, module) {
-      var {
-        CLIPBOARD_IMAGE_MODULE_ID,
-        CLIPBOARD_IMAGE_SOURCE_S3,
-        CLIPBOARD_IMAGE_FILE_PICKER
-      } = require_constants();
-      var {
-        _clipboardDescribeDestinationForLog,
-        _clipboardDescribeFile,
-        _clipboardLog
-      } = require_diagnostics();
-      var {
-        _clipboardCoerceMediaFile,
-        _clipboardCoerceAudioFile,
-        _clipboardEnsureFilenameExtension,
-        _clipboardGetFileExtension,
-        _clipboardGetMimeTypeFromFilename,
-        _clipboardNormalizeMimeType,
-        _clipboardNormalizeSvgBlobForUpload
-      } = require_media();
-      var { _clipboardGetFilePickerOptions } = require_destination();
-      var {
-        _clipboardAssertUploadDestination,
-        _clipboardIsStoragePermissionError,
-        _clipboardWrapStoragePermissionError
-      } = require_permissions();
-      async function _clipboardCreateFolderIfMissing(destination) {
-        const options = _clipboardGetFilePickerOptions(destination);
-        _clipboardAssertUploadDestination(destination);
-        _clipboardLog("debug", "Ensuring upload destination exists", {
-          destination: _clipboardDescribeDestinationForLog(destination)
-        });
-        if (destination.source === CLIPBOARD_IMAGE_SOURCE_S3) {
-          _clipboardLog("debug", "Skipping directory creation for S3-compatible destination", {
-            destination: _clipboardDescribeDestinationForLog(destination)
-          });
-          return;
-        }
-        try {
-          await CLIPBOARD_IMAGE_FILE_PICKER.browse(destination.source, destination.target, options);
-        } catch (error) {
-          if (_clipboardIsStoragePermissionError(error)) {
-            throw _clipboardWrapStoragePermissionError(error, destination, "create or access the upload folder");
-          }
-          const segments = destination.target.split("/").filter(Boolean);
-          let currentPath = "";
-          try {
-            for (const segment of segments) {
-              currentPath = currentPath ? `${currentPath}/${segment}` : segment;
-              try {
-                await CLIPBOARD_IMAGE_FILE_PICKER.browse(destination.source, currentPath, options);
-              } catch (browseError) {
-                try {
-                  _clipboardLog("debug", "Creating missing upload directory segment", {
-                    destination: _clipboardDescribeDestinationForLog(destination),
-                    currentPath
-                  });
-                  await CLIPBOARD_IMAGE_FILE_PICKER.createDirectory(destination.source, currentPath, options);
-                } catch (createError) {
-                  const message = createError instanceof Error ? createError.message : `${createError}`;
-                  if (!/already exists|EEXIST/i.test(message)) throw createError;
-                }
-              }
-            }
-          } catch (nestedError) {
-            throw _clipboardWrapStoragePermissionError(nestedError, destination, "create or access the upload folder");
-          }
-        }
-        _clipboardLog("debug", "Upload destination is ready", {
-          destination: _clipboardDescribeDestinationForLog(destination)
-        });
-      }
-      function _clipboardCreateVersionedFilename(filename, version = Date.now()) {
-        const normalizedFilename = String(filename || "").trim() || "pasted_image";
-        const extensionMatch = normalizedFilename.match(/\.([^./]+)$/);
-        const extension = extensionMatch?.[1] || "";
-        const baseName = extension ? normalizedFilename.slice(0, -(extension.length + 1)) : normalizedFilename;
-        const suffix = encodeURIComponent(String(version));
-        return extension ? `${baseName}-${suffix}.${extension}` : `${baseName}-${suffix}`;
-      }
-      function _clipboardCreateUploadFile(blob, version = Date.now(), { coerceMedia = true, fallbackBaseName = "pasted_image" } = {}) {
-        const sourceName = blob instanceof File && blob.name ? blob.name : `${fallbackBaseName}.${_clipboardGetFileExtension(blob)}`;
-        const normalizedFile = coerceMedia ? _clipboardCoerceMediaFile(blob, {
-          filename: sourceName,
-          mimeType: blob?.type
-        }) : null;
-        const resolvedName = normalizedFile?.name || _clipboardEnsureFilenameExtension(sourceName, blob);
-        const resolvedType = _clipboardNormalizeMimeType(normalizedFile?.type || blob?.type) || _clipboardGetMimeTypeFromFilename(resolvedName);
-        const filename = _clipboardCreateVersionedFilename(resolvedName, version);
-        return new File([normalizedFile || blob], filename, { type: resolvedType });
-      }
-      function _clipboardCreateFreshMediaPath(path, version = Date.now()) {
-        if (!path || /^(data:|blob:)/i.test(path)) return path;
-        const [basePath, hash = ""] = String(path).split("#", 2);
-        const separator = basePath.includes("?") ? "&" : "?";
-        const freshPath = `${basePath}${separator}${encodeURIComponent(CLIPBOARD_IMAGE_MODULE_ID)}=${encodeURIComponent(String(version))}`;
-        return hash ? `${freshPath}#${hash}` : freshPath;
-      }
-      async function _clipboardUploadBlob(blob, targetFolder, options = {}) {
-        _clipboardAssertUploadDestination(targetFolder);
-        const normalizedBlob = await _clipboardNormalizeSvgBlobForUpload(blob);
-        const file = _clipboardCreateUploadFile(normalizedBlob, Date.now(), options);
-        const fileDetails = _clipboardDescribeFile(file);
-        _clipboardLog("info", "Uploading pasted media", {
-          destination: _clipboardDescribeDestinationForLog(targetFolder),
-          ...fileDetails
-        });
-        const uploadResponse = await CLIPBOARD_IMAGE_FILE_PICKER.upload(
-          targetFolder.source,
-          targetFolder.target,
-          file,
-          _clipboardGetFilePickerOptions(targetFolder)
-        ).catch((error) => {
-          throw _clipboardWrapStoragePermissionError(error, targetFolder, "upload pasted media");
-        });
-        const uploadPath = uploadResponse?.path;
-        if (!uploadPath) {
-          _clipboardLog("error", "Upload did not return a usable path", {
-            destination: _clipboardDescribeDestinationForLog(targetFolder),
-            response: uploadResponse || null,
-            ...fileDetails
-          });
-          throw new Error("Upload failed before a usable media path was returned");
-        }
-        _clipboardLog("info", "Uploaded pasted media", {
-          destination: _clipboardDescribeDestinationForLog(targetFolder),
-          path: uploadPath
-        });
-        return uploadPath;
-      }
-      function _clipboardCreatePdfUploadFile(blob, version = Date.now()) {
-        return _clipboardCreateUploadFile(blob, version, {
-          coerceMedia: false,
-          fallbackBaseName: "pasted_pdf"
-        });
-      }
-      function _clipboardCreateAudioUploadFile(blob, version = Date.now()) {
-        const normalizedFile = _clipboardCoerceAudioFile(blob, {
-          filename: blob instanceof File ? blob.name : "",
-          mimeType: blob?.type,
-          explicitAudioContext: true
-        });
-        return _clipboardCreateUploadFile(normalizedFile || blob, version, {
-          coerceMedia: false,
-          fallbackBaseName: "pasted_audio"
-        });
-      }
-      async function _clipboardUploadPdfBlob(blob, targetFolder) {
-        return _clipboardUploadBlob(blob, targetFolder, {
-          coerceMedia: false,
-          fallbackBaseName: "pasted_pdf"
-        });
-      }
-      async function _clipboardUploadAudioBlob(blob, targetFolder) {
-        const normalizedFile = _clipboardCoerceAudioFile(blob, {
-          filename: blob instanceof File ? blob.name : "",
-          mimeType: blob?.type,
-          explicitAudioContext: true
-        });
-        return _clipboardUploadBlob(normalizedFile || blob, targetFolder, {
-          coerceMedia: false,
-          fallbackBaseName: "pasted_audio"
-        });
-      }
-      module.exports = {
-        _clipboardCreateFolderIfMissing,
-        _clipboardCreateVersionedFilename,
-        _clipboardCreateUploadFile,
-        _clipboardCreatePdfUploadFile,
-        _clipboardCreateAudioUploadFile,
-        _clipboardCreateFreshMediaPath,
-        _clipboardUploadBlob,
-        _clipboardUploadPdfBlob,
-        _clipboardUploadAudioBlob
-      };
-    }
-  });
-
   // src/storage/media-response.js
   var require_media_response = __commonJS({
     "src/storage/media-response.js"(exports, module) {
+      var { _clipboardHasCoreFileUploadPermissions } = require_permissions();
       var {
         _clipboardNormalizeMimeType,
+        _clipboardGetMimeTypeFromFilename,
+        _clipboardIsMediaFileCandidate,
         _clipboardIsAudioMimeType,
         _clipboardIsMediaMimeType,
         _clipboardIsPdfMimeType,
@@ -2334,7 +2165,213 @@ var FoundryPasteEaterRuntime = (() => {
         if (expected === "PDF") return _clipboardIsPdfMimeType(type);
         return _clipboardIsMediaMimeType(type);
       }
-      module.exports = { validateDownload, acceptsType };
+      var verifiedFiles = /* @__PURE__ */ new WeakSet();
+      function rememberVerified(file) {
+        verifiedFiles.add(file);
+        return file;
+      }
+      function rejectedAttachment(message = "This attachment is unreadable or its contents disagree with its format. Export a supported image, video, PDF or recording and try again.") {
+        return Object.assign(new Error(message), { clipboardFileRejected: true });
+      }
+      async function verifyLocalFile(file, expected = "media") {
+        if (!_clipboardHasCoreFileUploadPermissions()) throw rejectedAttachment("You need file browse and upload permissions. Ask your GM before trying again.");
+        if (!_clipboardIsMediaFileCandidate(file)) throw rejectedAttachment();
+        const hint = canonicalType(file.type) || _clipboardGetMimeTypeFromFilename(file.name);
+        let type;
+        try {
+          type = verifiedFiles.has(file) ? hint : await validateDownload(file, hint, expected);
+        } catch (error) {
+          throw rejectedAttachment();
+        }
+        if (!acceptsType(expected, type) || type !== hint) throw rejectedAttachment();
+        const typed = canonicalType(file.type) ? file : new File([file], file.name, { type });
+        return rememberVerified(typed);
+      }
+      module.exports = { validateDownload, acceptsType, rememberVerified, verifyLocalFile, rejectedAttachment };
+    }
+  });
+
+  // src/storage/upload.js
+  var require_upload = __commonJS({
+    "src/storage/upload.js"(exports, module) {
+      var {
+        CLIPBOARD_IMAGE_MODULE_ID,
+        CLIPBOARD_IMAGE_SOURCE_S3,
+        CLIPBOARD_IMAGE_FILE_PICKER
+      } = require_constants();
+      var {
+        _clipboardDescribeDestinationForLog,
+        _clipboardDescribeFile,
+        _clipboardLog
+      } = require_diagnostics();
+      var {
+        _clipboardCoerceMediaFile,
+        _clipboardCoerceAudioFile,
+        _clipboardEnsureFilenameExtension,
+        _clipboardGetFileExtension,
+        _clipboardGetMimeTypeFromFilename,
+        _clipboardNormalizeMimeType,
+        _clipboardNormalizeSvgBlobForUpload
+      } = require_media();
+      var { verifyLocalFile } = require_media_response();
+      var { _clipboardGetFilePickerOptions } = require_destination();
+      var {
+        _clipboardAssertUploadDestination,
+        _clipboardIsStoragePermissionError,
+        _clipboardWrapStoragePermissionError
+      } = require_permissions();
+      async function _clipboardCreateFolderIfMissing(destination) {
+        const options = _clipboardGetFilePickerOptions(destination);
+        _clipboardAssertUploadDestination(destination);
+        _clipboardLog("debug", "Ensuring upload destination exists", {
+          destination: _clipboardDescribeDestinationForLog(destination)
+        });
+        if (destination.source === CLIPBOARD_IMAGE_SOURCE_S3) {
+          _clipboardLog("debug", "Skipping directory creation for S3-compatible destination", {
+            destination: _clipboardDescribeDestinationForLog(destination)
+          });
+          return;
+        }
+        try {
+          await CLIPBOARD_IMAGE_FILE_PICKER.browse(destination.source, destination.target, options);
+        } catch (error) {
+          if (_clipboardIsStoragePermissionError(error)) {
+            throw _clipboardWrapStoragePermissionError(error, destination, "create or access the upload folder");
+          }
+          const segments = destination.target.split("/").filter(Boolean);
+          let currentPath = "";
+          try {
+            for (const segment of segments) {
+              currentPath = currentPath ? `${currentPath}/${segment}` : segment;
+              try {
+                await CLIPBOARD_IMAGE_FILE_PICKER.browse(destination.source, currentPath, options);
+              } catch (browseError) {
+                try {
+                  _clipboardLog("debug", "Creating missing upload directory segment", {
+                    destination: _clipboardDescribeDestinationForLog(destination),
+                    currentPath
+                  });
+                  await CLIPBOARD_IMAGE_FILE_PICKER.createDirectory(destination.source, currentPath, options);
+                } catch (createError) {
+                  const message = createError instanceof Error ? createError.message : `${createError}`;
+                  if (!/already exists|EEXIST/i.test(message)) throw createError;
+                }
+              }
+            }
+          } catch (nestedError) {
+            throw _clipboardWrapStoragePermissionError(nestedError, destination, "create or access the upload folder");
+          }
+        }
+        _clipboardLog("debug", "Upload destination is ready", {
+          destination: _clipboardDescribeDestinationForLog(destination)
+        });
+      }
+      function _clipboardCreateVersionedFilename(filename, version = Date.now()) {
+        const normalizedFilename = String(filename || "").trim() || "pasted_image";
+        const extensionMatch = normalizedFilename.match(/\.([^./]+)$/);
+        const extension = extensionMatch?.[1] || "";
+        const baseName = extension ? normalizedFilename.slice(0, -(extension.length + 1)) : normalizedFilename;
+        const suffix = encodeURIComponent(String(version));
+        return extension ? `${baseName}-${suffix}.${extension}` : `${baseName}-${suffix}`;
+      }
+      function _clipboardCreateUploadFile(blob, version = Date.now(), { coerceMedia = true, fallbackBaseName = "pasted_image" } = {}) {
+        const sourceName = blob instanceof File && blob.name ? blob.name : `${fallbackBaseName}.${_clipboardGetFileExtension(blob)}`;
+        const normalizedFile = coerceMedia ? _clipboardCoerceMediaFile(blob, {
+          filename: sourceName,
+          mimeType: blob?.type
+        }) : null;
+        const resolvedName = normalizedFile?.name || _clipboardEnsureFilenameExtension(sourceName, blob);
+        const resolvedType = _clipboardNormalizeMimeType(normalizedFile?.type || blob?.type) || _clipboardGetMimeTypeFromFilename(resolvedName);
+        const filename = _clipboardCreateVersionedFilename(resolvedName, version);
+        return new File([normalizedFile || blob], filename, { type: resolvedType });
+      }
+      function _clipboardCreateFreshMediaPath(path, version = Date.now()) {
+        if (!path || /^(data:|blob:)/i.test(path)) return path;
+        const [basePath, hash = ""] = String(path).split("#", 2);
+        const separator = basePath.includes("?") ? "&" : "?";
+        const freshPath = `${basePath}${separator}${encodeURIComponent(CLIPBOARD_IMAGE_MODULE_ID)}=${encodeURIComponent(String(version))}`;
+        return hash ? `${freshPath}#${hash}` : freshPath;
+      }
+      async function _clipboardUploadBlob(blob, targetFolder, options = {}) {
+        _clipboardAssertUploadDestination(targetFolder);
+        blob = await verifyLocalFile(blob, options.expected);
+        const normalizedBlob = await _clipboardNormalizeSvgBlobForUpload(blob);
+        const file = _clipboardCreateUploadFile(normalizedBlob, Date.now(), options);
+        const fileDetails = _clipboardDescribeFile(file);
+        _clipboardLog("info", "Uploading pasted media", {
+          destination: _clipboardDescribeDestinationForLog(targetFolder),
+          ...fileDetails
+        });
+        const uploadResponse = await CLIPBOARD_IMAGE_FILE_PICKER.upload(
+          targetFolder.source,
+          targetFolder.target,
+          file,
+          _clipboardGetFilePickerOptions(targetFolder)
+        ).catch((error) => {
+          throw _clipboardWrapStoragePermissionError(error, targetFolder, "upload pasted media");
+        });
+        const uploadPath = uploadResponse?.path;
+        if (!uploadPath) {
+          _clipboardLog("error", "Upload did not return a usable path", {
+            destination: _clipboardDescribeDestinationForLog(targetFolder),
+            response: uploadResponse || null,
+            ...fileDetails
+          });
+          throw new Error("Upload failed before a usable media path was returned");
+        }
+        _clipboardLog("info", "Uploaded pasted media", {
+          destination: _clipboardDescribeDestinationForLog(targetFolder),
+          path: uploadPath
+        });
+        return uploadPath;
+      }
+      function _clipboardCreatePdfUploadFile(blob, version = Date.now()) {
+        return _clipboardCreateUploadFile(blob, version, {
+          coerceMedia: false,
+          fallbackBaseName: "pasted_pdf"
+        });
+      }
+      function _clipboardCreateAudioUploadFile(blob, version = Date.now()) {
+        const normalizedFile = _clipboardCoerceAudioFile(blob, {
+          filename: blob instanceof File ? blob.name : "",
+          mimeType: blob?.type,
+          explicitAudioContext: true
+        });
+        return _clipboardCreateUploadFile(normalizedFile || blob, version, {
+          coerceMedia: false,
+          fallbackBaseName: "pasted_audio"
+        });
+      }
+      async function _clipboardUploadPdfBlob(blob, targetFolder) {
+        return _clipboardUploadBlob(blob, targetFolder, {
+          expected: "PDF",
+          coerceMedia: false,
+          fallbackBaseName: "pasted_pdf"
+        });
+      }
+      async function _clipboardUploadAudioBlob(blob, targetFolder) {
+        const normalizedFile = _clipboardCoerceAudioFile(blob, {
+          filename: blob instanceof File ? blob.name : "",
+          mimeType: blob?.type,
+          explicitAudioContext: true
+        });
+        return _clipboardUploadBlob(normalizedFile || blob, targetFolder, {
+          expected: "audio",
+          coerceMedia: false,
+          fallbackBaseName: "pasted_audio"
+        });
+      }
+      module.exports = {
+        _clipboardCreateFolderIfMissing,
+        _clipboardCreateVersionedFilename,
+        _clipboardCreateUploadFile,
+        _clipboardCreatePdfUploadFile,
+        _clipboardCreateAudioUploadFile,
+        _clipboardCreateFreshMediaPath,
+        _clipboardUploadBlob,
+        _clipboardUploadPdfBlob,
+        _clipboardUploadAudioBlob
+      };
     }
   });
 
@@ -2396,7 +2433,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardParseSupportedUrl,
         _clipboardEnsureFilenameExtension
       } = require_media();
-      var { validateDownload, acceptsType } = require_media_response();
+      var { validateDownload, acceptsType, rememberVerified } = require_media_response();
       function invalidResponse(expected, error, ordinaryLink = false) {
         return Object.assign(error, {
           clipboardPdfUrlNotPdf: expected === "PDF",
@@ -2502,7 +2539,7 @@ var FoundryPasteEaterRuntime = (() => {
           if (signal?.aborted) throw new Error("Paste canceled.");
           const data = blob.slice(0, blob.size, type);
           const name = _clipboardEnsureFilenameExtension(filename || "pasted_file", data);
-          return new File([data], name, { type });
+          return rememberVerified(new File([data], name, { type }));
         } catch (error) {
           throw invalidResponse(expected, error);
         }
@@ -4540,7 +4577,7 @@ var FoundryPasteEaterRuntime = (() => {
       function _clipboardDescribeFile(file) {
         if (!file) return null;
         return {
-          name: file.name || null,
+          name: /[\\/:]/.test(file.name) ? null : file.name || null,
           type: file.type || null,
           size: file.size ?? null
         };
@@ -5170,6 +5207,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardGetMediaKind,
         _clipboardIsAudioMimeType,
         _clipboardIsMediaMimeType,
+        _clipboardIsMediaFileCandidate,
         _clipboardIsPdfMimeType,
         _clipboardIsSupportedMediaBlob,
         _clipboardLooksLikeAudioFilename,
@@ -5657,13 +5695,7 @@ var FoundryPasteEaterRuntime = (() => {
       function _clipboardHasTypedFile(source) {
         const supported = (type) => _clipboardIsMediaMimeType(type) || _clipboardIsAudioMimeType(type) || _clipboardIsPdfMimeType(type);
         if (Array.isArray(source)) return source.some((item) => item.types.some(supported));
-        for (const file of source?.files || []) {
-          if (supported(file.type)) return true;
-        }
-        for (const item of source?.items || []) {
-          if (item.kind === "file" && (supported(item.type) || supported(item.getAsFile()?.type))) return true;
-        }
-        return false;
+        return Boolean(source?.files?.length || Array.from(source?.items || []).some((item) => item.kind === "file"));
       }
       async function _clipboardExtractImageInput(clipItems) {
         const blob = await _clipboardExtractImageBlob(clipItems);
@@ -5782,6 +5814,7 @@ var FoundryPasteEaterRuntime = (() => {
         return dataTransfer?.getData?.(mimeType) || "";
       }
       function _clipboardExtractTextInputFromDataTransfer(dataTransfer) {
+        if (_clipboardHasTypedFile(dataTransfer) && !Array.from(dataTransfer.files || []).some(_clipboardIsMediaFileCandidate)) return null;
         return _clipboardExtractTextInputFromValues({
           uriList: _clipboardReadDataTransferText(dataTransfer, "text/uri-list"),
           plainText: _clipboardReadDataTransferText(dataTransfer, "text/plain"),
@@ -6819,6 +6852,10 @@ var FoundryPasteEaterRuntime = (() => {
           _clipboardLog("debug", "Finished paste workflow", { options, result });
           return result;
         } catch (error) {
+          if (error?.clipboardFileRejected) {
+            if (notifyError) ui.notifications.warn(error.message);
+            return false;
+          }
           _clipboardReportError(error, {
             operation: "execute-paste-workflow",
             details: { options },
@@ -6980,6 +7017,7 @@ var FoundryPasteEaterRuntime = (() => {
   // src/chat.js
   var require_chat = __commonJS({
     "src/chat.js"(exports, module) {
+      var { verifyLocalFile } = require_media_response();
       var { _clipboardEscapeHtml, _clipboardLog } = require_diagnostics();
       var { _clipboardGetMediaKind } = require_media();
       var {
@@ -7238,6 +7276,7 @@ var FoundryPasteEaterRuntime = (() => {
         const destination = _clipboardGetUploadDestination({
           uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CHAT
         });
+        blob = await verifyLocalFile(blob);
         check?.();
         await _clipboardCreateFolderIfMissing(destination);
         check?.();
@@ -7643,6 +7682,7 @@ var FoundryPasteEaterRuntime = (() => {
   // src/paste/canvas-media.js
   var require_canvas_media = __commonJS({
     "src/paste/canvas-media.js"(exports, module) {
+      var { verifyLocalFile } = require_media_response();
       var {
         CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_SCENE_ONLY,
         CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART
@@ -7813,6 +7853,7 @@ var FoundryPasteEaterRuntime = (() => {
         }
         const checkDecision = () => _clipboardCheckCanvasDecision(resolvedContext, mediaKind, creationChoice, resolvedReplacementBehavior);
         checkDecision();
+        blob = await verifyLocalFile(blob);
         const normalizedBlob = await _clipboardNormalizeCanvasBlob(blob);
         const preferredDimensions = await _clipboardGetPreferredMediaDimensions(normalizedBlob);
         checkDecision();
@@ -7928,6 +7969,7 @@ var FoundryPasteEaterRuntime = (() => {
   // src/paste/pdf-workflows.js
   var require_pdf_workflows = __commonJS({
     "src/paste/pdf-workflows.js"(exports, module) {
+      var { verifyLocalFile } = require_media_response();
       var { CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF, CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_TEXT_SETTING } = require_constants();
       var {
         _clipboardDescribeDestinationForLog,
@@ -8107,6 +8149,7 @@ var FoundryPasteEaterRuntime = (() => {
           };
         }
         if (!blob) return null;
+        blob = await verifyLocalFile(blob, "PDF");
         const destination = _clipboardGetUploadDestination({
           uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF
         });
@@ -8262,6 +8305,7 @@ var FoundryPasteEaterRuntime = (() => {
   // src/paste/audio-workflows.js
   var require_audio_workflows = __commonJS({
     "src/paste/audio-workflows.js"(exports, module) {
+      var { verifyLocalFile } = require_media_response();
       var { CLIPBOARD_IMAGE_UPLOAD_CONTEXT_AUDIO } = require_constants();
       var {
         _clipboardEscapeHtml,
@@ -8381,6 +8425,7 @@ var FoundryPasteEaterRuntime = (() => {
         if (!audioFile || /codecs\s*=/i.test(blob.type) && !document.createElement("audio").canPlayType(blob.type)) {
           throw new Error("Unsupported audio format. Export the recording as WAV or MP3 and try again.");
         }
+        await verifyLocalFile(audioFile, "audio");
         const destination = _clipboardGetUploadDestination({
           uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_AUDIO
         });
@@ -8795,7 +8840,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardCanUseScenePasteTool,
         _clipboardCanUseSceneUploadTool
       } = require_settings();
-      var { _clipboardIsAudioBlob, _clipboardIsPdfBlob, _clipboardIsSupportedMediaBlob } = require_media();
+      var { _clipboardIsMediaFileCandidate, _clipboardIsAudioBlob, _clipboardIsPdfBlob, _clipboardIsSupportedMediaBlob } = require_media();
       var {
         _clipboardHandleImageInput,
         _clipboardHandleImageInputWithTextFallback,
@@ -8948,10 +8993,11 @@ var FoundryPasteEaterRuntime = (() => {
           _clipboardLog("info", emptyMessage);
           return false;
         }
-        _clipboardLog("info", selectedMessage, _clipboardDescribeFile(file));
-        if (!_clipboardIsPdfBlob(file) && !_clipboardIsAudioBlob(file, { explicitAudioContext: true }) && !_clipboardIsSupportedMediaBlob(file)) {
-          throw new Error("Unsupported file. Choose an image, video, PDF or supported audio recording.");
+        if (!_clipboardIsMediaFileCandidate(file) || !_clipboardIsPdfBlob(file) && !_clipboardIsAudioBlob(file, { explicitAudioContext: true }) && !_clipboardIsSupportedMediaBlob(file)) {
+          ui.notifications.warn("Unsupported or empty attachment. Choose an image, video, PDF or supported audio recording.");
+          return false;
         }
+        _clipboardLog("info", selectedMessage, _clipboardDescribeFile(file));
         return handler(file);
       }
       async function _clipboardOpenUploadPicker() {
@@ -9105,6 +9151,7 @@ var FoundryPasteEaterRuntime = (() => {
   // src/paste/art-fields.js
   var require_art_fields = __commonJS({
     "src/paste/art-fields.js"(exports, module) {
+      var { verifyLocalFile } = require_media_response();
       var {
         CLIPBOARD_IMAGE_UPLOAD_CONTEXT_DOCUMENT_ART
       } = require_constants();
@@ -9182,6 +9229,7 @@ var FoundryPasteEaterRuntime = (() => {
           if (!blob) return false;
           mediaKind = _clipboardGetMediaKind({ blob, filename: blob.name });
           _clipboardCheckArtField(artFieldTarget, mediaKind, blob);
+          blob = await verifyLocalFile(blob);
           if (_clipboardFieldRequiresStaticTexture(artFieldTarget.fieldName) && _clipboardIsGifMedia({ blob, filename: blob?.name, mimeType: blob?.type })) {
             blob = await _clipboardConvertGifToStaticPng(blob);
             mediaKind = _clipboardGetMediaKind({ blob, filename: blob.name }) || mediaKind;
@@ -9360,7 +9408,14 @@ var FoundryPasteEaterRuntime = (() => {
           return;
         }
         const mediaInput = _clipboardExtractImageInputFromDataTransfer(event.dataTransfer);
-        if (!mediaInput) return;
+        if (!mediaInput) {
+          if (event.dataTransfer?.files?.length) {
+            event.preventDefault();
+            event.stopPropagation();
+            ui.notifications.warn("Unsupported or empty attachment. Choose an image, video, PDF or supported audio recording.");
+          }
+          return;
+        }
         _clipboardLog("info", "Handling dropped media in chat.", {
           imageInput: _clipboardDescribeImageInput(mediaInput),
           dataTransfer: _clipboardDescribeDataTransfer(event.dataTransfer)

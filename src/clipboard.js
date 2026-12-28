@@ -15,6 +15,7 @@ const {
   _clipboardGetMediaKind,
   _clipboardIsAudioMimeType,
   _clipboardIsMediaMimeType,
+  _clipboardIsMediaFileCandidate,
   _clipboardIsPdfMimeType,
   _clipboardIsSupportedMediaBlob,
   _clipboardLooksLikeAudioFilename,
@@ -619,13 +620,7 @@ function _clipboardExtractAudioInputFromValues(
 function _clipboardHasTypedFile(source) {
   const supported = type => _clipboardIsMediaMimeType(type) || _clipboardIsAudioMimeType(type) || _clipboardIsPdfMimeType(type);
   if (Array.isArray(source)) return source.some(item => item.types.some(supported));
-  for (const file of source?.files || []) {
-    if (supported(file.type)) return true;
-  }
-  for (const item of source?.items || []) {
-    if (item.kind === "file" && (supported(item.type) || supported(item.getAsFile()?.type))) return true;
-  }
-  return false;
+  return Boolean(source?.files?.length || Array.from(source?.items || []).some(item => item.kind === "file"));
 }
 
 async function _clipboardExtractImageInput(clipItems) {
@@ -761,6 +756,9 @@ function _clipboardReadDataTransferText(dataTransfer, mimeType) {
 }
 
 function _clipboardExtractTextInputFromDataTransfer(dataTransfer) {
+  // Keep real captions, but never turn a rejected file or virtual item into
+  // a Note using its alternate path or URL representation.
+  if (_clipboardHasTypedFile(dataTransfer) && !Array.from(dataTransfer.files || []).some(_clipboardIsMediaFileCandidate)) return null;
   return _clipboardExtractTextInputFromValues({
     uriList: _clipboardReadDataTransferText(dataTransfer, "text/uri-list"),
     plainText: _clipboardReadDataTransferText(dataTransfer, "text/plain"),

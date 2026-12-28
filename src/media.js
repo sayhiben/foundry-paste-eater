@@ -218,8 +218,20 @@ function _clipboardIsGifMedia({blob, filename, mimeType, src} = {}) {
   return _clipboardGetFilenameExtension(candidate) === "gif";
 }
 
+// Check the original metadata before any extension repair. In particular,
+// an image MIME must not silently turn a package or shortcut into a PNG.
+function _clipboardIsMediaFileCandidate(file) {
+  if (!file?.size || /[\\/:?#\p{Cc}]/u.test(file.name || "")) return false;
+  const type = _clipboardNormalizeMimeType(file.type);
+  const extension = _clipboardGetFilenameExtension(file.name);
+  if (type && !["application/octet-stream", "binary/octet-stream", "application/ogg"].includes(type) &&
+      !_clipboardIsMediaMimeType(type) && !_clipboardIsPdfMimeType(type) && !_clipboardIsAudioMimeType(type)) return false;
+  return !extension || extension === "pdf" || CLIPBOARD_IMAGE_IMAGE_EXTENSIONS.has(extension) ||
+    CLIPBOARD_IMAGE_VIDEO_EXTENSIONS.has(extension) || CLIPBOARD_IMAGE_AUDIO_EXTENSIONS.has(extension);
+}
+
 function _clipboardCoerceMediaFile(blob, {filename = "", mimeType = ""} = {}) {
-  if (!blob) return null;
+  if (!_clipboardIsMediaFileCandidate(blob)) return null;
 
   const candidateFilename = filename || (blob instanceof File ? blob.name : "") || "pasted_image";
   const resolvedMediaKind = _clipboardGetMediaKind({
@@ -250,7 +262,7 @@ function _clipboardCoerceMediaFile(blob, {filename = "", mimeType = ""} = {}) {
 }
 
 function _clipboardCoercePdfFile(blob, {filename = "", mimeType = ""} = {}) {
-  if (!blob || !_clipboardIsPdfBlob(blob, {filename, mimeType})) return null;
+  if (!_clipboardIsMediaFileCandidate(blob) || !_clipboardIsPdfBlob(blob, {filename, mimeType})) return null;
 
   const candidateFilename = filename || (blob instanceof File ? blob.name : "") || "pasted_pdf.pdf";
   const resolvedFilename = _clipboardLooksLikePdfFilename(candidateFilename)
@@ -274,7 +286,7 @@ function _clipboardCoercePdfFile(blob, {filename = "", mimeType = ""} = {}) {
 }
 
 function _clipboardCoerceAudioFile(blob, {filename = "", mimeType = "", explicitAudioContext = false} = {}) {
-  if (!blob || !_clipboardIsAudioBlob(blob, {filename, mimeType, explicitAudioContext})) return null;
+  if (!_clipboardIsMediaFileCandidate(blob) || !_clipboardIsAudioBlob(blob, {filename, mimeType, explicitAudioContext})) return null;
 
   const candidateFilename = filename || (blob instanceof File ? blob.name : "") || "pasted_audio";
   const candidateExtension = _clipboardNormalizeAudioExtension(_clipboardGetFilenameExtension(candidateFilename));
@@ -758,6 +770,7 @@ module.exports = {
   _clipboardIsPdfBlob,
   _clipboardIsAudioBlob,
   _clipboardIsGifMedia,
+  _clipboardIsMediaFileCandidate,
   _clipboardCoerceMediaFile,
   _clipboardCoercePdfFile,
   _clipboardCoerceAudioFile,

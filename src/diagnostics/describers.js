@@ -2,7 +2,7 @@ function _clipboardDescribeFile(file) {
   if (!file) return null;
 
   return {
-    name: file.name || null,
+    name: /[\\/:]/.test(file.name) ? null : (file.name || null),
     type: file.type || null,
     size: file.size ?? null,
   };
