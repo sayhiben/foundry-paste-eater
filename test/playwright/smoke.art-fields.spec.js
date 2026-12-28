@@ -575,6 +575,99 @@ test("fills a focused actor prototype token texture field instead of creating ca
   }
 });
 
+test("SC01 SC02 SC03 FILE03 keeps the Scene overlay and another Level's foreground separate", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  let sceneId;
+  try {
+    sceneId = await page.evaluate(async name => {
+      const scene = await foundry.documents.Scene.create({name, active: false, navigation: false});
+      return scene.id;
+    }, run.prefix);
+    const levelId = await page.evaluate(async id => {
+      const [level] = await game.scenes.get(id).createEmbeddedDocuments("Level", [{
+        name: "Upper", elevation: {bottom: 100, top: 120},
+      }]);
+      return level.id;
+    }, sceneId);
+    const inspect = () => page.evaluate(({sceneId, levelId}) => {
+      const scene = game.scenes.get(sceneId);
+      return {
+        thumb: scene.thumb,
+        background: scene.initialLevel.background?.src,
+        overlay: scene.initialLevel.fog?.src,
+        foreground: scene.levels.get(levelId).foreground?.src,
+        secondBackground: scene.levels.get(levelId).background?.src,
+      };
+    }, {sceneId, levelId});
+    let before = await inspect();
+    for (const name of ["background.src", "fog.overlay", "foreground.src"]) {
+      const sheetId = await page.evaluate(async ({sceneId, levelId, name}) => {
+        const scene = game.scenes.get(sceneId);
+        const sheet = name === "foreground.src" ? scene.levels.get(levelId).sheet : scene.sheet;
+        await sheet.render(true);
+        return sheet.id;
+      }, {sceneId, levelId, name});
+      const sheet = `[id="${sheetId}"]`;
+      if (name === "fog.overlay") await page.locator(`${sheet} [data-action="tab"][data-tab="visibility"]`).click();
+      const selector = `${sheet} file-picker[name="${name}"] input`;
+      await page.locator(selector).focus();
+      await dispatchFilePaste(page, {targetSelector: selector, filename: "test-token.png", mimeType: "image/png"});
+      await expect.poll(() => page.locator(selector).inputValue()).toContain(run.uploadFolder);
+      const staged = await page.locator(selector).inputValue();
+      expect(await inspect()).toEqual(before);
+      if (name === "background.src") {
+        await page.evaluate(id => game.scenes.get(id).sheet.close(), sceneId);
+      } else {
+        await page.locator(`${sheet} button[type="submit"]`).click();
+        before = {...before, [name === "fog.overlay" ? "overlay" : "foreground"]: staged};
+      }
+      await expect(page.locator(sheet)).toHaveCount(0);
+      await expect.poll(inspect).toEqual(before);
+    }
+  } finally {
+    if (sceneId) await page.evaluate(id => game.scenes.get(id)?.delete(), sceneId);
+    await cleanupClipboardRun(page, run);
+  }
+});
+
+test("SC08 FILE07 previews a Tile video, cancels and saves without replacing the selected Tile", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  const tiles = [];
+  try {
+    for (const index of [5, 6]) {
+      const mouse = await getSafeCanvasPoint(page, index);
+      tiles.push(await createTile(page, {textureSrc: getFixtureUrl("test-token.png"), ...mouse}));
+    }
+    const [selected, target] = tiles;
+    await controlPlaceable(page, "Tile", selected.id);
+    for (const save of [false, true]) {
+      const id = await page.evaluate(async tileId => {
+        const sheet = canvas.scene.tiles.get(tileId).sheet;
+        await sheet.render(true);
+        return sheet.id;
+      }, target.id);
+      const sheet = `[id="${id}"]`;
+      await page.locator(`${sheet} [data-action="tab"][data-tab="appearance"]`).click();
+      const selector = `${sheet} file-picker[name="texture.src"] input`;
+      const field = page.locator(selector);
+      await expect(field).toHaveValue(target.textureSrc);
+      await field.focus();
+      await dispatchFilePaste(page, {targetSelector: selector, filename: "test-video.webm", mimeType: "video/webm"});
+      await expect.poll(() => field.inputValue()).toContain(run.uploadFolder);
+      const path = await field.inputValue();
+      expect((await getTileDocument(page, target.id)).textureSrc).toBe(target.textureSrc);
+      if (save) await page.locator(`${sheet} button[type="submit"]`).click();
+      else await page.evaluate(id => canvas.scene.tiles.get(id).sheet.close(), target.id);
+      await expect(page.locator(sheet)).toHaveCount(0);
+      await expect.poll(() => getTileDocument(page, target.id)).toMatchObject({...target, textureSrc: save ? path : target.textureSrc});
+      expect(await getTileDocument(page, selected.id)).toMatchObject(selected);
+    }
+  } finally {
+    await page.evaluate(ids => canvas.scene.deleteEmbeddedDocuments("Tile", ids), tiles.map(tile => tile.id));
+    await cleanupClipboardRun(page, run);
+  }
+});
+
 test("ignores unsupported editable texture fields instead of creating canvas media", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
   try {

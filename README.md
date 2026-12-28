@@ -116,11 +116,16 @@ Click inside a supported file path and paste a compatible file or direct link. T
 | Actor or Item with an editable path | Portrait or image (`img`) | Image |
 | Placed Token | `texture.src` | Image or video |
 | Compatible Actor or Token sheet | `prototypeToken.texture.src` | Image or video |
+| Scene configuration | Background (`background.src`) or fog overlay (`fog.overlay`) | Image or video |
+| Level configuration | `background.src`, `foreground.src` or `fog.src` | Image or video |
+| Existing Tile configuration | `texture.src` on the Appearance tab | Image or video |
 | Journal PDF page | `src` | PDF |
 | Ambient Sound or Playlist Sound | `path` | Audio |
 | Chat Message, if a sheet exposes it | `sound` | Audio |
 
 **The sheet matters.** Universal Tabletop System 1.2.1 shows clickable portraits instead of editable paths. Those buttons and Foundry 14.371's standalone prototype Token dialog did not match the current paste handler. Use their file pickers. In a Journal text editor, Foundry can already handle pasted images itself.
+
+In Foundry 14, Scene configuration shows the viewed Level for the open Scene and the initial Level otherwise. Open a specific Level to edit its own artwork. Use the texture picker in the configuration sheet, even if a different Tile is selected. GIF textures use a still PNG. Compressed BASIS and KTX2 files require another workflow.
 
 ## When the browser cannot read the clipboard
 

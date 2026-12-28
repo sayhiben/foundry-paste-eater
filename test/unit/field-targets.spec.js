@@ -1,6 +1,7 @@
-import {beforeEach, describe, expect, it} from "vitest";
+import {beforeEach, describe, expect, it, vi} from "vitest";
 
 import {loadRuntime} from "./runtime-env.js";
+import {downloadFixture} from "./download-fixtures.js";
 
 describe("focused art field helpers", () => {
   let env;
@@ -96,7 +97,7 @@ describe("focused art field helpers", () => {
     expect(api._clipboardCanPopulateArtField("Token", "texture.src")).toBe(true);
     expect(api._clipboardCanPopulateArtField("Actor", "prototypeToken.texture.src")).toBe(true);
 
-    expect(api._clipboardCanPopulateArtField("Tile", "texture.src")).toBe(false);
+    expect(api._clipboardCanPopulateArtField("Tile", "texture.src")).toBe(true);
     expect(api._clipboardCanPopulateArtField("Note", "texture.src")).toBe(false);
     expect(api._clipboardCanPopulateArtField("Item", "prototypeToken.texture.src")).toBe(false);
   });
@@ -112,7 +113,7 @@ describe("focused art field helpers", () => {
     expect(api._clipboardGetFocusedArtFieldTarget(document.createElement("div"))).toBeNull();
   });
 
-  it("ignores texture fields outside token-style apps", () => {
+  it("ignores a bare texture input outside a core Tile picker", () => {
     const tileRoot = document.createElement("section");
     tileRoot.dataset.appid = "tile-app";
     tileRoot.innerHTML = '<input type="text" name="texture.src">';
@@ -120,6 +121,94 @@ describe("focused art field helpers", () => {
     globalThis.ui.windows["tile-app"] = {object: {documentName: "Tile"}};
 
     expect(api._clipboardGetFocusedArtFieldTarget(tileRoot.querySelector("input"))).toBeNull();
+  });
+
+  describe("Scene, Level and Tile pickers (SC01–SC04, SC08, FILE03, FILE07)", () => {
+    function openPicker(documentName, name) {
+      class Config {}
+      globalThis.foundry.applications.sheets = {[`${documentName}Config`]: Config};
+      const root = document.createElement("form");
+      root.dataset.appid = "map";
+      root.innerHTML = `<file-picker type="texture" name="${name}"><input></file-picker>`;
+      document.body.append(root);
+      const doc = {documentName, id: "map", isOwner: true, update: vi.fn()};
+      doc.collection = new Map([[doc.id, doc]]);
+      const app = Object.assign(new Config(), {document: doc, element: root});
+      if (documentName === "Scene") {
+        app.defaultLevel = {id: "one", isOwner: true};
+        doc.levels = new Map([["one", app.defaultLevel], ["two", {id: "two", isOwner: true}]]);
+      }
+      globalThis.ui.windows.map = app;
+      return {root, app, doc, field: root.querySelector("input"), picker: root.querySelector("file-picker")};
+    }
+
+    it.each([
+      ["Scene", "background.src"], ["Scene", "fog.overlay"], ["Level", "background.src"],
+      ["Level", "foreground.src"], ["Level", "fog.src"], ["Tile", "texture.src"],
+    ])("stages %s %s once on its own form", async (owner, name) => {
+      const {root, doc, field, picker} = openPicker(owner, name);
+      const changed = vi.fn();
+      root.addEventListener("change", changed);
+      const type = owner === "Level" ? "video/webm" : "image/png";
+      const blob = await downloadFixture(owner === "Level" ? "test-video.webm" : "test-token.png", type).blob();
+      await expect(api._clipboardHandleArtFieldImageInput({blob}, field)).resolves.toBe(true);
+      expect(field.value).toMatch(owner === "Level" ? /\.webm\?/ : /\.png\?/);
+      expect(picker.value).toBe(field.value);
+      expect(changed.mock.calls.map(([event]) => event.target)).toEqual([field, picker]);
+      expect(env.MockFilePicker.upload).toHaveBeenCalledOnce();
+      expect(doc.update).not.toHaveBeenCalled();
+      expect(globalThis.canvas.scene.updateEmbeddedDocuments).not.toHaveBeenCalled();
+      expect(globalThis.canvas.scene.createEmbeddedDocuments).not.toHaveBeenCalled();
+    });
+
+    it("declines unrelated, disabled, deleted or differently typed controls", () => {
+      const {app, doc, field, picker} = openPicker("Level", "fog.overlay");
+      expect(api._clipboardGetFocusedArtFieldTarget(field)).toBeNull();
+      picker.setAttribute("name", "fog.src");
+      picker.setAttribute("type", "font");
+      expect(api._clipboardGetFocusedArtFieldTarget(field)).toBeNull();
+      picker.setAttribute("type", "texture");
+      field.disabled = true;
+      expect(api._clipboardGetFocusedArtFieldTarget(field)).toBeNull();
+      field.disabled = false;
+      globalThis.ui.windows.map = {...app};
+      expect(api._clipboardGetFocusedArtFieldTarget(field)).toBeNull();
+      globalThis.ui.windows.map = app;
+      doc.collection.clear();
+      expect(api._clipboardGetFocusedArtFieldTarget(field)).toBeNull();
+    });
+
+    it("rejects viewer and changed default Level before fetch or upload", async () => {
+      const {app, doc, field} = openPicker("Scene", "background.src");
+      Object.assign(globalThis.game.user, {isGM: false, role: 1});
+      app.defaultLevel.isOwner = false;
+      await expect(api._clipboardHandleArtFieldImageInput({url: "https://example.com/map.png"}, field))
+        .rejects.toThrow("no longer editable");
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      app.defaultLevel.isOwner = true;
+      env.MockFilePicker.browse.mockImplementationOnce(async () => { app.defaultLevel = doc.levels.get("two"); });
+      const blob = await downloadFixture("test-token.png", "image/png").blob();
+      await expect(api._clipboardHandleArtFieldImageInput({blob}, field)).rejects.toThrow("no longer editable");
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+      expect(field.value).toBe("");
+    });
+
+    it("only falls back to a compatible direct file when its host blocks the download", async () => {
+      const {field} = openPicker("Tile", "texture.src");
+      globalThis.CONST.VIDEO_FILE_EXTENSIONS = {webm: "video/webm"};
+      for (const ext of ["mpeg", "ktx2", "basis"]) {
+        await expect(api._clipboardHandleArtFieldImageInput({url: `https://example.com/map.${ext}`}, field))
+          .rejects.toThrow("supported by this Foundry picker");
+      }
+      await expect(api._clipboardHandleArtFieldImageInput({blob: new File(["audio"], "a.wav", {type: "audio/wav"})}, field))
+        .rejects.toThrow("supported by this Foundry picker");
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      globalThis.fetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      const url = "https://example.com/map.webm";
+      await expect(api._clipboardHandleArtFieldImageInput({url}, field)).resolves.toBe(true);
+      expect(field.value).toBe(url);
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+    });
   });
 
   it("supports prototype token texture fields on actor sheets", () => {
