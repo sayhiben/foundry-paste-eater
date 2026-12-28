@@ -18,7 +18,20 @@ Add **Uploads** to the [GM policy panel](https://github.com/sayhiben/foundry-pas
 
 ## ADM02 · Input, output and work budgets
 
-Resolve target, permission and destination before expensive work. Limit individual source bytes, aggregate bytes and file count per gesture, downloaded bytes, stored bytes per artifact and total stored bytes including previews. A local 10 MB file can be allowed for **local processing** even when the upload ceiling is 256 KiB. Never upload the large original first.
+**Current build.** The world setting **Attachment limits** accepts sparse JSON. Each specified value must be a positive integer. Invalid rules stop attachment processing. Use `{}` to reset. The limits apply to one Paste Eater gesture. The workflow lock allows one active paste per client. There are no automatic upload retries. Choosing another file starts a fresh check.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `files` | 32 | Number of offered files or clipboard items, including unselected items |
+| `source` / `input` | 67108864 / 134217728 | Bytes per source and combined input, including each representation read by the scene tool and any linked file it downloads |
+| `network` | 67108864 | Downloaded bytes. Inline data and optional page checks also have fixed ceilings of 16 and 8 MiB respectively. |
+| `output` / `stored` | 67108864 / 83886080 | Bytes per stored artifact and in total, including an optional PDF preview |
+| `edge` / `pixels` / `framePixels` | 16384 / 64000000 / 256000000 | Longer side, pixels per decoded image and cumulative animation canvas pixels |
+| `memory` | 536870912 | Estimated bytes for a decoded RGBA surface and one scratch buffer. Browser internals may use additional memory. |
+| `seconds` / `pages` | Off | Maximum playback duration or PDF page count. When enabled, a missing duration or unavailable PDF.js parser stops the import. |
+| `timeoutMs` | 30000 | Time allowed for a download or local processing step, in milliseconds. The scene read and media metadata checks retain their shorter ceilings. |
+
+**Design guidance.** Resolve target, permission and destination before expensive work. Limit individual source bytes, aggregate bytes and file count per gesture, downloaded bytes, stored bytes per artifact and total stored bytes including previews. A local 10 MB file can be allowed for **local processing** even when the upload ceiling is 256 KiB. Never upload the large original first.
 
 Read bounded headers before decoding. Cap width, height, pixel count, total animation frame pixels, duration, page count, processing time, parallel jobs and decoded memory including scratch buffers. For example, one 4,096 × 4,096 RGBA8 image already takes 64 MiB before resizing. Reject or defer safely if a required limit cannot be checked. Stop on cancellation and release resources.
 

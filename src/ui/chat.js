@@ -110,6 +110,10 @@ function _clipboardOnChatDrop(event) {
   const root = event.currentTarget;
   _clipboardToggleChatDropTarget(root, false);
 
+  if (!require("../storage/budgets").allowTransfer(event.dataTransfer)) {
+    event.preventDefault();
+    return;
+  }
   if (require("../storage/link-policy").protectedTransferLink(event.dataTransfer)) return;
   const choices = _clipboardTransferChoices(event.dataTransfer);
   if (choices) return _clipboardChooseChatFile(root, choices, event);
@@ -312,7 +316,7 @@ async function _clipboardWithChatUrlFallback(imageInput, target, action, audienc
     } else {
       offerChatLink(owner.defaultView?.closed ? document : owner, imageInput.url);
     }
-    if (!error?.clipboardDownloadFailure && !error?.clipboardBlockedDirectMediaUrl) throw error;
+    if (error?.clipboardBudget || (!error?.clipboardDownloadFailure && !error?.clipboardBlockedDirectMediaUrl)) throw error;
     return false;
   } finally {
     target.removeEventListener("input", onInput);

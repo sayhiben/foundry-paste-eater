@@ -386,6 +386,7 @@ var FoundryPasteEaterRuntime = (() => {
         [CLIPBOARD_IMAGE_LOCK_PASTED_TOKEN_ROTATION_SETTING]: Object.freeze({ scope: "world", config: true, value: true }),
         "public-link-checks": Object.freeze({ scope: "world", config: true, value: "link" }),
         "public-link-hosts": Object.freeze({ scope: "world", config: true, value: "" }),
+        "attachment-limits": Object.freeze({ scope: "world", config: true, value: "{}" }),
         "svg-upload-mode": Object.freeze({ scope: "world", config: true, value: "svg" }),
         [CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_SETTING]: Object.freeze({ scope: "world", config: true, value: CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_THUMBNAIL }),
         [CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_SETTING]: Object.freeze({ scope: "world", config: true, value: CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_SCENE_NOTES }),
@@ -641,6 +642,14 @@ var FoundryPasteEaterRuntime = (() => {
           key: "public-link-hosts",
           name: "Approved public link hosts",
           hint: "Exact HTTPS hostnames separated by commas, without schemes, paths or wildcards. Only used for Check approved hosts.",
+          scope: "world",
+          config: true,
+          type: String
+        },
+        {
+          key: "attachment-limits",
+          name: "Attachment limits",
+          hint: 'Set per-paste limits as JSON, for example {"files":4,"source":16777216,"output":262144}. Sizes are bytes. Use {} to restore defaults. See the guide for all keys.',
           scope: "world",
           config: true,
           type: String
@@ -1387,6 +1396,159 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/transfer-text.js
+  var require_transfer_text = __commonJS({
+    "src/transfer-text.js"(exports, module) {
+      function _clipboardReadDataTransferText(dataTransfer, mimeType, deniedValue = "") {
+        try {
+          return dataTransfer?.getData?.(mimeType) || "";
+        } catch {
+          return deniedValue;
+        }
+      }
+      function _clipboardParseClipboardHtml(html) {
+        const template = document.createElement("template");
+        template.innerHTML = html;
+        for (const node of template.content.querySelectorAll("script, style, noscript, title")) node.remove();
+        return template.content;
+      }
+      function _clipboardGetTransferFile(item) {
+        try {
+          return item.getAsFile?.() || null;
+        } catch {
+          return null;
+        }
+      }
+      module.exports = { _clipboardGetTransferFile, _clipboardParseClipboardHtml, _clipboardReadDataTransferText };
+    }
+  });
+
+  // src/storage/budgets.js
+  var require_budgets = __commonJS({
+    "src/storage/budgets.js"(exports, module) {
+      var { _clipboardGetSetting } = require_schema();
+      var MiB = 1024 * 1024;
+      var defaults = Object.freeze({
+        files: 32,
+        source: 64 * MiB,
+        input: 128 * MiB,
+        network: 64 * MiB,
+        output: 64 * MiB,
+        stored: 80 * MiB,
+        memory: 512 * MiB,
+        edge: 16384,
+        pixels: 64e6,
+        framePixels: 256e6,
+        timeoutMs: 3e4,
+        pages: 0,
+        seconds: 0
+      });
+      function refuse(reason) {
+        throw Object.assign(new Error(reason), { clipboardFileRejected: true, clipboardBudget: true });
+      }
+      function limits() {
+        let rules;
+        try {
+          rules = JSON.parse(_clipboardGetSetting("attachment-limits") ?? "{}");
+        } catch {
+          rules = null;
+        }
+        if (!rules || typeof rules !== "object" || Array.isArray(rules) || Object.entries(rules).some(([key, n]) => !Object.hasOwn(defaults, key) || !Number.isSafeInteger(n) || n < 1 || key === "timeoutMs" && n > 2147483647)) {
+          refuse("Check Attachment limits in world settings. Use known keys with positive whole numbers.");
+        }
+        return { ...defaults, ...rules };
+      }
+      function check(size, cap, name) {
+        if (!Number.isFinite(size) || size < 0 || size > cap) {
+          refuse("Attachment exceeds the " + name + " limit (" + cap + ") or cannot be measured. Choose a smaller file.");
+        }
+      }
+      function checkBatch(files, count = files.length) {
+        const rules = limits();
+        check(count, rules.files, "file count");
+        let bytes = 0;
+        for (const file of files) {
+          check(file.size, rules.source, "source bytes");
+          bytes += file.size;
+        }
+        check(bytes, rules.input, "combined input bytes");
+        return bytes;
+      }
+      function allowTransfer(transfer) {
+        try {
+          const files = Array.from(transfer?.files || []);
+          const items = Array.from(transfer?.items || []).filter((item) => item.kind === "file");
+          if (items.length > files.length) {
+            for (const item of items.slice(files.length)) {
+              const file = require_transfer_text()._clipboardGetTransferFile(item);
+              if (file) files.push(file);
+            }
+          }
+          const count = Math.max(files.length, items.length);
+          const { _clipboardReadDataTransferText } = require_transfer_text();
+          for (const type of ["text/html", "text/plain", "text/uri-list"]) {
+            const value = _clipboardReadDataTransferText(transfer, type);
+            if (type === "text/html" && value) check(value.length, 16 * MiB, "clipboard HTML length");
+            if (/data:[^,\s]+[,;]/i.test(value)) files.push(new Blob([value]));
+          }
+          if (count || files.length) checkBatch(files, count);
+          return true;
+        } catch (error) {
+          ui.notifications.warn(error.message);
+          return false;
+        }
+      }
+      function checkOutput(...files) {
+        const rules = limits();
+        let total = 0;
+        for (const file of files) {
+          check(file.size, rules.output, "output bytes");
+          total += file.size;
+        }
+        check(total, rules.stored, "total stored bytes");
+      }
+      function checkDimensions(width, height, frames = 1) {
+        const rules = limits();
+        if (!(width > 0 && height > 0 && frames >= 1)) refuse("Cannot verify attachment dimensions or frames.");
+        check(Math.max(width, height), rules.edge, "long edge");
+        const pixels = width * height;
+        check(pixels, rules.pixels, "pixel count");
+        check(pixels * frames, rules.framePixels, "animation frame pixels");
+        check(pixels * 8, rules.memory, "working memory bytes");
+      }
+      function checkDuration(seconds) {
+        const rules = limits();
+        if (rules.seconds) check(seconds, rules.seconds, "duration in seconds");
+      }
+      async function bounded(work, cancel, signal) {
+        const controller = new AbortController();
+        const stop = () => controller.abort();
+        const timer = setTimeout(stop, limits().timeoutMs);
+        signal?.addEventListener("abort", stop);
+        try {
+          const aborted = new Promise((_, reject) => {
+            controller.signal.addEventListener("abort", () => {
+              cancel?.();
+              reject(Object.assign(new Error("Attachment processing timed out or was canceled. Try a smaller file."), {
+                clipboardFileRejected: true,
+                clipboardBudget: true
+              }));
+            }, { once: true });
+          });
+          if (signal?.aborted) {
+            stop();
+            return await aborted;
+          }
+          return await Promise.race([work(controller.signal), aborted]);
+        } finally {
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", stop);
+        }
+      }
+      module.exports = { limits, check, refuse, checkBatch, allowTransfer, checkOutput, checkDimensions, checkDuration, bounded };
+    }
+  });
+
   // src/media.js
   var require_media = __commonJS({
     "src/media.js"(exports, module) {
@@ -1869,53 +2031,61 @@ var FoundryPasteEaterRuntime = (() => {
       } = {}) {
         if (!blob) return null;
         const objectUrl = URL.createObjectURL(blob);
+        const image = new Image();
+        let canvasElement;
         try {
-          const image = new Image();
-          await new Promise((resolve, reject) => {
-            image.onload = resolve;
-            image.onerror = () => reject(new Error("Failed to rasterize pasted media"));
-            image.src = objectUrl;
-          });
-          if (typeof image.decode === "function") {
-            try {
-              await image.decode();
-            } catch (error) {
+          return await require_budgets().bounded(async (signal) => {
+            await new Promise((resolve, reject) => {
+              image.onload = resolve;
+              image.onerror = () => reject(new Error("Failed to rasterize pasted media"));
+              image.src = objectUrl;
+            });
+            if (typeof image.decode === "function") {
+              try {
+                await image.decode();
+              } catch (error) {
+              }
             }
-          }
-          const width = image.naturalWidth || image.width;
-          const height = image.naturalHeight || image.height;
-          if (!width || !height) {
-            throw new Error("Failed to rasterize pasted media");
-          }
-          if (boundedSvg && !_clipboardWithinSvgLimits(width, height)) {
-            throw new Error("The SVG exceeds the raster size limit. Export a smaller PNG.");
-          }
-          const canvasElement = document.createElement("canvas");
-          canvasElement.width = width;
-          canvasElement.height = height;
-          const context = canvasElement.getContext("2d");
-          if (!context) {
-            throw new Error("Canvas rasterization is unavailable");
-          }
-          context.drawImage(image, 0, 0, width, height);
-          const rasterizedBlob = await new Promise((resolve, reject) => {
-            canvasElement.toBlob((result) => {
-              if (result) resolve(result);
-              else reject(new Error("Failed to rasterize pasted media"));
-            }, mimeType);
+            signal.throwIfAborted();
+            const width = image.naturalWidth || image.width;
+            const height = image.naturalHeight || image.height;
+            if (!width || !height) {
+              throw new Error("Failed to rasterize pasted media");
+            }
+            if (boundedSvg && !_clipboardWithinSvgLimits(width, height)) {
+              throw new Error("The SVG exceeds the raster size limit. Export a smaller PNG.");
+            }
+            require_budgets().checkDimensions(width, height);
+            canvasElement = document.createElement("canvas");
+            canvasElement.width = width;
+            canvasElement.height = height;
+            const context = canvasElement.getContext("2d");
+            if (!context) {
+              throw new Error("Canvas rasterization is unavailable");
+            }
+            context.drawImage(image, 0, 0, width, height);
+            const rasterizedBlob = await new Promise((resolve, reject) => {
+              canvasElement.toBlob((result) => {
+                if (result) resolve(result);
+                else reject(new Error("Failed to rasterize pasted media"));
+              }, mimeType);
+            });
+            signal.throwIfAborted();
+            const baseName = String(filename || blob?.name || "pasted_image").replace(/\.[^./]+$/, "") || "pasted_image";
+            const rasterizedFile = new File([rasterizedBlob], `${baseName}.png`, { type: mimeType });
+            _clipboardLog("info", "Rasterized pasted image for a canvas-compatible upload", {
+              originalName: blob?.name || null,
+              originalType: _clipboardNormalizeMimeType(blob?.type) || null,
+              rasterizedName: rasterizedFile.name,
+              rasterizedType: rasterizedFile.type,
+              width,
+              height
+            });
+            return rasterizedFile;
           });
-          const baseName = String(filename || blob?.name || "pasted_image").replace(/\.[^./]+$/, "") || "pasted_image";
-          const rasterizedFile = new File([rasterizedBlob], `${baseName}.png`, { type: mimeType });
-          _clipboardLog("info", "Rasterized pasted image for a canvas-compatible upload", {
-            originalName: blob?.name || null,
-            originalType: _clipboardNormalizeMimeType(blob?.type) || null,
-            rasterizedName: rasterizedFile.name,
-            rasterizedType: rasterizedFile.type,
-            width,
-            height
-          });
-          return rasterizedFile;
         } finally {
+          image.onload = image.onerror = null;
+          if (canvasElement) canvasElement.width = canvasElement.height = 0;
           URL.revokeObjectURL(objectUrl);
         }
       }
@@ -2164,14 +2334,111 @@ var FoundryPasteEaterRuntime = (() => {
           if (geometryBytes > 256 * 1024) throw svgError();
           for (const child of element.children) stack.push([child, depth + 1]);
         }
+        return dimensions;
       }
       module.exports = { inspectSvg, svgError, svgMode, allowsOutput };
+    }
+  });
+
+  // src/storage/preflight.js
+  var require_preflight = __commonJS({
+    "src/storage/preflight.js"(exports, module) {
+      var { bounded, check, checkDimensions, limits, refuse } = require_budgets();
+      function gifFrames(data) {
+        const table = (packed) => packed & 128 ? 6 << (packed & 7) : 0;
+        let offset = 13 + table(data[10]);
+        let frames = 0;
+        while (offset < data.length) {
+          const marker = data[offset++];
+          if (marker === 59) return frames;
+          if (marker === 33) offset++;
+          else if (marker === 44) {
+            frames++;
+            offset += 10 + table(data[offset + 8]);
+          } else break;
+          while (data[offset]) offset += data[offset] + 1;
+          offset++;
+        }
+        refuse("Cannot verify GIF frame count. Export the animation again.");
+      }
+      function rasterHeader(data, type) {
+        const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+        const u16 = (offset) => view.getUint16(offset, true);
+        if (type === "image/gif") return [u16(6), u16(8), gifFrames(data)];
+        if (type === "image/png" || type === "image/apng") {
+          let frames = 1;
+          for (let i = 8; i + 8 <= data.length; i += view.getUint32(i) + 12) {
+            const tag = view.getUint32(i + 4);
+            if (tag === 1229209940) break;
+            if (tag === 1633899596) frames = view.getUint32(i + 8);
+          }
+          return [view.getUint32(16), view.getUint32(20), frames];
+        }
+        if (type === "image/jpeg") {
+          for (let i = 2; i + 8 < data.length && data[i] === 255; ) {
+            const marker = data[++i];
+            if (marker === 255) continue;
+            if ([192, 193, 194, 195, 197, 198, 199, 201, 202, 203, 205, 206, 207].includes(marker)) {
+              return [view.getUint16(i + 6), view.getUint16(i + 4)];
+            }
+            i += 1 + view.getUint16(i + 1);
+          }
+        }
+        if (type === "image/webp") {
+          const tag = view.getUint32(12);
+          if (tag === 1448097824) return [u16(26) & 16383, u16(28) & 16383];
+          if (tag === 1448097868) return [1 + (u16(21) & 16383), 1 + (view.getUint32(21, true) >> 14 & 16383)];
+          if (tag === 1448097880) {
+            let frames = 0;
+            for (let i = 12; i + 8 <= data.length; ) {
+              if (view.getUint32(i) === 1095650630) frames++;
+              const size = view.getUint32(i + 4, true);
+              i += 8 + size + (size & 1);
+            }
+            return [1 + (view.getUint32(24, true) & 16777215), 1 + (view.getUint32(26, true) >>> 8), data[20] & 2 ? frames : 1];
+          }
+        }
+        if (type === "image/bmp") return [view.getInt32(18, true), Math.abs(view.getInt32(22, true))];
+        if (type === "image/x-icon") return [256, 256, u16(4)];
+        if (type === "image/avif") {
+          const prefix = new TextDecoder("latin1").decode(data.subarray(0, 65536));
+          const offset = prefix.indexOf("ispe");
+          if (offset >= 0 && !prefix.slice(0, 64).includes("avis")) {
+            return [view.getUint32(offset + 8), view.getUint32(offset + 12)];
+          }
+        }
+        refuse("Cannot verify image dimensions or animation. Export a PNG or JPEG.");
+      }
+      async function preflightImage(blob, type, prefix, readBytes) {
+        const length = type === "image/gif" || type === "image/webp" ? blob.size : Math.min(blob.size, 1024 * 1024);
+        check(length, limits().memory, "working memory bytes");
+        const bytes = length > prefix.length ? await readBytes(blob.slice(0, length)) : prefix;
+        const [width, height, frames] = rasterHeader(bytes, type);
+        checkDimensions(width, height, frames);
+      }
+      async function checkPdfPages(blob, readBytes) {
+        const { pages, memory } = limits();
+        if (!pages) return;
+        check(blob.size, memory, "working memory bytes");
+        const parser = globalThis.pdfjsLib || globalThis.PDFJS;
+        if (!parser?.getDocument) refuse("Cannot verify the page limit without a PDF reader. Ask the GM for help.");
+        const task = parser.getDocument({ data: await readBytes(blob), isEvalSupported: false, disableAutoFetch: true });
+        try {
+          const doc = await bounded(() => task.promise);
+          check(doc.numPages, pages, "PDF pages");
+        } finally {
+          await task.destroy();
+        }
+      }
+      module.exports = { preflightImage, checkPdfPages, rasterHeader };
     }
   });
 
   // src/storage/media-response.js
   var require_media_response = __commonJS({
     "src/storage/media-response.js"(exports, module) {
+      var { bounded, checkBatch, checkDimensions, checkDuration, limits } = require_budgets();
+      var { preflightImage, checkPdfPages } = require_preflight();
       var { inspectSvg } = require_svg();
       var { _clipboardHasCoreFileUploadPermissions } = require_permissions();
       var {
@@ -2247,12 +2514,14 @@ var FoundryPasteEaterRuntime = (() => {
         let timer;
         try {
           await new Promise((resolve, reject) => {
-            timer = setTimeout(() => reject(new Error("Timed out reading media tracks.")), 15e3);
+            timer = setTimeout(() => reject(new Error("Timed out reading media tracks.")), Math.min(15e3, limits().timeoutMs));
             element.onloadedmetadata = resolve;
             element.onerror = () => reject(new Error("Cannot play this media. Export it in a supported format."));
             element.src = url;
           });
           const video = Boolean(element.videoWidth && element.videoHeight);
+          checkDuration(element.duration);
+          if (video) checkDimensions(element.videoWidth, element.videoHeight);
           if (type.endsWith("/webm")) return video ? "video/webm" : "audio/webm";
           if (video !== type.startsWith("video/")) throw new Error("The downloaded tracks do not match the media type.");
           return type;
@@ -2292,6 +2561,7 @@ var FoundryPasteEaterRuntime = (() => {
         return tracks === count && offset === bytes.length;
       }
       async function validateDownload(blob, declared, expected) {
+        checkBatch([blob]);
         const prefix = await readBytes(blob.slice(0, 4096));
         const types = identifyContainer(prefix);
         const header = canonicalType(declared);
@@ -2302,19 +2572,25 @@ var FoundryPasteEaterRuntime = (() => {
         }
         if (_clipboardIsPdfMimeType(type)) {
           if (!await hasPdfIndex(blob, prefix)) throw new Error("The downloaded PDF is incomplete.");
+          await checkPdfPages(blob, readBytes);
           return type;
         }
         if (type === "audio/midi") {
+          checkDuration(NaN);
           if (!hasMidiTracks(blob.size > prefix.length ? await readBytes(blob) : prefix)) {
             throw new Error("The downloaded MIDI file is incomplete.");
           }
           return type;
         }
-        if (type === "image/svg+xml") await inspectSvg(blob, readBytes);
+        if (type === "image/svg+xml") {
+          const { width, height } = await inspectSvg(blob, readBytes);
+          checkDimensions(width, height);
+        } else if (type.startsWith("image/")) await preflightImage(blob, type, prefix, readBytes);
         const url = URL.createObjectURL(blob.slice(0, blob.size, type));
         try {
           if (type.startsWith("image/")) {
-            await _clipboardLoadImageDimensions(url);
+            const { width, height } = await bounded(() => _clipboardLoadImageDimensions(url));
+            checkDimensions(width, height);
             return type;
           }
           return await checkPlayback(url, type);
@@ -2337,6 +2613,7 @@ var FoundryPasteEaterRuntime = (() => {
       }
       async function verifyLocalFile(file, expected = "media") {
         if (!_clipboardHasCoreFileUploadPermissions()) throw rejectedAttachment("You need file browse and upload permissions. Ask your GM before trying again.");
+        checkBatch([file]);
         if (!_clipboardIsMediaFileCandidate(file)) throw rejectedAttachment();
         const hint = canonicalType(file.type) || _clipboardGetMimeTypeFromFilename(file.name);
         let type;
@@ -2464,6 +2741,7 @@ var FoundryPasteEaterRuntime = (() => {
         }
         const normalizedBlob = await _clipboardNormalizeSvgBlobForUpload(blob);
         const file = _clipboardCreateUploadFile(normalizedBlob, Date.now(), options);
+        require_budgets().checkOutput(file);
         const fileDetails = _clipboardDescribeFile(file);
         _clipboardLog("info", "Uploading pasted media", {
           destination: _clipboardDescribeDestinationForLog(targetFolder),
@@ -2539,26 +2817,6 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardUploadPdfBlob,
         _clipboardUploadAudioBlob
       };
-    }
-  });
-
-  // src/transfer-text.js
-  var require_transfer_text = __commonJS({
-    "src/transfer-text.js"(exports, module) {
-      function _clipboardReadDataTransferText(dataTransfer, mimeType, deniedValue = "") {
-        try {
-          return dataTransfer?.getData?.(mimeType) || "";
-        } catch {
-          return deniedValue;
-        }
-      }
-      function _clipboardParseClipboardHtml(html) {
-        const template = document.createElement("template");
-        template.innerHTML = html;
-        for (const node of template.content.querySelectorAll("script, style, noscript, title")) node.remove();
-        return template.content;
-      }
-      module.exports = { _clipboardParseClipboardHtml, _clipboardReadDataTransferText };
     }
   });
 
@@ -2716,32 +2974,34 @@ var FoundryPasteEaterRuntime = (() => {
           clipboardOrdinaryLink: ordinaryLink
         });
       }
+      var { bounded, check, limits, refuse } = require_budgets();
+      var { _clipboardHasCoreFileUploadPermissions } = require_permissions();
       var { isPrivateLink } = require_link_policy();
-      async function readLimited(response, controller, limit, declared) {
-        function check(size) {
+      async function readLimited(response, controller, limit, declared, limitName) {
+        function check2(size) {
           if (size > limit) {
             controller.abort();
-            throw new Error("The linked file exceeds the download limit. Choose a smaller file.");
+            refuse("The linked file exceeds the " + limitName + " limit (" + limit + " bytes available). Choose a smaller file.");
           }
         }
-        check(Number(response.headers.get("content-length")));
-        if (!response.body?.getReader) {
-          const blob = await response.blob();
-          check(blob.size);
-          return blob;
-        }
+        check2(Number(response.headers.get("content-length")));
+        if (!response.body?.getReader) refuse("Cannot verify the download limit. Choose a local file.");
         const reader = response.body.getReader();
+        const cancel = () => reader.cancel?.()?.catch(() => void 0);
+        controller.signal.addEventListener("abort", cancel, { once: true });
         try {
           const chunks = [];
           let total = 0;
           for (; ; ) {
             const { value, done } = await reader.read();
+            if (controller.signal.aborted) refuse("Attachment download canceled.");
             if (done) return new Blob(chunks, { type: declared });
             total += value.byteLength;
-            check(total);
+            check2(total);
             chunks.push(value);
           }
         } finally {
+          controller.signal.removeEventListener("abort", cancel);
           reader.releaseLock();
         }
       }
@@ -2753,15 +3013,26 @@ var FoundryPasteEaterRuntime = (() => {
       }
       async function download(url, expected, options) {
         try {
-          return await downloadFile(url, expected, options);
+          if (!_clipboardHasCoreFileUploadPermissions()) refuse("You need file browse and upload permissions before downloading an attachment.");
+          return await bounded((signal) => downloadFile(url, expected, { ...options, signal }), null, options?.signal);
         } catch (error) {
           throw Object.assign(error, { clipboardDownloadFailure: true });
         }
       }
-      async function downloadFile(url, expected, { allowWebmAudio = false, explicitMedia = false, checkPage = false, signal } = {}) {
+      async function downloadFile(url, expected, { allowWebmAudio = false, explicitMedia = false, checkPage = false, signal, companionBytes = 0 } = {}) {
         const inline = /^data:/i.test(url);
-        const limit = (inline ? 16 : checkPage ? 8 : 64) * 1024 * 1024;
-        if (inline && url.length > limit * 4 / 3 + 128) throw new Error("The inline file exceeds the download limit.");
+        const rules = limits();
+        check(companionBytes, rules.input, "combined input bytes");
+        const remainingInput = rules.input - companionBytes;
+        const limit = Math.min(
+          (inline ? 16 : checkPage ? 8 : 64) * 1024 * 1024,
+          rules.source,
+          Math.floor(rules.memory / 2),
+          remainingInput,
+          inline ? Infinity : rules.network
+        );
+        const limitName = limit === remainingInput ? "combined input" : "download";
+        if (inline && url.length > limit * 4 / 3 + 128) refuse("The inline file exceeds the " + limitName + " limit.");
         if (!permittedSource(url)) throw new Error("Use a public HTTPS file link without private credentials or an invitation.");
         const ambiguous = !explicitMedia && expected === "media" && !_clipboardGetMediaKind({ src: url }) && /^https?:/i.test(url);
         if (ambiguous && !checkPage) {
@@ -2771,7 +3042,6 @@ var FoundryPasteEaterRuntime = (() => {
         const abort = () => controller.abort();
         if (signal?.aborted) throw new Error("Paste canceled.");
         signal?.addEventListener("abort", abort);
-        const timer = setTimeout(() => controller.abort(), 3e4);
         let blob;
         let filename;
         let declared;
@@ -2790,6 +3060,7 @@ var FoundryPasteEaterRuntime = (() => {
             if (!/^https?:/i.test(url)) throw new Error("The local clipboard resource is unavailable. Choose a file.");
             throw invalidResponse(expected, new Error(`Failed to download pasted ${expected} URL from the remote host.`), ambiguous);
           }
+          if (controller.signal.aborted) refuse("Attachment download canceled.");
           if (response.type === "opaqueredirect" || response.redirected || response.url && response.url !== new URL(url).href) throw new Error("Use the final direct file URL. Redirects are disabled.");
           if (!response.ok || response.status === 206 || response.headers?.has?.("content-range")) {
             throw new Error(`Failed to download pasted ${expected} URL (${response.status}). Check the file link.`);
@@ -2800,12 +3071,12 @@ var FoundryPasteEaterRuntime = (() => {
           if (declared.startsWith("text/") || declared === "application/xhtml+xml") {
             throw invalidResponse(expected, new Error("The link returned text instead of supported media. Copy a direct file URL."), ambiguous);
           }
-          blob = await readLimited(response, controller, limit, declared);
+          blob = await readLimited(response, controller, limit, declared, limitName);
         } finally {
           if (!blob) controller.abort();
           signal?.removeEventListener("abort", abort);
-          clearTimeout(timer);
         }
+        if (signal?.aborted) refuse("Attachment download canceled.");
         if (!blob.size) throw new Error("The downloaded file is empty.");
         try {
           const type = await validateDownload(blob, declared, expected);
@@ -2831,13 +3102,19 @@ var FoundryPasteEaterRuntime = (() => {
       }
       async function _clipboardResolveImageInputBlob(input, options) {
         if (input?.blob || !input?.url) return input?.blob || null;
-        return _clipboardFetchImageUrl(input.url, { ...options, checkPage: input.checkPage, signal: input.signal, explicitMedia: Boolean(input.explicitMedia || input.fallbackBlob) });
+        return _clipboardFetchImageUrl(input.url, {
+          ...options,
+          companionBytes: input.companionBytes ?? input.fallbackBlob?.size,
+          checkPage: input.checkPage,
+          signal: input.signal,
+          explicitMedia: Boolean(input.explicitMedia || input.fallbackBlob)
+        });
       }
       async function _clipboardResolvePdfInputBlob(input) {
-        return input?.blob || (input?.url ? _clipboardFetchPdfUrl(input.url, { signal: input.signal }) : null);
+        return input?.blob || (input?.url ? _clipboardFetchPdfUrl(input.url, { signal: input.signal, companionBytes: input.companionBytes }) : null);
       }
       async function _clipboardResolveAudioInputBlob(input) {
-        return input?.blob || (input?.url ? _clipboardFetchAudioUrl(input.url, { signal: input.signal }) : null);
+        return input?.blob || (input?.url ? _clipboardFetchAudioUrl(input.url, { signal: input.signal, companionBytes: input.companionBytes }) : null);
       }
       module.exports = {
         _clipboardFetchImageUrl,
@@ -5489,7 +5766,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardExtractTextFromHtml,
         _clipboardParseClipboardHtml
       } = require_text();
-      var { _clipboardReadDataTransferText } = require_transfer_text();
+      var { _clipboardGetTransferFile, _clipboardReadDataTransferText } = require_transfer_text();
       async function _clipboardReadClipboardItems() {
         let clipItems;
         try {
@@ -6027,13 +6304,6 @@ var FoundryPasteEaterRuntime = (() => {
           htmlMessage: "Resolved PDF input from async clipboard HTML",
           plainTextMessage: "Resolved PDF input from async clipboard plain text"
         });
-      }
-      function _clipboardGetTransferFile(item) {
-        try {
-          return item.getAsFile?.() || null;
-        } catch {
-          return null;
-        }
       }
       function _clipboardExtractImageBlobFromDataTransfer(dataTransfer) {
         for (const item of dataTransfer?.items || []) {
@@ -7615,6 +7885,7 @@ var FoundryPasteEaterRuntime = (() => {
         blob = await prepareVisualFile(blob);
         if (!blob) return false;
         check?.();
+        require_budgets().checkOutput(blob);
         await _clipboardCreateFolderIfMissing(destination);
         check?.();
         const path = _clipboardCreateFreshMediaPath(await _clipboardUploadBlob(blob, destination));
@@ -8195,6 +8466,7 @@ var FoundryPasteEaterRuntime = (() => {
         const normalizedBlob = await _clipboardNormalizeCanvasBlob(blob);
         const preferredDimensions = await _clipboardGetPreferredMediaDimensions(normalizedBlob);
         checkDecision();
+        require_budgets().checkOutput(normalizedBlob);
         if (!targetFolder) await _clipboardCreateFolderIfMissing(destination);
         checkDecision();
         const uploadPath = await _clipboardUploadBlob(normalizedBlob, destination);
@@ -8404,30 +8676,45 @@ var FoundryPasteEaterRuntime = (() => {
       async function _clipboardRenderPdfPreviewBlobWithPdfJs(pdfInput, blob, name) {
         const pdfjs = globalThis.pdfjsLib || globalThis.PDFJS || null;
         if (!pdfjs?.getDocument || typeof document === "undefined" || typeof document.createElement !== "function") return null;
-        const source = blob ? { data: new Uint8Array(await _clipboardReadPdfPreviewArrayBuffer(blob)) } : pdfInput?.url || null;
-        if (!source) return null;
-        const loadingTask = pdfjs.getDocument(source);
-        const pdfDocument = await (loadingTask?.promise || loadingTask);
-        const firstPage = await pdfDocument.getPage(1);
-        const baseViewport = firstPage.getViewport({ scale: 1 });
-        const scale = Math.min(1, 360 / Math.max(baseViewport.width || 360, 1));
-        const viewport = firstPage.getViewport({ scale });
-        const canvasElement = document.createElement("canvas");
-        canvasElement.width = Math.ceil(viewport.width);
-        canvasElement.height = Math.ceil(viewport.height);
-        const context = canvasElement.getContext("2d");
-        if (!context) return null;
-        const renderTask = firstPage.render({ canvasContext: context, viewport });
-        await (renderTask?.promise || renderTask);
-        const previewBlob = await new Promise((resolve) => {
-          canvasElement.toBlob(resolve, "image/png");
-        });
-        if (!previewBlob) return null;
-        return new File(
-          [previewBlob],
-          `${_clipboardSanitizePdfPreviewBaseName(name)}-preview.png`,
-          { type: "image/png" }
-        );
+        const { bounded, check, checkDimensions, limits } = require_budgets();
+        if (blob) check(blob.size, limits().memory, "working memory bytes");
+        let loadingTask, renderTask, canvasElement;
+        try {
+          return await bounded(async (signal) => {
+            const source = blob ? { data: new Uint8Array(await _clipboardReadPdfPreviewArrayBuffer(blob)) } : pdfInput?.url || null;
+            if (!source) return null;
+            signal.throwIfAborted();
+            loadingTask = pdfjs.getDocument(source);
+            const pdfDocument = await (loadingTask?.promise || loadingTask);
+            const firstPage = await pdfDocument.getPage(1);
+            const baseViewport = firstPage.getViewport({ scale: 1 });
+            const scale = Math.min(1, 360 / Math.max(baseViewport.width || 360, 1));
+            const viewport = firstPage.getViewport({ scale });
+            signal.throwIfAborted();
+            checkDimensions(Math.ceil(viewport.width), Math.ceil(viewport.height));
+            canvasElement = document.createElement("canvas");
+            canvasElement.width = Math.ceil(viewport.width);
+            canvasElement.height = Math.ceil(viewport.height);
+            const context = canvasElement.getContext("2d");
+            if (!context) return null;
+            renderTask = firstPage.render({ canvasContext: context, viewport });
+            await (renderTask?.promise || renderTask);
+            signal.throwIfAborted();
+            const previewBlob = await new Promise((resolve) => {
+              canvasElement.toBlob(resolve, "image/png");
+            });
+            if (!previewBlob) return null;
+            return new File(
+              [previewBlob],
+              `${_clipboardSanitizePdfPreviewBaseName(name)}-preview.png`,
+              { type: "image/png" }
+            );
+          });
+        } finally {
+          renderTask?.cancel?.();
+          if (canvasElement) canvasElement.width = canvasElement.height = 0;
+          await loadingTask?.destroy?.();
+        }
       }
       async function _clipboardReadPdfPreviewArrayBuffer(blob) {
         if (typeof blob?.arrayBuffer === "function") return blob.arrayBuffer();
@@ -8442,6 +8729,7 @@ var FoundryPasteEaterRuntime = (() => {
         try {
           return await _clipboardRenderPdfPreviewBlobWithPdfJs(pdfInput, blob, name);
         } catch (error) {
+          if (error?.clipboardBudget) throw error;
           _clipboardLog("debug", "PDF preview generation failed; continuing with the generic PDF icon fallback", {
             pdfInput: _clipboardDescribePdfInput(pdfInput),
             error: _clipboardSerializeError(error)
@@ -8492,11 +8780,14 @@ var FoundryPasteEaterRuntime = (() => {
         const destination = _clipboardGetUploadDestination({
           uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF
         });
+        const { checkOutput } = require_budgets();
+        checkOutput(blob);
+        const previewBlob = preview && await _clipboardTryCreatePdfPreviewBlob(pdfInput, blob, name);
+        if (previewBlob) checkOutput(blob, previewBlob);
         beforeUpload?.();
         await _clipboardCreateFolderIfMissing(destination);
         beforeUpload?.();
         const uploadPath = await _clipboardUploadPdfBlob(blob, destination);
-        const previewBlob = preview && await _clipboardTryCreatePdfPreviewBlob(pdfInput, blob, name);
         const previewSrc = await _clipboardTryUploadPdfPreviewBlob(previewBlob, destination);
         _clipboardLog("info", "Resolved pasted PDF resource", {
           name,
@@ -8769,6 +9060,7 @@ var FoundryPasteEaterRuntime = (() => {
           uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_AUDIO
         });
         beforeUpload?.();
+        require_budgets().checkOutput(audioFile);
         await _clipboardCreateFolderIfMissing(destination);
         beforeUpload?.();
         const uploadPath = await _clipboardUploadAudioBlob(audioFile, destination);
@@ -9327,6 +9619,9 @@ var FoundryPasteEaterRuntime = (() => {
       }
       async function readSceneItems(options) {
         const items = await _clipboardReadClipboardItems();
+        const { checkBatch } = require_budgets();
+        const representations = [];
+        let clipboardBytes = checkBatch(representations, items?.length || 0);
         const choices = [];
         const explicitAudioContext = Boolean(options.explicitAudioContext || canvas?.activeLayer === canvas?.sounds);
         const typed = (items || []).filter((item) => _clipboardHasTypedFile([item]));
@@ -9335,7 +9630,11 @@ var FoundryPasteEaterRuntime = (() => {
           if (options.isExpired?.()) return {};
           const cache = /* @__PURE__ */ new Map();
           const group = [{ types: item.types, getType(type) {
-            if (!cache.has(type)) cache.set(type, item.getType(type));
+            if (!cache.has(type)) cache.set(type, Promise.resolve(item.getType(type)).then((blob) => {
+              if (blob?.size != null) representations.push(blob);
+              clipboardBytes = checkBatch(representations, items.length);
+              return blob;
+            }));
             return cache.get(type);
           } }];
           try {
@@ -9350,12 +9649,16 @@ var FoundryPasteEaterRuntime = (() => {
             const input = pdf || audio || await _clipboardExtractImageInput(group);
             if (input) choices.push({ kind: pdf ? "pdf" : audio ? "audio" : "media", input });
             else if (!typed.length) textItems.push(...group);
-          } catch {
+          } catch (error) {
+            if (error?.clipboardBudget) throw error;
             continue;
           }
         }
         const files = choices.filter(({ input }) => input.blob || input.fallbackBlob);
         const candidates = files.length ? files : choices;
+        for (const { input } of candidates) {
+          if (input.url && clipboardBytes) input.companionBytes = clipboardBytes;
+        }
         if (candidates.length > 1) return { choices: candidates };
         return candidates[0] || { items, textItems };
       }
@@ -9714,6 +10017,7 @@ var FoundryPasteEaterRuntime = (() => {
             mediaKind = _clipboardGetMediaKind({ blob, filename: blob.name }) || mediaKind;
           }
           _clipboardCheckArtField(artFieldTarget, mediaKind);
+          require_budgets().checkOutput(blob);
           await _clipboardCreateFolderIfMissing(destination);
           _clipboardCheckArtField(artFieldTarget, mediaKind);
           const uploadPath = await _clipboardUploadBlob(blob, destination);
@@ -9873,6 +10177,10 @@ var FoundryPasteEaterRuntime = (() => {
         if (!_clipboardCanUseChatMedia()) return;
         const root = event.currentTarget;
         _clipboardToggleChatDropTarget(root, false);
+        if (!require_budgets().allowTransfer(event.dataTransfer)) {
+          event.preventDefault();
+          return;
+        }
         if (require_link_policy().protectedTransferLink(event.dataTransfer)) return;
         const choices = _clipboardTransferChoices(event.dataTransfer);
         if (choices) return _clipboardChooseChatFile(root, choices, event);
@@ -10060,7 +10368,7 @@ var FoundryPasteEaterRuntime = (() => {
           } else {
             offerChatLink(owner.defaultView?.closed ? document : owner, imageInput.url);
           }
-          if (!error?.clipboardDownloadFailure && !error?.clipboardBlockedDirectMediaUrl) throw error;
+          if (error?.clipboardBudget || !error?.clipboardDownloadFailure && !error?.clipboardBlockedDirectMediaUrl) throw error;
           return false;
         } finally {
           target.removeEventListener("input", onInput);
@@ -10377,6 +10685,7 @@ var FoundryPasteEaterRuntime = (() => {
           playlistAudioTarget
         } = owner;
         if (isCanvasTarget && !_clipboardCanHandleCanvasGesture("unknown")) return;
+        if (!require_budgets().allowTransfer(event.clipboardData)) return;
         const isEditableTarget = _clipboardIsEditableTarget(target);
         _clipboardLog("debug", "Received paste event.", {
           targetTagName: target.tagName,
@@ -10738,6 +11047,7 @@ var FoundryPasteEaterRuntime = (() => {
         if (busyPrompts.has(prompt) || !_clipboardCanUseScenePasteTool()) return;
         const context = _clipboardResolvePasteContext(CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS);
         const data = event.clipboardData;
+        if (!require_budgets().allowTransfer(data)) return;
         if (protectedTransferLink(data)) {
           _clipboardSetScenePastePromptMessage(prompt, "This link may be private. Paste the original file or cancel.");
           return;

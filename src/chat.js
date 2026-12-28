@@ -310,6 +310,7 @@ async function _clipboardPostChatImage(blob, audience, check) {
   blob = await prepareVisualFile(blob);
   if (!blob) return false;
   check?.();
+  require("./storage/budgets").checkOutput(blob);
   await _clipboardCreateFolderIfMissing(destination);
   check?.();
   const path = _clipboardCreateFreshMediaPath(await _clipboardUploadBlob(blob, destination));

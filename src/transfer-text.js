@@ -14,4 +14,13 @@ function _clipboardParseClipboardHtml(html) {
   return template.content;
 }
 
-module.exports = {_clipboardParseClipboardHtml, _clipboardReadDataTransferText};
+function _clipboardGetTransferFile(item) {
+  try {
+    return item.getAsFile?.() || null;
+  } catch {
+    // A virtual item may describe a file without granting access to its bytes.
+    return null;
+  }
+}
+
+module.exports = {_clipboardGetTransferFile, _clipboardParseClipboardHtml, _clipboardReadDataTransferText};

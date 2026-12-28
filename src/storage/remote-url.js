@@ -16,33 +16,35 @@ function invalidResponse(expected, error, ordinaryLink = false) {
   });
 }
 
+const {bounded, check, limits, refuse} = require("./budgets");
+const {_clipboardHasCoreFileUploadPermissions} = require("./permissions");
 const {isPrivateLink} = require("./link-policy");
 
-async function readLimited(response, controller, limit, declared) {
+async function readLimited(response, controller, limit, declared, limitName) {
   function check(size) {
     if (size > limit) {
       controller.abort();
-      throw new Error("The linked file exceeds the download limit. Choose a smaller file.");
+      refuse("The linked file exceeds the " + limitName + " limit (" + limit + " bytes available). Choose a smaller file.");
     }
   }
   check(Number(response.headers.get("content-length")));
-  if (!response.body?.getReader) {
-    const blob = await response.blob();
-    check(blob.size);
-    return blob;
-  }
+  if (!response.body?.getReader) refuse("Cannot verify the download limit. Choose a local file.");
   const reader = response.body.getReader();
+  const cancel = () => reader.cancel?.()?.catch(() => undefined);
+  controller.signal.addEventListener("abort", cancel, {once: true});
   try {
     const chunks = [];
     let total = 0;
     for (;;) {
       const {value, done} = await reader.read();
+      if (controller.signal.aborted) refuse("Attachment download canceled.");
       if (done) return new Blob(chunks, {type: declared});
       total += value.byteLength;
       check(total);
       chunks.push(value);
     }
   } finally {
+    controller.signal.removeEventListener("abort", cancel);
     reader.releaseLock();
   }
 }
@@ -56,7 +58,8 @@ function permittedSource(url) {
 
 async function download(url, expected, options) {
   try {
-    return await downloadFile(url, expected, options);
+    if (!_clipboardHasCoreFileUploadPermissions()) refuse("You need file browse and upload permissions before downloading an attachment.");
+    return await bounded(signal => downloadFile(url, expected, {...options, signal}), null, options?.signal);
   } catch (error) {
     // Only retrieval failures can be handled by returning the URL to chat.
     throw Object.assign(error, {clipboardDownloadFailure: true});
@@ -66,12 +69,17 @@ async function download(url, expected, options) {
 /**
  * @param {string} url
  * @param {string} expected
- * @param {{allowWebmAudio?: boolean, explicitMedia?: boolean, checkPage?: boolean, signal?: AbortSignal}} [options]
+ * @param {{allowWebmAudio?: boolean, explicitMedia?: boolean, checkPage?: boolean, signal?: AbortSignal, companionBytes?: number}} [options]
  */
-async function downloadFile(url, expected, {allowWebmAudio = false, explicitMedia = false, checkPage = false, signal} = {}) {
+async function downloadFile(url, expected, {allowWebmAudio = false, explicitMedia = false, checkPage = false, signal, companionBytes = 0} = {}) {
   const inline = /^data:/i.test(url);
-  const limit = (inline ? 16 : checkPage ? 8 : 64) * 1024 * 1024;
-  if (inline && url.length > limit * 4 / 3 + 128) throw new Error("The inline file exceeds the download limit.");
+  const rules = limits();
+  check(companionBytes, rules.input, "combined input bytes");
+  const remainingInput = rules.input - companionBytes;
+  const limit = Math.min((inline ? 16 : checkPage ? 8 : 64) * 1024 * 1024,
+    rules.source, Math.floor(rules.memory / 2), remainingInput, inline ? Infinity : rules.network);
+  const limitName = limit === remainingInput ? "combined input" : "download";
+  if (inline && url.length > limit * 4 / 3 + 128) refuse("The inline file exceeds the " + limitName + " limit.");
   if (!permittedSource(url)) throw new Error("Use a public HTTPS file link without private credentials or an invitation.");
   const ambiguous = !explicitMedia && expected === "media" && !_clipboardGetMediaKind({src: url}) && /^https?:/i.test(url);
   if (ambiguous && !checkPage) {
@@ -81,7 +89,7 @@ async function downloadFile(url, expected, {allowWebmAudio = false, explicitMedi
   const abort = () => controller.abort();
   if (signal?.aborted) throw new Error("Paste canceled.");
   signal?.addEventListener("abort", abort);
-  const timer = setTimeout(() => controller.abort(), 30000);
+
   let blob;
   let filename;
   let declared;
@@ -98,6 +106,7 @@ async function downloadFile(url, expected, {allowWebmAudio = false, explicitMedi
       // failures. HTTP and content errors must never opt into it.
       throw invalidResponse(expected, new Error(`Failed to download pasted ${expected} URL from the remote host.`), ambiguous);
     }
+    if (controller.signal.aborted) refuse("Attachment download canceled.");
     if (response.type === "opaqueredirect" || response.redirected ||
         (response.url && response.url !== new URL(url).href)) throw new Error("Use the final direct file URL. Redirects are disabled.");
     if (!response.ok || response.status === 206 || response.headers?.has?.("content-range")) {
@@ -109,12 +118,13 @@ async function downloadFile(url, expected, {allowWebmAudio = false, explicitMedi
     if (declared.startsWith("text/") || declared === "application/xhtml+xml") {
       throw invalidResponse(expected, new Error("The link returned text instead of supported media. Copy a direct file URL."), ambiguous);
     }
-    blob = await readLimited(response, controller, limit, declared);
+    blob = await readLimited(response, controller, limit, declared, limitName);
   } finally {
     if (!blob) controller.abort();
     signal?.removeEventListener("abort", abort);
-    clearTimeout(timer);
+
   }
+  if (signal?.aborted) refuse("Attachment download canceled.");
   if (!blob.size) throw new Error("The downloaded file is empty.");
   try {
     const type = await validateDownload(blob, declared, expected);
@@ -144,15 +154,21 @@ function _clipboardFetchAudioUrl(url, options) {
 
 async function _clipboardResolveImageInputBlob(input, options) {
   if (input?.blob || !input?.url) return input?.blob || null;
-  return _clipboardFetchImageUrl(input.url, {...options, checkPage: input.checkPage, signal: input.signal, explicitMedia: Boolean(input.explicitMedia || input.fallbackBlob)});
+  return _clipboardFetchImageUrl(input.url, {
+    ...options,
+    companionBytes: input.companionBytes ?? input.fallbackBlob?.size,
+    checkPage: input.checkPage,
+    signal: input.signal,
+    explicitMedia: Boolean(input.explicitMedia || input.fallbackBlob),
+  });
 }
 
 async function _clipboardResolvePdfInputBlob(input) {
-  return input?.blob || (input?.url ? _clipboardFetchPdfUrl(input.url, {signal: input.signal}) : null);
+  return input?.blob || (input?.url ? _clipboardFetchPdfUrl(input.url, {signal: input.signal, companionBytes: input.companionBytes}) : null);
 }
 
 async function _clipboardResolveAudioInputBlob(input) {
-  return input?.blob || (input?.url ? _clipboardFetchAudioUrl(input.url, {signal: input.signal}) : null);
+  return input?.blob || (input?.url ? _clipboardFetchAudioUrl(input.url, {signal: input.signal, companionBytes: input.companionBytes}) : null);
 }
 
 module.exports = {

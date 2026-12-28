@@ -625,63 +625,71 @@ async function _clipboardRasterizeImageBlob(blob, {
   if (!blob) return null;
 
   const objectUrl = URL.createObjectURL(blob);
+  const image = new Image();
+  let canvasElement;
   try {
-    const image = new Image();
-    await new Promise((resolve, reject) => {
-      image.onload = resolve;
-      image.onerror = () => reject(new Error("Failed to rasterize pasted media"));
-      image.src = objectUrl;
-    });
+    return await require("./storage/budgets").bounded(async signal => {
+      await new Promise((resolve, reject) => {
+        image.onload = resolve;
+        image.onerror = () => reject(new Error("Failed to rasterize pasted media"));
+        image.src = objectUrl;
+      });
 
-    if (typeof image.decode === "function") {
-      try {
-        await image.decode();
-      } catch (error) {
-        // Some browsers reject decode after a successful load.
+      if (typeof image.decode === "function") {
+        try {
+          await image.decode();
+        } catch (error) {
+          // Some browsers reject decode after a successful load.
+        }
       }
-    }
 
-    const width = image.naturalWidth || image.width;
-    const height = image.naturalHeight || image.height;
-    if (!width || !height) {
-      throw new Error("Failed to rasterize pasted media");
-    }
+      signal.throwIfAborted();
+      const width = image.naturalWidth || image.width;
+      const height = image.naturalHeight || image.height;
+      if (!width || !height) {
+        throw new Error("Failed to rasterize pasted media");
+      }
 
-    if (boundedSvg && !_clipboardWithinSvgLimits(width, height)) {
-      throw new Error("The SVG exceeds the raster size limit. Export a smaller PNG.");
-    }
-    const canvasElement = document.createElement("canvas");
-    canvasElement.width = width;
-    canvasElement.height = height;
+      if (boundedSvg && !_clipboardWithinSvgLimits(width, height)) {
+        throw new Error("The SVG exceeds the raster size limit. Export a smaller PNG.");
+      }
+      require("./storage/budgets").checkDimensions(width, height);
+      canvasElement = document.createElement("canvas");
+      canvasElement.width = width;
+      canvasElement.height = height;
 
-    const context = canvasElement.getContext("2d");
-    if (!context) {
-      throw new Error("Canvas rasterization is unavailable");
-    }
+      const context = canvasElement.getContext("2d");
+      if (!context) {
+        throw new Error("Canvas rasterization is unavailable");
+      }
 
-    context.drawImage(image, 0, 0, width, height);
+      context.drawImage(image, 0, 0, width, height);
 
-    const rasterizedBlob = await new Promise((resolve, reject) => {
-      canvasElement.toBlob(result => {
-        if (result) resolve(result);
-        else reject(new Error("Failed to rasterize pasted media"));
-      }, mimeType);
+      const rasterizedBlob = await new Promise((resolve, reject) => {
+        canvasElement.toBlob(result => {
+          if (result) resolve(result);
+          else reject(new Error("Failed to rasterize pasted media"));
+        }, mimeType);
+      });
+
+      signal.throwIfAborted();
+      const baseName = String(filename || blob?.name || "pasted_image").replace(/\.[^./]+$/, "") || "pasted_image";
+      const rasterizedFile = new File([rasterizedBlob], `${baseName}.png`, {type: mimeType});
+
+      _clipboardLog("info", "Rasterized pasted image for a canvas-compatible upload", {
+        originalName: blob?.name || null,
+        originalType: _clipboardNormalizeMimeType(blob?.type) || null,
+        rasterizedName: rasterizedFile.name,
+        rasterizedType: rasterizedFile.type,
+        width,
+        height,
+      });
+
+      return rasterizedFile;
     });
-
-    const baseName = String(filename || blob?.name || "pasted_image").replace(/\.[^./]+$/, "") || "pasted_image";
-    const rasterizedFile = new File([rasterizedBlob], `${baseName}.png`, {type: mimeType});
-
-    _clipboardLog("info", "Rasterized pasted image for a canvas-compatible upload", {
-      originalName: blob?.name || null,
-      originalType: _clipboardNormalizeMimeType(blob?.type) || null,
-      rasterizedName: rasterizedFile.name,
-      rasterizedType: rasterizedFile.type,
-      width,
-      height,
-    });
-
-    return rasterizedFile;
   } finally {
+    image.onload = image.onerror = null;
+    if (canvasElement) canvasElement.width = canvasElement.height = 0;
     URL.revokeObjectURL(objectUrl);
   }
 }
