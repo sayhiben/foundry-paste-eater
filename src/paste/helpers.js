@@ -30,8 +30,7 @@ function _clipboardGetBlockedDirectMediaUrlError(imageInput, error) {
 }
 
 function _clipboardShouldFallbackToText(imageInput, error) {
-  if (_clipboardIsBlockedDirectMediaUrlDownload(imageInput, error)) return false;
-  return true;
+  return Boolean(imageInput?.url && error?.clipboardOrdinaryLink);
 }
 
 function _clipboardDescribeAttemptedMediaContent({blob, imageInput} = {}) {

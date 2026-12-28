@@ -1,4 +1,5 @@
-import {beforeEach, describe, expect, it, vi} from "vitest";
+import {downloadFixture} from "./download-fixtures.js";
+import {beforeEach, describe, expect, it, onTestFinished, vi} from "vitest";
 
 import {loadRuntime} from "./runtime-env.js";
 import {createClipboardItem, withMockImage, withMockVideo, withRejectingImage} from "./spec-helpers.js";
@@ -682,11 +683,7 @@ describe("paste and handler workflows", () => {
     });
 
     it("handles url media input", async () => {
-      globalThis.fetch.mockResolvedValueOnce({
-        ok: true,
-        headers: {get: () => "image/png"},
-        blob: async () => new Blob(["x"], {type: "image/png"}),
-      });
+      globalThis.fetch.mockResolvedValueOnce(downloadFixture("test-token.png", "image/png"));
       const restoreImage = withMockImage();
       await expect(api._clipboardHandleImageInput({url: "https://example.com/file.png"}, {
         contextOptions: {fallbackToCenter: true},
@@ -1002,6 +999,7 @@ describe("paste and handler workflows", () => {
     it("falls back to text handling when media input resolves to non-media text", async () => {
       document.body.innerHTML = '<div class="game" tabindex="0"></div>';
       document.querySelector(".game").focus();
+      globalThis.fetch.mockResolvedValueOnce({ok: true, headers: new Headers({"content-type": "text/plain"})});
       await expect(api._clipboardHandleImageInputWithTextFallback({
         url: "https://example.com/file.txt",
         text: "https://example.com/file.txt",
@@ -1080,11 +1078,8 @@ describe("paste and handler workflows", () => {
     });
 
     it("posts chat image urls", async () => {
-      globalThis.fetch.mockResolvedValueOnce({
-        ok: true,
-        headers: {get: () => "image/png"},
-        blob: async () => new Blob(["x"], {type: "image/png"}),
-      });
+      onTestFinished(withMockImage());
+      globalThis.fetch.mockResolvedValueOnce(downloadFixture("test-token.png", "image/png"));
       await expect(api._clipboardHandleChatImageInput({url: "https://example.com/file.png"})).resolves.toBe(true);
     });
 

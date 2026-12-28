@@ -2154,146 +2154,217 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
-  // src/storage/remote-url.js
-  var require_remote_url = __commonJS({
-    "src/storage/remote-url.js"(exports, module) {
-      var { _clipboardLog } = require_diagnostics();
+  // src/storage/media-response.js
+  var require_media_response = __commonJS({
+    "src/storage/media-response.js"(exports, module) {
       var {
         _clipboardNormalizeMimeType,
-        _clipboardCoerceAudioFile,
-        _clipboardGetMimeTypeFromFilename,
-        _clipboardGetAudioKind,
-        _clipboardGetAudioMimeTypeFromFilename,
-        _clipboardGetMediaKind,
         _clipboardIsAudioMimeType,
         _clipboardIsMediaMimeType,
         _clipboardIsPdfMimeType,
-        _clipboardLooksLikePdfFilename,
+        _clipboardLoadImageDimensions
+      } = require_media();
+      async function readBytes(blob) {
+        if (blob.arrayBuffer) return new Uint8Array(await blob.arrayBuffer());
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(new Uint8Array(
+            /** @type {ArrayBuffer} */
+            reader.result
+          ));
+          reader.onerror = () => reject(reader.error || new Error("Could not read the downloaded file."));
+          reader.readAsArrayBuffer(blob);
+        });
+      }
+      function identifyContainer(bytes) {
+        const prefix = String.fromCharCode(...bytes);
+        const at = (offset, marker) => prefix.startsWith(marker, offset);
+        if (at(0, "\x89PNG\r\n\n")) return ["image/png", "image/apng"];
+        if (at(0, "\xFF\xD8\xFF")) return ["image/jpeg"];
+        if (/^GIF8[79]a/.test(prefix)) return ["image/gif"];
+        if (at(0, "RIFF") && at(8, "WEBP")) return ["image/webp"];
+        if (at(0, "BM")) return ["image/bmp"];
+        if (at(0, "\0\0\0")) return ["image/x-icon"];
+        if (at(0, "II*\0") || at(0, "MM\0*")) return ["image/tiff"];
+        if (/^(?:\xef\xbb\xbf)?\s*(?:(?:<\?xml[^>]*>|<!--[\s\S]*?-->|<!DOCTYPE svg[^>]*>)\s*)*<svg[\s>]/i.test(prefix)) return ["image/svg+xml"];
+        if (at(4, "ftyp")) {
+          if (/avif|avis/.test(prefix.slice(8, 56))) return ["image/avif"];
+          return ["video/mp4", "audio/mp4"];
+        }
+        if (at(0, "E\xDF\xA3") && prefix.includes("webm")) return ["video/webm", "audio/webm"];
+        if (at(0, "\0\0\xBA") || at(0, "\0\0\xB3")) return ["video/mpeg"];
+        if (at(0, "%PDF-")) return ["application/pdf"];
+        if (at(0, "RIFF") && at(8, "WAVE")) return ["audio/wav"];
+        if (at(0, "OggS")) return ["audio/ogg", "audio/opus", "video/ogg"];
+        if (at(0, "fLaC")) return ["audio/flac"];
+        if (at(0, "MThd")) return ["audio/midi"];
+        if (at(0, "ID3")) return ["audio/mpeg", "audio/aac"];
+        if (bytes[0] === 255 && (bytes[1] & 224) === 224) return [bytes[1] & 6 ? "audio/mpeg" : "audio/aac"];
+        return [];
+      }
+      function canonicalType(raw) {
+        const type = _clipboardNormalizeMimeType(raw);
+        if (!type || type === "application/octet-stream" || type === "binary/octet-stream") return "";
+        return {
+          "image/jpg": "image/jpeg",
+          "image/vnd.microsoft.icon": "image/x-icon",
+          "audio/x-wav": "audio/wav",
+          "audio/wave": "audio/wav",
+          "audio/x-flac": "audio/flac",
+          "audio/mp3": "audio/mpeg",
+          "audio/x-midi": "audio/midi",
+          "audio/mid": "audio/midi",
+          "audio/x-m4a": "audio/mp4",
+          "audio/m4a": "audio/mp4",
+          "application/x-pdf": "application/pdf",
+          "video/x-m4v": "video/mp4",
+          "application/ogg": "audio/ogg"
+        }[type] || type;
+      }
+      async function checkPlayback(url, type) {
+        const element = document.createElement("video");
+        element.preload = "metadata";
+        element.muted = true;
+        let timer;
+        try {
+          await new Promise((resolve, reject) => {
+            timer = setTimeout(() => reject(new Error("Timed out reading media tracks.")), 15e3);
+            element.onloadedmetadata = resolve;
+            element.onerror = () => reject(new Error("Cannot play this media. Export it in a supported format."));
+            element.src = url;
+          });
+          const video = Boolean(element.videoWidth && element.videoHeight);
+          if (type.endsWith("/webm")) return video ? "video/webm" : "audio/webm";
+          if (video !== type.startsWith("video/")) throw new Error("The downloaded tracks do not match the media type.");
+          return type;
+        } finally {
+          clearTimeout(timer);
+          element.onloadedmetadata = element.onerror = null;
+          element.removeAttribute("src");
+          element.load();
+        }
+      }
+      async function validateDownload(blob, declared, expected) {
+        const types = identifyContainer(await readBytes(blob.slice(0, 4096)));
+        const header = canonicalType(declared);
+        const body = canonicalType(blob.type);
+        const type = header || body || types.find((t) => expected === "audio" && _clipboardIsAudioMimeType(t)) || types[0];
+        if (!type || !types.includes(type) || body && body !== type) {
+          throw new Error("The download is not supported media or its contents disagree with its type. Check the direct file link.");
+        }
+        if (_clipboardIsPdfMimeType(type)) {
+          const tail = await readBytes(blob.slice(-1024));
+          if (!String.fromCharCode(...tail).includes("%%EOF")) throw new Error("The downloaded PDF is incomplete.");
+          return type;
+        }
+        if (type === "audio/midi") return type;
+        const url = URL.createObjectURL(blob.slice(0, blob.size, type));
+        try {
+          if (type.startsWith("image/")) {
+            await _clipboardLoadImageDimensions(url);
+            return type;
+          }
+          return await checkPlayback(url, type);
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      }
+      function acceptsType(expected, type) {
+        if (expected === "audio") return _clipboardIsAudioMimeType(type);
+        if (expected === "PDF") return _clipboardIsPdfMimeType(type);
+        return _clipboardIsMediaMimeType(type);
+      }
+      module.exports = { validateDownload, acceptsType };
+    }
+  });
+
+  // src/storage/remote-url.js
+  var require_remote_url = __commonJS({
+    "src/storage/remote-url.js"(exports, module) {
+      var {
+        _clipboardNormalizeMimeType,
+        _clipboardGetMediaKind,
         _clipboardGetFilenameFromUrl,
+        _clipboardParseSupportedUrl,
         _clipboardEnsureFilenameExtension
       } = require_media();
-      async function _clipboardFetchImageUrl(url) {
-        let response;
+      var { validateDownload, acceptsType } = require_media_response();
+      function invalidResponse(expected, error, ordinaryLink = false) {
+        return Object.assign(error, {
+          clipboardPdfUrlNotPdf: expected === "PDF",
+          clipboardAudioUrlNotAudio: expected === "audio",
+          clipboardOrdinaryLink: ordinaryLink
+        });
+      }
+      function permittedSource(url) {
+        const parsed = _clipboardParseSupportedUrl(url);
+        if (!parsed) return false;
+        const { protocol, username, password } = new URL(parsed);
+        return !username && !password && (protocol !== "data:" || /^data:(?:image|video|audio|application\/pdf)/i.test(parsed));
+      }
+      async function download(url, expected, { allowWebmAudio = false } = {}) {
+        if (!permittedSource(url)) throw new Error("Use a direct file link without embedded credentials.");
+        const ambiguous = expected === "media" && !_clipboardGetMediaKind({ src: url }) && /^https?:/i.test(url);
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3e4);
+        let blob;
+        let filename;
+        let declared;
         try {
-          _clipboardLog("info", "Downloading pasted media URL", { url });
-          response = await fetch(url);
-        } catch (error) {
-          throw new Error(`Failed to download pasted media URL from ${url}`);
+          let response;
+          try {
+            response = await fetch(url, {
+              credentials: "omit",
+              referrerPolicy: "no-referrer",
+              signal: controller.signal
+            });
+          } catch (error) {
+            if (controller.signal.aborted) throw new Error("The file download timed out. Try a local upload.");
+            throw invalidResponse(expected, new Error(`Failed to download pasted ${expected} URL from the remote host.`), ambiguous);
+          }
+          if (!response.ok || response.status === 206 || response.headers?.has?.("content-range")) {
+            throw new Error(`Failed to download pasted ${expected} URL (${response.status}). Check the file link.`);
+          }
+          if (response.url && !permittedSource(response.url)) throw new Error("Unsupported file redirect.");
+          filename = _clipboardGetFilenameFromUrl(response.url || url);
+          declared = _clipboardNormalizeMimeType(response.headers.get("content-type"));
+          if (declared.startsWith("text/") || declared === "application/xhtml+xml") {
+            throw invalidResponse(expected, new Error("The link returned text instead of supported media. Copy a direct file URL."), ambiguous);
+          }
+          blob = await response.blob();
+        } finally {
+          clearTimeout(timer);
         }
-        if (!response.ok) {
-          throw new Error(`Failed to download pasted media URL (${response.status} ${response.statusText})`);
-        }
-        const blob = await response.blob();
-        const filename = _clipboardGetFilenameFromUrl(url);
-        const contentType = _clipboardNormalizeMimeType(response.headers.get("content-type"));
-        const blobType = _clipboardNormalizeMimeType(blob.type);
-        const mediaKind = _clipboardGetMediaKind({ mimeType: contentType }) || _clipboardGetMediaKind({ mimeType: blobType }) || _clipboardGetMediaKind({ filename });
-        if (!mediaKind) {
-          throw new Error("Pasted URL did not resolve to supported media content");
-        }
-        const typedBlob = _clipboardIsMediaMimeType(contentType) || _clipboardIsMediaMimeType(blobType) ? blob : new Blob([blob], { type: _clipboardGetMimeTypeFromFilename(filename) });
-        const resolvedFilename = _clipboardEnsureFilenameExtension(filename, typedBlob);
-        const resolvedMimeType = _clipboardNormalizeMimeType(typedBlob.type) || _clipboardGetMimeTypeFromFilename(resolvedFilename);
-        _clipboardLog("info", "Downloaded pasted media URL", {
-          url,
-          responseContentType: contentType || null,
-          blobType: blobType || null,
-          resolvedFilename,
-          resolvedMimeType,
-          size: typedBlob.size
-        });
-        return new File([typedBlob], resolvedFilename, { type: resolvedMimeType });
-      }
-      async function _clipboardResolveImageInputBlob(imageInput) {
-        if (!imageInput) return null;
-        if (imageInput.blob) return imageInput.blob;
-        if (imageInput.url) return _clipboardFetchImageUrl(imageInput.url);
-        return null;
-      }
-      async function _clipboardFetchPdfUrl(url) {
-        let response;
+        if (!blob.size) throw new Error("The downloaded file is empty.");
         try {
-          _clipboardLog("info", "Downloading pasted PDF URL", { url });
-          response = await fetch(url);
+          const type = await validateDownload(blob, declared, expected);
+          if (!acceptsType(expected, type) && !(allowWebmAudio && type === "audio/webm")) {
+            throw new Error("The downloaded file is incompatible with this target. Choose a matching file.");
+          }
+          const data = blob.slice(0, blob.size, type);
+          const name = _clipboardEnsureFilenameExtension(filename || "pasted_file", data);
+          return new File([data], name, { type });
         } catch (error) {
-          throw new Error(`Failed to download pasted PDF URL from ${url}`);
+          throw invalidResponse(expected, error);
         }
-        if (!response.ok) {
-          throw new Error(`Failed to download pasted PDF URL (${response.status} ${response.statusText})`);
-        }
-        const blob = await response.blob();
-        const filename = _clipboardGetFilenameFromUrl(url) || "pasted_pdf.pdf";
-        const contentType = _clipboardNormalizeMimeType(response.headers.get("content-type"));
-        const blobType = _clipboardNormalizeMimeType(blob.type);
-        const isPdf = _clipboardIsPdfMimeType(contentType) || _clipboardIsPdfMimeType(blobType) || _clipboardLooksLikePdfFilename(filename);
-        if (!isPdf) {
-          throw Object.assign(new Error("Pasted URL did not resolve to PDF content"), {
-            clipboardPdfUrlNotPdf: true
-          });
-        }
-        const typedBlob = _clipboardIsPdfMimeType(contentType) || _clipboardIsPdfMimeType(blobType) ? blob : new Blob([blob], { type: _clipboardGetMimeTypeFromFilename(filename) });
-        const resolvedFilename = _clipboardEnsureFilenameExtension(filename, typedBlob);
-        const resolvedMimeType = _clipboardNormalizeMimeType(typedBlob.type) || "application/pdf";
-        _clipboardLog("info", "Downloaded pasted PDF URL", {
-          url,
-          responseContentType: contentType || null,
-          blobType: blobType || null,
-          resolvedFilename,
-          resolvedMimeType,
-          size: typedBlob.size
-        });
-        return new File([typedBlob], resolvedFilename, { type: resolvedMimeType });
       }
-      async function _clipboardResolvePdfInputBlob(pdfInput) {
-        if (!pdfInput) return null;
-        if (pdfInput.blob) return pdfInput.blob;
-        if (pdfInput.url) return _clipboardFetchPdfUrl(pdfInput.url);
-        return null;
+      function _clipboardFetchImageUrl(url, options) {
+        return download(url, "media", options);
       }
-      async function _clipboardFetchAudioUrl(url, { explicitAudioContext = false } = {}) {
-        let response;
-        try {
-          _clipboardLog("info", "Downloading pasted audio URL", { url });
-          response = await fetch(url);
-        } catch (error) {
-          throw new Error(`Failed to download pasted audio URL from ${url}`);
-        }
-        if (!response.ok) {
-          throw new Error(`Failed to download pasted audio URL (${response.status} ${response.statusText})`);
-        }
-        const blob = await response.blob();
-        const filename = _clipboardGetFilenameFromUrl(url) || "pasted_audio.mp3";
-        const contentType = _clipboardNormalizeMimeType(response.headers.get("content-type"));
-        const blobType = _clipboardNormalizeMimeType(blob.type);
-        const audioKind = _clipboardGetAudioKind({ mimeType: contentType, explicitAudioContext }) || _clipboardGetAudioKind({ mimeType: blobType, explicitAudioContext }) || _clipboardGetAudioKind({ filename, explicitAudioContext });
-        if (!audioKind) {
-          throw Object.assign(new Error("Pasted URL did not resolve to supported audio content"), {
-            clipboardAudioUrlNotAudio: true
-          });
-        }
-        const typedBlob = _clipboardIsAudioMimeType(contentType) || _clipboardIsAudioMimeType(blobType) ? blob : new Blob([blob], { type: _clipboardGetAudioMimeTypeFromFilename(filename) });
-        const resolvedFilename = _clipboardEnsureFilenameExtension(filename, typedBlob);
-        const resolvedMimeType = _clipboardNormalizeMimeType(typedBlob.type) || _clipboardGetAudioMimeTypeFromFilename(resolvedFilename);
-        const file = _clipboardCoerceAudioFile(new File([typedBlob], resolvedFilename, { type: resolvedMimeType }), {
-          filename: resolvedFilename,
-          mimeType: resolvedMimeType,
-          explicitAudioContext: true
-        });
-        _clipboardLog("info", "Downloaded pasted audio URL", {
-          url,
-          responseContentType: contentType || null,
-          blobType: blobType || null,
-          resolvedFilename: file?.name || resolvedFilename,
-          resolvedMimeType: file?.type || resolvedMimeType,
-          size: typedBlob.size
-        });
-        return file || new File([typedBlob], resolvedFilename, { type: resolvedMimeType });
+      function _clipboardFetchPdfUrl(url) {
+        return download(url, "PDF");
       }
-      async function _clipboardResolveAudioInputBlob(audioInput, options = {}) {
-        if (!audioInput) return null;
-        if (audioInput.blob) return audioInput.blob;
-        if (audioInput.url) return _clipboardFetchAudioUrl(audioInput.url, options);
-        return null;
+      function _clipboardFetchAudioUrl(url) {
+        return download(url, "audio");
+      }
+      async function _clipboardResolveImageInputBlob(input, options) {
+        return input?.blob || (input?.url ? _clipboardFetchImageUrl(input.url, options) : null);
+      }
+      async function _clipboardResolvePdfInputBlob(input) {
+        return input?.blob || (input?.url ? _clipboardFetchPdfUrl(input.url) : null);
+      }
+      async function _clipboardResolveAudioInputBlob(input) {
+        return input?.blob || (input?.url ? _clipboardFetchAudioUrl(input.url) : null);
       }
       module.exports = {
         _clipboardFetchImageUrl,
@@ -4394,10 +4465,11 @@ var FoundryPasteEaterRuntime = (() => {
       function _clipboardSanitizeForReport(value, depth = 3, seen = /* @__PURE__ */ new WeakSet()) {
         const { _clipboardDescribeFile } = require_describers();
         if (value === null || value === void 0) return value;
-        if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return value;
+        if (typeof value === "string") return value.replace(/(https?:\/\/)[^/\s?#"']+@/gi, "$1[redacted]@").replace(/(https?:\/\/[^\s?#"']+)[?#][^\s"']+/gi, "$1?[redacted]");
+        if (typeof value === "number" || typeof value === "boolean") return value;
         if (typeof value === "bigint") return value.toString();
         if (typeof value === "function") return `[Function ${value.name || "anonymous"}]`;
-        if (value instanceof Error) return _clipboardSerializeError(value);
+        if (value instanceof Error) return _clipboardSanitizeForReport(_clipboardSerializeError(value), depth, seen);
         if (typeof File !== "undefined" && value instanceof File) return _clipboardDescribeFile(value);
         if (typeof Blob !== "undefined" && value instanceof Blob) {
           return {
@@ -4405,7 +4477,7 @@ var FoundryPasteEaterRuntime = (() => {
             size: value.size ?? null
           };
         }
-        if (value instanceof URL) return value.toString();
+        if (value instanceof URL) return _clipboardSanitizeForReport(value.toString());
         if (depth <= 0) return "[MaxDepth]";
         if (Array.isArray(value)) return value.map((entry) => _clipboardSanitizeForReport(entry, depth - 1, seen));
         if (typeof value !== "object") return String(value);
@@ -4424,7 +4496,7 @@ var FoundryPasteEaterRuntime = (() => {
           level,
           message
         };
-        if (details !== void 0) entry.details = _clipboardSanitizeForReport(details);
+        if (details !== void 0) entry.details = details;
         CLIPBOARD_IMAGE_LOG_HISTORY.push(entry);
         if (CLIPBOARD_IMAGE_LOG_HISTORY.length > CLIPBOARD_IMAGE_LOG_HISTORY_LIMIT) {
           CLIPBOARD_IMAGE_LOG_HISTORY.splice(0, CLIPBOARD_IMAGE_LOG_HISTORY.length - CLIPBOARD_IMAGE_LOG_HISTORY_LIMIT);
@@ -4435,6 +4507,7 @@ var FoundryPasteEaterRuntime = (() => {
         return CLIPBOARD_IMAGE_LOG_HISTORY.slice();
       }
       function _clipboardLog(level, message, details) {
+        if (details !== void 0) details = _clipboardSanitizeForReport(details);
         _clipboardRememberLogEntry(level, message, details);
         if ((level === "debug" || level === "info") && !_clipboardVerboseLoggingEnabled()) return;
         const logger = console[level] || console.log;
@@ -5058,8 +5131,10 @@ var FoundryPasteEaterRuntime = (() => {
       function _clipboardExtractImageUrlFromHtml(html) {
         if (!html?.trim()) return null;
         const documentFragment = _clipboardParseClipboardHtml(html);
-        const mediaElement = documentFragment.querySelector("img[src], video[src], source[src]");
-        return _clipboardParseSupportedUrl(mediaElement?.getAttribute("src")?.trim());
+        const mediaElement = documentFragment.querySelector("video[src], video source[src]") || !documentFragment.querySelector("video, audio") && documentFragment.querySelector("img[src]");
+        if (mediaElement) return _clipboardParseSupportedUrl(mediaElement.getAttribute("src")?.trim());
+        const link = _clipboardParseSupportedUrl(documentFragment.querySelector("a[href]")?.getAttribute("href"));
+        return link && _clipboardGetMediaKind({ src: link }) ? link : null;
       }
       function _clipboardExtractPdfUrlFromHtml(html) {
         if (!html?.trim()) return null;
@@ -7029,8 +7104,7 @@ var FoundryPasteEaterRuntime = (() => {
         return directMediaUrlError;
       }
       function _clipboardShouldFallbackToText(imageInput, error) {
-        if (_clipboardIsBlockedDirectMediaUrlDownload(imageInput, error)) return false;
-        return true;
+        return Boolean(imageInput?.url && error?.clipboardOrdinaryLink);
       }
       function _clipboardDescribeAttemptedMediaContent({ blob, imageInput } = {}) {
         const candidateBlob = blob || imageInput?.blob || imageInput?.fallbackBlob || null;
@@ -8632,9 +8706,10 @@ var FoundryPasteEaterRuntime = (() => {
         }
       }
       async function _clipboardHandleChatImageInput(imageInput, audience) {
+        if (!_clipboardCanUseChatMedia()) return false;
         let blob;
         try {
-          blob = await _clipboardResolveImageInputBlob(imageInput);
+          blob = await _clipboardResolveImageInputBlob(imageInput, { allowWebmAudio: true });
         } catch (error) {
           const directMediaUrlFailure = _clipboardGetBlockedDirectMediaUrlError(imageInput, error);
           if (directMediaUrlFailure) {
@@ -8656,6 +8731,7 @@ var FoundryPasteEaterRuntime = (() => {
           throw error;
         }
         if (!blob) return false;
+        if (blob.type === "audio/webm") return require_audio_workflows()._clipboardHandleChatAudioInput({ blob }, audience);
         return _clipboardHandleChatImageBlob(blob, audience);
       }
       function _clipboardHandleChatUploadAction(target) {
@@ -8968,9 +9044,12 @@ var FoundryPasteEaterRuntime = (() => {
           }
         }
       }
-      async function _clipboardHandleChatImageInputWithTextFallback(imageInput, target, audience) {
+      function _clipboardHandleChatImageInputWithTextFallback(imageInput, target, audience) {
+        return _clipboardWithChatUrlFallback(imageInput, target, () => _clipboardHandleChatImageInput(imageInput, audience));
+      }
+      async function _clipboardWithChatUrlFallback(imageInput, target, action) {
         try {
-          return await _clipboardHandleChatImageInput(imageInput, audience);
+          return await action();
         } catch (error) {
           if (imageInput?.url && _clipboardInsertTextAtTarget(target, imageInput.text || imageInput.url)) {
             _clipboardLog("info", "Inserted the original URL into chat after media handling failed", {
@@ -8990,7 +9069,8 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardAttachChatUploadButton,
         _clipboardBindChatRoot,
         _clipboardOnRenderChatInput,
-        _clipboardHandleChatImageInputWithTextFallback
+        _clipboardHandleChatImageInputWithTextFallback,
+        _clipboardWithChatUrlFallback
       };
     }
   });
@@ -9023,6 +9103,7 @@ var FoundryPasteEaterRuntime = (() => {
       } = require_field_targets();
       var { _clipboardResolvePasteContext, _clipboardCanPasteToContext, _clipboardCanHandleCanvasGesture } = require_context();
       var {
+        _clipboardCanUseCanvasMedia,
         _clipboardCanUseChatMedia,
         _clipboardShouldBypassPaste
       } = require_settings();
@@ -9046,7 +9127,9 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardHasPasteConflict,
         _clipboardExecutePasteWorkflow
       } = require_workflows();
-      var { _clipboardHandleChatImageInputWithTextFallback } = require_chat2();
+      var { _clipboardGetMediaKind } = require_media();
+      var { _clipboardHasCoreFileUploadPermissions } = require_storage();
+      var { _clipboardHandleChatImageInputWithTextFallback, _clipboardWithChatUrlFallback } = require_chat2();
       function _clipboardConsumePasteEvent(event) {
         event.preventDefault();
         event.stopPropagation();
@@ -9316,7 +9399,7 @@ var FoundryPasteEaterRuntime = (() => {
           }
           if (route2.route === "chat-pdf") {
             if (_clipboardHasPasteConflict({ respectCopiedObjects: false })) return;
-            void _clipboardRunChatWorkflow(target, (audience) => _clipboardHandleChatPdfInput(pdfInput, audience), event);
+            void _clipboardRunChatWorkflow(target, (audience) => _clipboardWithChatUrlFallback(pdfInput, target, () => _clipboardHandleChatPdfInput(pdfInput, audience)), event);
             return;
           }
           if (route2.route === "ignore-chat-media-disabled") return;
@@ -9356,7 +9439,7 @@ var FoundryPasteEaterRuntime = (() => {
           }
           if (route2.route === "chat-audio") {
             if (_clipboardHasPasteConflict({ respectCopiedObjects: false })) return;
-            void _clipboardRunChatWorkflow(target, (audience) => _clipboardHandleChatAudioInput(audioInput, audience), event);
+            void _clipboardRunChatWorkflow(target, (audience) => _clipboardWithChatUrlFallback(audioInput, target, () => _clipboardHandleChatAudioInput(audioInput, audience)), event);
             return;
           }
           if (route2.route === "ignore-chat-media-disabled") return;
@@ -9384,7 +9467,8 @@ var FoundryPasteEaterRuntime = (() => {
         }
         if (isCanvasTarget && !_clipboardCanHandleCanvasGesture()) return;
         const imageInput = _clipboardExtractImageInputFromDataTransfer(event.clipboardData);
-        if (imageInput) {
+        const plainLink = context && imageInput?.url && /^https?:/i.test(imageInput.url) && !imageInput.fallbackBlob && !_clipboardGetMediaKind({ src: imageInput.url }) && (!_clipboardCanUseCanvasMedia() || !_clipboardCanPasteToContext(context) || !_clipboardHasCoreFileUploadPermissions());
+        if (imageInput && !plainLink) {
           if (!isCanvasTarget && !isChatTarget && !artFieldTarget) return;
           const route2 = _clipboardResolveNativePasteRoute({
             hasMediaInput: true,
@@ -9420,7 +9504,7 @@ var FoundryPasteEaterRuntime = (() => {
           return;
         }
         if (!isCanvasTarget) return;
-        const textInput = _clipboardExtractTextInputFromDataTransfer(event.clipboardData);
+        const textInput = plainLink ? { text: imageInput.text || imageInput.url } : _clipboardExtractTextInputFromDataTransfer(event.clipboardData);
         if (!textInput) return;
         const textContext = _clipboardResolveTextPasteContext(context);
         const route = _clipboardResolveNativePasteRoute({

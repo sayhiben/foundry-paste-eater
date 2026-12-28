@@ -139,7 +139,7 @@ Direct clipboard access can require HTTPS or localhost and browser permission. T
 
 Foundry, the browser and the clipboard source determine what can actually be decoded. A paste handles a single result. Copy one file at a time, especially when a web page supplies both an image and a link.
 
-For a direct URL, Paste Eater tries to download and store the file. If the host blocks the browser, chat can keep an image or video URL as text. A compatible art field, PDF page or sound may reference the remote URL directly. For reliable canvas artwork, save the file locally and upload it.
+Ordinary page links follow text handling. Direct file downloads are checked before upload. A login page at a file URL, partial response or failed upload stops the import without creating a text Note. Chat keeps the link available for editing. If the host blocks the browser, chat can keep an image or video URL as text. A compatible art field, PDF page or sound may reference the remote URL directly. For reliable canvas artwork, save the file locally and upload it.
 
 </details>
 

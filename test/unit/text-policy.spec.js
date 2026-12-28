@@ -44,6 +44,40 @@ describe("CA05, CA10, CA13 • FILE01 canvas text permissions", () => {
     expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
   });
 
+  it("keeps ordinary URLs as text when media is unavailable without fetching an asset", async () => {
+    env.settingsValues.set("foundry-paste-eater.enable-tile-creation", false);
+    const target = document.querySelector(".game");
+    for (const path of ["article", "image.png"]) {
+      const clipboardData = createDataTransfer({data: {"text/plain": "https://example.org/" + path}});
+      api._clipboardOnPaste({target, clipboardData, preventDefault: vi.fn(), stopPropagation: vi.fn()});
+      await flush();
+    }
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect(foundry.documents.JournalEntry.create).toHaveBeenCalledOnce();
+    expect(game.journal.contents[0].pages.contents[0].text.content).toContain("example.org/article");
+    expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+  });
+
+  it.each(["text/plain", "text/uri-list"])("preserves a lone %s page link without file permission", async format => {
+    env.settingsValues.set("core.permissions", {FILES_BROWSE: [1], FILES_UPLOAD: []});
+    canvas.activeLayer = canvas.tokens;
+    const token = env.createControlledPlaceable("Token");
+    canvas.tokens.controlled = [token];
+    const target = document.querySelector(".game");
+    for (const path of ["article", "asset.png"]) {
+      const clipboardData = createDataTransfer({data: {[format]: "https://example.org/" + path}});
+      api._clipboardOnPaste({target, clipboardData, preventDefault: vi.fn(), stopPropagation: vi.fn()});
+      await flush();
+    }
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+    expect(foundry.documents.JournalEntry.create).toHaveBeenCalledOnce();
+    expect(token.document.setFlag).toHaveBeenCalledOnce();
+    const content = game.journal.contents[0].pages.contents[0].text.content;
+    expect(content).toContain("example.org/article");
+    expect(content).not.toContain("asset.png");
+  });
+
   it("appends to an owned Note even without permission to create new Notes, Journals or art", async () => {
     env.settingsValues.set("foundry-paste-eater.minimum-role-canvas-media", "GAMEMASTER");
     game.user.hasPermission.mockReturnValue(false);

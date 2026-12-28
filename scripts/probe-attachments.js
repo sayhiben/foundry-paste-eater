@@ -127,7 +127,7 @@ async function probe(name) {
     const page = await browser.newPage(device ? devices[device] : {});
     page.on("pageerror", (error) => console.error(name, error.message));
     const local = "https://paste-fixtures.invalid";
-    await page.route("**/*", async (route) => {
+    await page.route(local + "/**", async (route) => {
       const url = new URL(route.request().url());
       if (url.origin !== local) return route.abort();
       if (url.pathname === "/photo")

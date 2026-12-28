@@ -200,8 +200,12 @@ function _clipboardExtractImageUrlFromHtml(html) {
   if (!html?.trim()) return null;
 
   const documentFragment = _clipboardParseClipboardHtml(html);
-  const mediaElement = documentFragment.querySelector("img[src], video[src], source[src]");
-  return _clipboardParseSupportedUrl(mediaElement?.getAttribute("src")?.trim());
+  // A video poster or page thumbnail is not the supplied recording.
+  const mediaElement = documentFragment.querySelector("video[src], video source[src]") ||
+    (!documentFragment.querySelector("video, audio") && documentFragment.querySelector("img[src]"));
+  if (mediaElement) return _clipboardParseSupportedUrl(mediaElement.getAttribute("src")?.trim());
+  const link = _clipboardParseSupportedUrl(documentFragment.querySelector("a[href]")?.getAttribute("href"));
+  return link && _clipboardGetMediaKind({src: link}) ? link : null;
 }
 
 function _clipboardExtractPdfUrlFromHtml(html) {

@@ -189,9 +189,13 @@ function _clipboardOnRenderChatInput(_app, elements) {
   }
 }
 
-async function _clipboardHandleChatImageInputWithTextFallback(imageInput, target, audience) {
+function _clipboardHandleChatImageInputWithTextFallback(imageInput, target, audience) {
+  return _clipboardWithChatUrlFallback(imageInput, target, () => _clipboardHandleChatImageInput(imageInput, audience));
+}
+
+async function _clipboardWithChatUrlFallback(imageInput, target, action) {
   try {
-    return await _clipboardHandleChatImageInput(imageInput, audience);
+    return await action();
   } catch (error) {
     if (imageInput?.url && _clipboardInsertTextAtTarget(target, imageInput.text || imageInput.url)) {
       _clipboardLog("info", "Inserted the original URL into chat after media handling failed", {
@@ -213,4 +217,5 @@ module.exports = {
   _clipboardBindChatRoot,
   _clipboardOnRenderChatInput,
   _clipboardHandleChatImageInputWithTextFallback,
+  _clipboardWithChatUrlFallback,
 };

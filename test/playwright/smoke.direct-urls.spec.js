@@ -654,3 +654,58 @@ test("leaves the original url text in chat when a direct media url download is b
     await cleanupClipboardRun(page, run);
   }
 });
+
+test("URL02 rejects a login page at a PNG URL and decodes a redirected extensionless image", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  const requests = [];
+  const png = require("node:fs").readFileSync(getFixturePath("test-token.png"));
+  const server = http.createServer((request, response) => {
+    requests.push(request.url);
+    response.setHeader("Access-Control-Allow-Origin", "*");
+    if (request.url === "/login.png") {
+      response.writeHead(200, {"Content-Type": "text/html"});
+      return response.end("<html>Sign in</html>");
+    }
+    if (request.url === "/start") {
+      response.writeHead(302, {Location: "/asset"});
+      return response.end();
+    }
+    if (request.url === "/asset") {
+      response.writeHead(200, {"Content-Type": "image/png"});
+      return response.end(png);
+    }
+    response.writeHead(404);
+    response.end();
+  });
+  try {
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", resolve);
+    });
+    const root = "http://127.0.0.1:" + server.address().port + "/";
+    await page.evaluate(() => canvas.tiles.activate());
+    await focusCanvas(page);
+    await setCanvasMousePosition(page, await getSafeCanvasPoint(page, 6));
+    const before = await getStateSnapshot(page);
+    await dispatchTextPaste(page, {targetSelector: ".game", text: root + "login.png"});
+    await expect.poll(() => requests.length).toBe(1);
+    await expect(page.locator("#notifications")).toContainText(/direct file|supported media|returned text/i);
+    const error = page.getByRole("dialog").filter({hasText: "The link returned text"});
+    await error.getByRole("button", {name: "Close", exact: true}).click();
+    await expect(error).toHaveCount(0);
+    const rejected = await getStateSnapshot(page);
+    for (const kind of ["tiles", "tokens", "notes", "journals", "messages"]) {
+      expect(rejected[kind]).toHaveLength(before[kind].length);
+    }
+    await focusCanvas(page);
+    await dispatchTextPaste(page, {targetSelector: ".game", text: root + "start"});
+    await expect.poll(async () => (await getStateSnapshot(page)).tiles.length).toBe(before.tiles.length + 1);
+    const [tile] = getNewDocuments(before, await getStateSnapshot(page), "tiles");
+    expect(tile.textureSrc).toContain("asset-");
+    expect(tile.textureSrc).toContain(".png");
+    expect(requests).toEqual(["/login.png", "/start", "/asset"]);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+    await cleanupClipboardRun(page, run);
+  }
+});

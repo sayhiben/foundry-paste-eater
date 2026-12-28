@@ -4,6 +4,21 @@
 
 **Baseline on 28 December 2026.** Windows host, Foundry VTT 14.371, Universal Tabletop 1.2.1, GM account, local build of Paste Eater 1.4.2. Record newer results alongside their versions. Count a native check only for the exact producer, gesture, target, role and device tested. Keep failures and blocked cases visible. A blank platform history means pending.
 
+## Paste routing review series
+
+On 28 December 2026 (UTC), the review build started at `796be44` and applied #1, #2, #9, #10, #11, #19, #21, #4, #6 and #3 in that order. These results apply to the combined changes. The following release and platform sections retain the earlier 1.4.2 baseline.
+
+**Live Foundry with programmatic input.** Windows Chrome 159.0.8154.113, Foundry 14.371, Universal Tabletop 1.2.1, GM and Player accounts, Foundry User Data. Playwright used a single worker and served the generated bundle for the test sessions only. The first build (`d3e583d39b15`, SHA-256 prefix) covered the scene, document and media workflows. The updated build (`d5b743a1eb72`) corrected chat editor focus and page-link handling without upload rights. The affected checks were repeated. **35 distinct cases passed after corrections**, counting overlapping runs once. These included returning focus to the canvas, ordinary chat links, file drop and the chat upload button.
+
+- **#1, #2 and #9.** Escape during Token creation and Ambient Sound placement left file and document counts unchanged. Confirmed retries wrote once. A selected Note refused video and accepted a replacement PNG. Two selected Tokens shared one Actor and the preview counted one more linked Token on another scene. Ineligible images and video stayed scene-local. See the [Token](review/cancel-token.png), [sound](review/cancel-sound.png) and [linked Actor](review/actor-scope.png) dialogs.
+- **#10 and #11.** A Player exercised text and image gates on an owned Token and checked Journal access. Shared pins produced one text append per page and one new PDF page per Journal.
+- **#19 and #21.** Search, toolbar controls, the bypass modifier, a focused portrait, a Playlist row, the Regions layer, the copied-object buffer, explicit upload and direct clipboard reads were exercised. ProseMirror moved focus to a temporary element during paste, initially suppressing five private-chat cases. After preserving the originating editor, all seven chat-draft cases passed. A recipient could read the private PDF and Journal, another Player could read neither, and a mode change left self-only audio private.
+- **#4, #6 and #3.** A paragraph with a PDF link stayed editable. Chat video with Sounds active, an audio card, animated chat media, a blocked portrait link, an ordinary page link and direct image and video Tiles passed. The first redirect test left the error dialog open, blocking its second paste. After dismissing it and following a real local redirect, HTML at a PNG URL created nothing and the valid extensionless PNG produced one Tile.
+
+**Isolated browser checks.** `node scripts/probe-attachments.js chrome msedge firefox webkit` on Windows used constructed clipboard data on Chrome 159, Edge 159 and Playwright WebKit 26.0, with the constructor workaround on Playwright Firefox 146.0.1. All four classified typed audio and video WebM separately, rejected HTML at a PNG address and a 404, and decoded the extensionless PNG. The probe now restricts its HTTP fixture interception to the fixture host so WebKit can load browser-created blob URLs.
+
+**Remaining checks.** Detached-window lifecycle was simulated with a second DOM document. Physical clipboard gestures, native Region copy, cut and undo, detached-window moves, v13, mobile devices, macOS and the complete codec matrix were outside this run.
+
 ## 1.4.2 release verification
 
 On 28 December 2026 (UTC), the full Playwright suite ran on Windows Chrome 159.0.8154.113 with Foundry 14.371 and Universal Tabletop 1.2.1. **104 passed, four macOS Finder cases skipped, zero failures.** The 11 Chrome cases below overlap this run. Paste events used programmatic inputs. Native keyboard, menu and touch verification remains pending.

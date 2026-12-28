@@ -23,6 +23,7 @@ const {
 } = require("../field-targets");
 const {_clipboardResolvePasteContext, _clipboardCanPasteToContext, _clipboardCanHandleCanvasGesture} = require("../context");
 const {
+  _clipboardCanUseCanvasMedia,
   _clipboardCanUseChatMedia,
   _clipboardShouldBypassPaste,
 } = require("../settings");
@@ -46,7 +47,9 @@ const {
   _clipboardHasPasteConflict,
   _clipboardExecutePasteWorkflow,
 } = require("../workflows");
-const {_clipboardHandleChatImageInputWithTextFallback} = require("./chat");
+const {_clipboardGetMediaKind} = require("../media");
+const {_clipboardHasCoreFileUploadPermissions} = require("../storage");
+const {_clipboardHandleChatImageInputWithTextFallback, _clipboardWithChatUrlFallback} = require("./chat");
 
 function _clipboardConsumePasteEvent(event) {
   event.preventDefault();
@@ -345,7 +348,8 @@ function _clipboardOnPaste(event) {
     if (route.route === "chat-pdf") {
       if (_clipboardHasPasteConflict({respectCopiedObjects: false})) return;
 
-      void _clipboardRunChatWorkflow(target, audience => _clipboardHandleChatPdfInput(pdfInput, audience), event);
+      void _clipboardRunChatWorkflow(target, audience =>
+        _clipboardWithChatUrlFallback(pdfInput, target, () => _clipboardHandleChatPdfInput(pdfInput, audience)), event);
       return;
     }
 
@@ -395,7 +399,8 @@ function _clipboardOnPaste(event) {
     if (route.route === "chat-audio") {
       if (_clipboardHasPasteConflict({respectCopiedObjects: false})) return;
 
-      void _clipboardRunChatWorkflow(target, audience => _clipboardHandleChatAudioInput(audioInput, audience), event);
+      void _clipboardRunChatWorkflow(target, audience =>
+        _clipboardWithChatUrlFallback(audioInput, target, () => _clipboardHandleChatAudioInput(audioInput, audience)), event);
       return;
     }
 
@@ -431,7 +436,12 @@ function _clipboardOnPaste(event) {
 
   if (isCanvasTarget && !_clipboardCanHandleCanvasGesture()) return;
   const imageInput = _clipboardExtractImageInputFromDataTransfer(event.clipboardData);
-  if (imageInput) {
+  // Without an eligible media route, a plain HTTP link still belongs to
+  // the text workflow. Never reinterpret a recognized asset or file.
+  const plainLink = context && imageInput?.url && /^https?:/i.test(imageInput.url) &&
+    !imageInput.fallbackBlob && !_clipboardGetMediaKind({src: imageInput.url}) &&
+    (!_clipboardCanUseCanvasMedia() || !_clipboardCanPasteToContext(context) || !_clipboardHasCoreFileUploadPermissions());
+  if (imageInput && !plainLink) {
     if (!isCanvasTarget && !isChatTarget && !artFieldTarget) return;
     const route = _clipboardResolveNativePasteRoute({
       hasMediaInput: true,
@@ -477,7 +487,7 @@ function _clipboardOnPaste(event) {
   }
 
   if (!isCanvasTarget) return;
-  const textInput = _clipboardExtractTextInputFromDataTransfer(event.clipboardData);
+  const textInput = plainLink ? {text: imageInput.text || imageInput.url} : _clipboardExtractTextInputFromDataTransfer(event.clipboardData);
   if (!textInput) return;
   const textContext = _clipboardResolveTextPasteContext(context);
   const route = _clipboardResolveNativePasteRoute({

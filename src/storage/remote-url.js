@@ -1,168 +1,96 @@
-const {_clipboardLog} = require("../diagnostics");
 const {
   _clipboardNormalizeMimeType,
-  _clipboardCoerceAudioFile,
-  _clipboardGetMimeTypeFromFilename,
-  _clipboardGetAudioKind,
-  _clipboardGetAudioMimeTypeFromFilename,
   _clipboardGetMediaKind,
-  _clipboardIsAudioMimeType,
-  _clipboardIsMediaMimeType,
-  _clipboardIsPdfMimeType,
-  _clipboardLooksLikePdfFilename,
   _clipboardGetFilenameFromUrl,
+  _clipboardParseSupportedUrl,
   _clipboardEnsureFilenameExtension,
 } = require("../media");
+const {validateDownload, acceptsType} = require("./media-response");
 
-async function _clipboardFetchImageUrl(url) {
-  let response;
+function invalidResponse(expected, error, ordinaryLink = false) {
+  return Object.assign(error, {
+    clipboardPdfUrlNotPdf: expected === "PDF",
+    clipboardAudioUrlNotAudio: expected === "audio",
+    clipboardOrdinaryLink: ordinaryLink,
+  });
+}
+
+function permittedSource(url) {
+  const parsed = _clipboardParseSupportedUrl(url);
+  if (!parsed) return false;
+  const {protocol, username, password} = new URL(parsed);
+  return !username && !password && (protocol !== "data:" || /^data:(?:image|video|audio|application\/pdf)/i.test(parsed));
+}
+
+async function download(url, expected, {allowWebmAudio = false} = {}) {
+  if (!permittedSource(url)) throw new Error("Use a direct file link without embedded credentials.");
+  const ambiguous = expected === "media" && !_clipboardGetMediaKind({src: url}) && /^https?:/i.test(url);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 30000);
+  let blob;
+  let filename;
+  let declared;
   try {
-    _clipboardLog("info", "Downloading pasted media URL", {url});
-    response = await fetch(url);
-  } catch (error) {
-    throw new Error(`Failed to download pasted media URL from ${url}`);
+    let response;
+    try {
+      response = await fetch(url, {
+        credentials: "omit", referrerPolicy: "no-referrer", signal: controller.signal,
+      });
+    } catch (error) {
+      if (controller.signal.aborted) throw new Error("The file download timed out. Try a local upload.");
+      // Preserve the existing external-reference path only for transport
+      // failures. HTTP and content errors must never opt into it.
+      throw invalidResponse(expected, new Error(`Failed to download pasted ${expected} URL from the remote host.`), ambiguous);
+    }
+    if (!response.ok || response.status === 206 || response.headers?.has?.("content-range")) {
+      throw new Error(`Failed to download pasted ${expected} URL (${response.status}). Check the file link.`);
+    }
+    if (response.url && !permittedSource(response.url)) throw new Error("Unsupported file redirect.");
+    filename = _clipboardGetFilenameFromUrl(response.url || url);
+    declared = _clipboardNormalizeMimeType(response.headers.get("content-type"));
+    if (declared.startsWith("text/") || declared === "application/xhtml+xml") {
+      throw invalidResponse(expected, new Error("The link returned text instead of supported media. Copy a direct file URL."), ambiguous);
+    }
+    blob = await response.blob();
+  } finally {
+    clearTimeout(timer);
   }
-
-  if (!response.ok) {
-    throw new Error(`Failed to download pasted media URL (${response.status} ${response.statusText})`);
-  }
-
-  const blob = await response.blob();
-  const filename = _clipboardGetFilenameFromUrl(url);
-  const contentType = _clipboardNormalizeMimeType(response.headers.get("content-type"));
-  const blobType = _clipboardNormalizeMimeType(blob.type);
-  const mediaKind = _clipboardGetMediaKind({mimeType: contentType})
-    || _clipboardGetMediaKind({mimeType: blobType})
-    || _clipboardGetMediaKind({filename});
-  if (!mediaKind) {
-    throw new Error("Pasted URL did not resolve to supported media content");
-  }
-
-  const typedBlob = _clipboardIsMediaMimeType(contentType) || _clipboardIsMediaMimeType(blobType)
-    ? blob
-    : new Blob([blob], {type: _clipboardGetMimeTypeFromFilename(filename)});
-  const resolvedFilename = _clipboardEnsureFilenameExtension(filename, typedBlob);
-  const resolvedMimeType = _clipboardNormalizeMimeType(typedBlob.type) || _clipboardGetMimeTypeFromFilename(resolvedFilename);
-  _clipboardLog("info", "Downloaded pasted media URL", {
-    url,
-    responseContentType: contentType || null,
-    blobType: blobType || null,
-    resolvedFilename,
-    resolvedMimeType,
-    size: typedBlob.size,
-  });
-  return new File([typedBlob], resolvedFilename, {type: resolvedMimeType});
-}
-
-async function _clipboardResolveImageInputBlob(imageInput) {
-  if (!imageInput) return null;
-  if (imageInput.blob) return imageInput.blob;
-  if (imageInput.url) return _clipboardFetchImageUrl(imageInput.url);
-  return null;
-}
-
-async function _clipboardFetchPdfUrl(url) {
-  let response;
+  if (!blob.size) throw new Error("The downloaded file is empty.");
   try {
-    _clipboardLog("info", "Downloading pasted PDF URL", {url});
-    response = await fetch(url);
+    const type = await validateDownload(blob, declared, expected);
+    if (!acceptsType(expected, type) && !(allowWebmAudio && type === "audio/webm")) {
+      throw new Error("The downloaded file is incompatible with this target. Choose a matching file.");
+    }
+    const data = blob.slice(0, blob.size, type);
+    const name = _clipboardEnsureFilenameExtension(filename || "pasted_file", data);
+    return new File([data], name, {type});
   } catch (error) {
-    throw new Error(`Failed to download pasted PDF URL from ${url}`);
+    throw invalidResponse(expected, error);
   }
-
-  if (!response.ok) {
-    throw new Error(`Failed to download pasted PDF URL (${response.status} ${response.statusText})`);
-  }
-
-  const blob = await response.blob();
-  const filename = _clipboardGetFilenameFromUrl(url) || "pasted_pdf.pdf";
-  const contentType = _clipboardNormalizeMimeType(response.headers.get("content-type"));
-  const blobType = _clipboardNormalizeMimeType(blob.type);
-  const isPdf = _clipboardIsPdfMimeType(contentType) ||
-    _clipboardIsPdfMimeType(blobType) ||
-    _clipboardLooksLikePdfFilename(filename);
-  if (!isPdf) {
-    throw Object.assign(new Error("Pasted URL did not resolve to PDF content"), {
-      clipboardPdfUrlNotPdf: true,
-    });
-  }
-
-  const typedBlob = _clipboardIsPdfMimeType(contentType) || _clipboardIsPdfMimeType(blobType)
-    ? blob
-    : new Blob([blob], {type: _clipboardGetMimeTypeFromFilename(filename)});
-  const resolvedFilename = _clipboardEnsureFilenameExtension(filename, typedBlob);
-  const resolvedMimeType = _clipboardNormalizeMimeType(typedBlob.type) || "application/pdf";
-  _clipboardLog("info", "Downloaded pasted PDF URL", {
-    url,
-    responseContentType: contentType || null,
-    blobType: blobType || null,
-    resolvedFilename,
-    resolvedMimeType,
-    size: typedBlob.size,
-  });
-  return new File([typedBlob], resolvedFilename, {type: resolvedMimeType});
 }
 
-async function _clipboardResolvePdfInputBlob(pdfInput) {
-  if (!pdfInput) return null;
-  if (pdfInput.blob) return pdfInput.blob;
-  if (pdfInput.url) return _clipboardFetchPdfUrl(pdfInput.url);
-  return null;
+function _clipboardFetchImageUrl(url, options) {
+  return download(url, "media", options);
 }
 
-async function _clipboardFetchAudioUrl(url, {explicitAudioContext = false} = {}) {
-  let response;
-  try {
-    _clipboardLog("info", "Downloading pasted audio URL", {url});
-    response = await fetch(url);
-  } catch (error) {
-    throw new Error(`Failed to download pasted audio URL from ${url}`);
-  }
-
-  if (!response.ok) {
-    throw new Error(`Failed to download pasted audio URL (${response.status} ${response.statusText})`);
-  }
-
-  const blob = await response.blob();
-  const filename = _clipboardGetFilenameFromUrl(url) || "pasted_audio.mp3";
-  const contentType = _clipboardNormalizeMimeType(response.headers.get("content-type"));
-  const blobType = _clipboardNormalizeMimeType(blob.type);
-  const audioKind = _clipboardGetAudioKind({mimeType: contentType, explicitAudioContext}) ||
-    _clipboardGetAudioKind({mimeType: blobType, explicitAudioContext}) ||
-    _clipboardGetAudioKind({filename, explicitAudioContext});
-  if (!audioKind) {
-    throw Object.assign(new Error("Pasted URL did not resolve to supported audio content"), {
-      clipboardAudioUrlNotAudio: true,
-    });
-  }
-
-  const typedBlob = _clipboardIsAudioMimeType(contentType) || _clipboardIsAudioMimeType(blobType)
-    ? blob
-    : new Blob([blob], {type: _clipboardGetAudioMimeTypeFromFilename(filename)});
-  const resolvedFilename = _clipboardEnsureFilenameExtension(filename, typedBlob);
-  const resolvedMimeType = _clipboardNormalizeMimeType(typedBlob.type) || _clipboardGetAudioMimeTypeFromFilename(resolvedFilename);
-  const file = _clipboardCoerceAudioFile(new File([typedBlob], resolvedFilename, {type: resolvedMimeType}), {
-    filename: resolvedFilename,
-    mimeType: resolvedMimeType,
-    explicitAudioContext: true,
-  });
-
-  _clipboardLog("info", "Downloaded pasted audio URL", {
-    url,
-    responseContentType: contentType || null,
-    blobType: blobType || null,
-    resolvedFilename: file?.name || resolvedFilename,
-    resolvedMimeType: file?.type || resolvedMimeType,
-    size: typedBlob.size,
-  });
-  return file || new File([typedBlob], resolvedFilename, {type: resolvedMimeType});
+function _clipboardFetchPdfUrl(url) {
+  return download(url, "PDF");
 }
 
-async function _clipboardResolveAudioInputBlob(audioInput, options = {}) {
-  if (!audioInput) return null;
-  if (audioInput.blob) return audioInput.blob;
-  if (audioInput.url) return _clipboardFetchAudioUrl(audioInput.url, options);
-  return null;
+function _clipboardFetchAudioUrl(url) {
+  return download(url, "audio");
+}
+
+async function _clipboardResolveImageInputBlob(input, options) {
+  return input?.blob || (input?.url ? _clipboardFetchImageUrl(input.url, options) : null);
+}
+
+async function _clipboardResolvePdfInputBlob(input) {
+  return input?.blob || (input?.url ? _clipboardFetchPdfUrl(input.url) : null);
+}
+
+async function _clipboardResolveAudioInputBlob(input) {
+  return input?.blob || (input?.url ? _clipboardFetchAudioUrl(input.url) : null);
 }
 
 module.exports = {
