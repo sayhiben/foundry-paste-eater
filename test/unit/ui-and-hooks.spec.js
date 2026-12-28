@@ -1434,7 +1434,7 @@ describe("ui and hook integration helpers", () => {
       api._clipboardBindEventDocument(detachedDocument);
       api._clipboardBindEventDocument(detachedDocument);
 
-      expect(detachedDocument.addEventListener).toHaveBeenCalledTimes(4);
+      expect(detachedDocument.addEventListener).toHaveBeenCalledTimes(7);
       expect(detachedDocument.addEventListener).toHaveBeenCalledWith("keydown", api._clipboardOnKeydown, true);
       expect(detachedDocument.addEventListener).toHaveBeenCalledWith("keyup", expect.any(Function), true);
       expect(detachedDocument.addEventListener).toHaveBeenCalledWith("mousedown", api._clipboardOnMouseDown, true);
@@ -1790,6 +1790,8 @@ describe("ui and hook integration helpers", () => {
       root.setAttribute("data-foundry-paste-eater-chat-root", "true");
       const input = document.createElement("textarea");
       root.append(input);
+      document.body.append(root);
+      input.focus();
 
       const event = {
         target: input,
@@ -1813,6 +1815,8 @@ describe("ui and hook integration helpers", () => {
       root.setAttribute("data-foundry-paste-eater-chat-root", "true");
       const input = document.createElement("textarea");
       root.append(input);
+      document.body.append(root);
+      input.focus();
 
       const pdf = new File(["pdf"], "chat.pdf", {type: "application/pdf"});
       const event = {
@@ -1840,6 +1844,8 @@ describe("ui and hook integration helpers", () => {
       root.setAttribute("data-foundry-paste-eater-chat-root", "true");
       const input = document.createElement("textarea");
       root.append(input);
+      document.body.append(root);
+      input.focus();
 
       const audio = new File(["audio"], "chat.mp3", {type: "audio/mpeg"});
       const event = {
@@ -1875,6 +1881,7 @@ describe("ui and hook integration helpers", () => {
         object: ambientSound,
       }]]);
       const input = root.querySelector("input");
+      input.focus();
       const audio = new File(["audio"], "field.wav", {type: "audio/wav"});
       const event = {
         target: input,
@@ -1904,6 +1911,8 @@ describe("ui and hook integration helpers", () => {
       directory.innerHTML = '<div data-playlist-id="native-playlist"><span>Native Playlist</span></div>';
       document.body.append(directory);
       const target = directory.querySelector("span");
+      target.tabIndex = 0;
+      target.focus();
       const audio = new File(["audio"], "playlist.wav", {type: "audio/wav"});
       const event = {
         target,
@@ -1930,7 +1939,7 @@ describe("ui and hook integration helpers", () => {
       ]);
     });
 
-    it("routes playlist audio paste events through the last clicked playlist row when paste lands on the page root", async () => {
+    it("discards the last clicked playlist row after a rerender", async () => {
       const playlist = env.createPlaylist({id: "native-playlist", name: "Native Playlist"});
       const directory = document.createElement("section");
       directory.id = "playlists";
@@ -1959,13 +1968,9 @@ describe("ui and hook integration helpers", () => {
 
       api._clipboardOnPaste(event);
       await flush();
-      expect(event.preventDefault).toHaveBeenCalled();
-      expect(playlist.createEmbeddedDocuments).toHaveBeenCalledWith("PlaylistSound", [
-        expect.objectContaining({
-          name: "playlist-body",
-          path: expect.stringMatching(/^pasted_images\/playlist-body-\d+\.wav\?foundry-paste-eater=\d+$/),
-        }),
-      ]);
+      expect(event.preventDefault).not.toHaveBeenCalled();
+      expect(playlist.createEmbeddedDocuments).not.toHaveBeenCalled();
+      expect(globalThis.foundry.documents.Playlist.create).not.toHaveBeenCalled();
     });
 
     it("routes playlist audio paste events through the active playlist sidebar when no specific row is targeted", async () => {
@@ -2356,6 +2361,11 @@ describe("ui and hook integration helpers", () => {
       document.body.append(frame);
       const popout = frame.contentDocument;
       api._clipboardBindEventDocument(popout);
+      const editor = popout.createElement("textarea");
+      popout.body.append(editor);
+      // Simulate a registered chat editor without promoting an arbitrary iframe to a Foundry window.
+      editor.dataset.foundryPasteEaterChatRoot = "true";
+      editor.focus();
       const held = () => popout.dispatchEvent(new KeyboardEvent("keydown", {altKey: true, metaKey: true, code: "KeyV"}));
       const read = vi.fn(() => createDataTransfer());
       const paste = () => {
@@ -2368,7 +2378,9 @@ describe("ui and hook integration helpers", () => {
       held();
       expect(paste()).toBe(false);
       expect(read).not.toHaveBeenCalled();
+      document.querySelector(".game").focus();
       api._clipboardOnPaste({target: document.body, get clipboardData() { return read(); }});
+      editor.focus();
       expect(read).toHaveBeenCalled();
       for (const release of [
         () => popout.dispatchEvent(new KeyboardEvent("keyup", {code: "AltLeft"})),

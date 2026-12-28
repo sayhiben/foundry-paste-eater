@@ -1,8 +1,6 @@
 const {
   CLIPBOARD_IMAGE_BOUND_EVENT_DOCUMENTS,
-  _clipboardGetLastPointerTarget,
   _clipboardSetHiddenMode,
-  _clipboardSetLastPointerTarget,
 } = require("../state");
 const {
   _clipboardDescribeDataTransfer,
@@ -68,70 +66,94 @@ function _clipboardGetGameRoot() {
   return document.querySelector(".game");
 }
 
-function _clipboardGetElementTarget(target) {
-  if (target instanceof Element) return target;
-  if (target?.nodeType === Node.TEXT_NODE) return target.parentElement || null;
-  return null;
+const DETACHED_DOCUMENTS = new WeakMap();
+const COMPOSING_CONTROLS = new WeakSet();
+const PLAYLIST_ROOT = "#playlists, .directory.playlists, [data-tab='playlists'], [data-application-part='playlists']";
+const NATIVE_CONTROLS = [
+  "a", "button", "select", "input[type]:not([type='text']):not([type='url'])",
+  "[role='button']", "[role='toolbar']", "[role='search']", "[role='searchbox']",
+  "[contenteditable='false']", "[data-keybinding]", ".keybinding-input", ".source-editor",
+  ".cm-editor", ".CodeMirror", ".editor-menu", ".window-header", ".window-controls",
+  "#hotbar", "#camera-views", "#av-controls", "#players", "#scene-controls",
+].join(", ");
+
+// ProseMirror can focus a temporary sibling to collect paste data before
+// the event bubbles. Remember the live editor for this event only, and
+// still let the editor cancel the event or remove itself.
+const CHAT_PASTE_FOCUS = new WeakMap();
+
+function rememberChatFocus(event) {
+  const editor = event.currentTarget.activeElement;
+  if (editor?.matches?.('.ProseMirror[contenteditable="true"]') &&
+      editor.contains(event.target) && _clipboardGetChatRootFromTarget(editor)) {
+    CHAT_PASTE_FOCUS.set(event, editor);
+  }
 }
 
-function _clipboardIsPageRootTarget(target) {
-  return target === document.body || target === document.documentElement;
+function _clipboardOnComposition(event) {
+  if (event.type === "compositionstart") COMPOSING_CONTROLS.add(event.target);
+  else COMPOSING_CONTROLS.delete(event.target);
 }
 
-function _clipboardGetActivePlaylistUiRoot() {
-  return document.querySelector(
-    "#playlists.sidebar-tab.active, #playlists.active, .directory.playlists.active, [data-tab='playlists'].active, [data-application-part='playlists'].active"
-  ) || document.querySelector(
-    "#playlists, .directory.playlists, [data-tab='playlists'], [data-application-part='playlists']"
-  );
+function _clipboardIsAvailableTarget(target) {
+  return target?.isConnected && !target.closest(
+    "[hidden], [inert], [disabled], :disabled, [readonly], [aria-disabled='true'], [aria-readonly='true'], [aria-hidden='true']"
+  ) && target.checkVisibility?.({visibilityProperty: true}) !== false;
 }
 
-function _clipboardElementContainsTarget(container, target) {
-  const normalizedContainer = _clipboardGetElementTarget(container);
-  const normalizedTarget = _clipboardGetElementTarget(target);
-  if (!normalizedContainer || !normalizedTarget) return false;
-  return normalizedContainer === normalizedTarget || normalizedContainer.contains(normalizedTarget);
-}
+// Resolve ownership before reading clipboard formats, logging, or inspecting the canvas.
+// A browser-menu paste can target the page root while a specific editor owns focus.
+function _clipboardResolvePasteTarget(event) {
+  if (event.defaultPrevented || event.isComposing || globalThis.game?.ready === false || !globalThis.game?.user ||
+      (game.view && game.view !== "game")) return null;
+  const path = event.composedPath?.() || [];
+  let target = path.find(node => node?.nodeType === 1) || event.target;
+  if (target?.nodeType === 3) target = target.parentElement;
+  const owner = target?.ownerDocument;
+  if (!owner || !CLIPBOARD_IMAGE_BOUND_EVENT_DOCUMENTS.has(owner) || owner.defaultView?.closed ||
+      (event.currentTarget && event.currentTarget !== owner)) return null;
 
-function _clipboardGetPlaylistPasteTarget(target) {
-  const normalizedTarget = _clipboardGetElementTarget(target);
-  const activeElement = _clipboardGetElementTarget(document.activeElement);
-  const activePlaylistUiRoot = _clipboardGetActivePlaylistUiRoot();
-  const shouldUseFallbackTarget = (
-    !normalizedTarget ||
-    _clipboardIsPageRootTarget(normalizedTarget)
-  ) && !_clipboardIsEditableTarget(activeElement);
-  const lastPointerTarget = shouldUseFallbackTarget ? _clipboardGetLastPointerTarget() : null;
-  const candidateTargets = [
-    normalizedTarget,
-    lastPointerTarget,
-    activeElement,
-  ];
-  const seenTargets = new Set();
-  let fallbackTarget = null;
+  let active = owner.activeElement;
+  const editor = CHAT_PASTE_FOCUS.get(event);
+  if (editor?.isConnected && editor.parentElement === active?.parentElement &&
+      active?.matches('[contenteditable="true"]') && editor.contains(target)) active = editor;
+  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+  if (target === owner.body || target === owner.documentElement || target.contains(active)) {
+    target = active;
+  } else if (active === owner.body || active === owner.documentElement || !active?.contains(target)) return null;
 
-  for (const candidate of candidateTargets) {
-    const normalizedCandidate = _clipboardGetElementTarget(candidate);
-    if (!normalizedCandidate || seenTargets.has(normalizedCandidate)) continue;
-    seenTargets.add(normalizedCandidate);
+  if (!_clipboardIsAvailableTarget(target) || COMPOSING_CONTROLS.has(target) ||
+      target.closest(NATIVE_CONTROLS) || path.some(node => node?.matches?.(NATIVE_CONTROLS))) return null;
+  const modals = Array.from(owner.querySelectorAll('dialog[open], [aria-modal="true"]'))
+    .filter(_clipboardIsAvailableTarget);
+  // Native top-layer dialogs take precedence over ordinary app overlays.
+  const hasModalSelector = owner.defaultView?.CSS?.supports?.("selector(:modal)");
+  const top = (hasModalSelector && modals.findLast(dialog => dialog.matches(":modal"))) || modals.at(-1);
+  if (top && !top.contains(target) && !path.includes(top)) return null;
 
-    const playlistTarget = _clipboardGetPlaylistTargetFromElement(normalizedCandidate);
-    if (!playlistTarget) continue;
-    if (playlistTarget.playlist || playlistTarget.playlistSound) return playlistTarget;
-    fallbackTarget ||= playlistTarget;
+  const artFieldTarget = _clipboardGetFocusedArtFieldTarget(target);
+  const pdfFieldTarget = _clipboardGetFocusedPdfFieldTarget(target);
+  const audioFieldTarget = _clipboardGetFocusedAudioFieldTarget(target);
+  if (artFieldTarget || pdfFieldTarget || audioFieldTarget) return {target, artFieldTarget, pdfFieldTarget, audioFieldTarget};
+
+  if (_clipboardGetChatRootFromTarget(target)) {
+    if (target.matches("prose-mirror#chat-message") && !target.querySelector("[contenteditable]")) {
+      return {target, isChatTarget: true};
+    }
+    const editor = target.closest('textarea, [contenteditable="true"], [contenteditable="plaintext-only"]');
+    if (editor && (editor.closest("#chat-message, .chat-form, #chat-form") || editor.matches("textarea"))) {
+      return {target: editor, isChatTarget: true};
+    }
+    return null;
   }
 
-  if (fallbackTarget) return fallbackTarget;
-  if (!shouldUseFallbackTarget || !activePlaylistUiRoot) return null;
-
-  const hasPlaylistInteraction = [
-    normalizedTarget,
-    lastPointerTarget,
-    activeElement,
-  ].some(candidate => _clipboardElementContainsTarget(activePlaylistUiRoot, candidate));
-  if (!hasPlaylistInteraction) return null;
-
-  return _clipboardGetPlaylistTargetFromElement(activePlaylistUiRoot);
+  if (_clipboardIsEditableTarget(target)) return null;
+  if (target.closest(PLAYLIST_ROOT)) {
+    const playlistAudioTarget = _clipboardGetPlaylistTargetFromElement(target);
+    if (playlistAudioTarget?.playlist || target.matches(PLAYLIST_ROOT)) return {target, playlistAudioTarget};
+  }
+  if (owner === document && target === _clipboardGetGameRoot()) return {target, isCanvasTarget: true};
+  return null;
 }
 
 function _clipboardFocusGameRoot() {
@@ -148,18 +170,28 @@ function _clipboardFocusGameRoot() {
 }
 
 function _clipboardShouldRestoreGameFocus(target) {
-  if (!(target instanceof HTMLElement)) return false;
+  if (target?.ownerDocument !== document || !target.closest || target.closest(NATIVE_CONTROLS)) return false;
   if (_clipboardGetChatRootFromTarget(target)) return false;
   if (_clipboardGetFocusedPdfFieldTarget(target)) return false;
   if (_clipboardGetFocusedAudioFieldTarget(target)) return false;
   if (_clipboardIsEditableTarget(target)) return false;
   if (_clipboardGetFocusedArtFieldTarget(target)) return false;
-  return Boolean(target.closest("#board, #scene-controls"));
+  return Boolean(target.closest("#board"));
 }
 
 function _clipboardOnMouseDown(event) {
-  const target = _clipboardGetElementTarget(event.target);
-  if (target) _clipboardSetLastPointerTarget(target);
+  const target = event.target;
+  if (event.defaultPrevented || event.button > 0) return;
+  if (!target?.closest || !target.isConnected || target.closest(NATIVE_CONTROLS) || _clipboardIsEditableTarget(target)) return;
+  // Give the clicked row real focus. A replaced or removed row can no longer receive a paste.
+  const panel = target.closest(PLAYLIST_ROOT);
+  if (panel) {
+    const row = target.closest("[data-playlist-id], [data-document-id], [data-entry-id], [data-id]") || panel;
+    if (row === panel && target !== panel) return;
+    if (!row.hasAttribute("tabindex")) row.tabIndex = -1;
+    row.focus({preventScroll: true});
+    return;
+  }
   if (!_clipboardShouldRestoreGameFocus(target)) return;
   _clipboardFocusGameRoot();
 }
@@ -174,16 +206,44 @@ function _clipboardTrackPasteModifiers(event) {
   else pasteModifiers.delete(owner);
 }
 
+function clearPasteModifiers(event) {
+  pasteModifiers.delete(event.currentTarget.document);
+}
+
 function _clipboardBindEventDocument(eventDocument = document) {
   if (!eventDocument?.addEventListener) return;
   if (CLIPBOARD_IMAGE_BOUND_EVENT_DOCUMENTS.has(eventDocument)) return;
 
   eventDocument.addEventListener("keydown", _clipboardOnKeydown, true);
   eventDocument.addEventListener("keyup", _clipboardTrackPasteModifiers, true);
-  eventDocument.defaultView?.addEventListener("blur", () => pasteModifiers.delete(eventDocument));
+  eventDocument.defaultView?.addEventListener("blur", clearPasteModifiers);
   eventDocument.addEventListener("mousedown", _clipboardOnMouseDown, true);
+  eventDocument.addEventListener("paste", rememberChatFocus, true);
   eventDocument.addEventListener("paste", _clipboardOnPaste);
+  eventDocument.addEventListener("compositionstart", _clipboardOnComposition, true);
+  eventDocument.addEventListener("compositionend", _clipboardOnComposition, true);
   CLIPBOARD_IMAGE_BOUND_EVENT_DOCUMENTS.add(eventDocument);
+}
+
+function _clipboardOnOpenDetachedWindow(_id, win) {
+  if (!win?.document) return;
+  DETACHED_DOCUMENTS.set(win, win.document);
+  _clipboardBindEventDocument(win.document);
+}
+
+function _clipboardOnCloseDetachedWindow(_id, win) {
+  const owner = DETACHED_DOCUMENTS.get(win);
+  DETACHED_DOCUMENTS.delete(win);
+  if (!owner || owner === document || !CLIPBOARD_IMAGE_BOUND_EVENT_DOCUMENTS.delete(owner)) return;
+  owner.removeEventListener("keydown", _clipboardOnKeydown, true);
+  owner.removeEventListener("keyup", _clipboardTrackPasteModifiers, true);
+  owner.defaultView?.removeEventListener("blur", clearPasteModifiers);
+  pasteModifiers.delete(owner);
+  owner.removeEventListener("mousedown", _clipboardOnMouseDown, true);
+  owner.removeEventListener("paste", rememberChatFocus, true);
+  owner.removeEventListener("paste", _clipboardOnPaste);
+  owner.removeEventListener("compositionstart", _clipboardOnComposition, true);
+  owner.removeEventListener("compositionend", _clipboardOnComposition, true);
 }
 
 function _clipboardResolveNativePasteRoute({
@@ -245,26 +305,29 @@ function _clipboardOnPaste(event) {
     return;
   }
 
+  const owner = _clipboardResolvePasteTarget(event);
+  if (!owner) return;
+  const {target, isChatTarget = false, isCanvasTarget = false, artFieldTarget,
+    audioFieldTarget, pdfFieldTarget, playlistAudioTarget} = owner;
+  const isEditableTarget = _clipboardIsEditableTarget(target);
   _clipboardLog("debug", "Received paste event.", {
-    targetTagName: event.target?.tagName || null,
-    isChatTarget: Boolean(_clipboardGetChatRootFromTarget(event.target)),
-    isEditableTarget: _clipboardIsEditableTarget(event.target),
+    targetTagName: target.tagName,
+    isChatTarget,
+    isEditableTarget,
     dataTransfer: _clipboardDescribeDataTransfer(event.clipboardData),
   });
 
   const pdfInput = _clipboardExtractPdfInputFromDataTransfer(event.clipboardData);
-  const context = _clipboardResolvePasteContext();
-  const isChatTarget = Boolean(_clipboardGetChatRootFromTarget(event.target));
-  const isEditableTarget = _clipboardIsEditableTarget(event.target);
+  const context = isCanvasTarget ? _clipboardResolvePasteContext() : null;
   if (pdfInput) {
-    const pdfFieldTarget = _clipboardGetFocusedPdfFieldTarget(event.target);
+    if (!isCanvasTarget && !isChatTarget && !pdfFieldTarget) return;
     const route = _clipboardResolveNativePasteRoute({
       hasPdfInput: true,
       hasPdfFieldTarget: Boolean(pdfFieldTarget),
       isChatTarget,
       isEditableTarget,
       canUseChatMedia: _clipboardCanUseChatMedia(),
-      canvasContextEligible: _clipboardCanPastePdfToCanvasContext(context, _clipboardGetControlledSceneNoteDocuments()),
+      canvasContextEligible: isCanvasTarget && _clipboardCanPastePdfToCanvasContext(context, _clipboardGetControlledSceneNoteDocuments()),
     });
 
     if (route.route === "pdf-field") {
@@ -280,19 +343,13 @@ function _clipboardOnPaste(event) {
     if (route.route === "chat-pdf") {
       if (_clipboardHasPasteConflict({respectCopiedObjects: false})) return;
 
-      void _clipboardRunChatWorkflow(event.target, audience => _clipboardHandleChatPdfInput(pdfInput, audience), event);
+      void _clipboardRunChatWorkflow(target, audience => _clipboardHandleChatPdfInput(pdfInput, audience), event);
       return;
     }
 
     if (route.route === "ignore-chat-media-disabled") return;
 
-    if (route.route === "ignore-editable-pdf") {
-      _clipboardLog("info", "Ignoring pasted PDF in an unsupported editable target.", {
-        targetTagName: event.target?.tagName || null,
-        targetName: event.target?.name || event.target?.dataset?.edit || null,
-      });
-      return;
-    }
+    if (route.route === "ignore-editable-pdf") return;
 
     if (route.route === "ignore-pdf-ineligible") {
       if (!_clipboardCanHandleCanvasPasteContext(context, "Ignoring pasted PDF because the canvas context is not eligible.")) return;
@@ -307,13 +364,12 @@ function _clipboardOnPaste(event) {
     return;
   }
 
-  const audioFieldTarget = _clipboardGetFocusedAudioFieldTarget(event.target);
-  const playlistAudioTarget = _clipboardGetPlaylistPasteTarget(event.target);
-  const explicitAudioContext = Boolean(audioFieldTarget || playlistAudioTarget || canvas?.activeLayer === canvas?.sounds);
+  const explicitAudioContext = Boolean(audioFieldTarget || playlistAudioTarget || (isCanvasTarget && canvas?.activeLayer === canvas?.sounds));
   const audioInput = _clipboardExtractAudioInputFromDataTransfer(event.clipboardData, {
     explicitAudioContext,
   });
   if (audioInput) {
+    if (!isCanvasTarget && !isChatTarget && !audioFieldTarget && !playlistAudioTarget) return;
     const route = _clipboardResolveNativePasteRoute({
       hasAudioInput: true,
       hasAudioFieldTarget: Boolean(audioFieldTarget),
@@ -321,7 +377,7 @@ function _clipboardOnPaste(event) {
       isChatTarget,
       isEditableTarget,
       canUseChatMedia: _clipboardCanUseChatMedia(),
-      canvasAudioEligible: _clipboardCanPasteAudioToCanvasContext(context),
+      canvasAudioEligible: isCanvasTarget && _clipboardCanPasteAudioToCanvasContext(context),
     });
 
     if (route.route === "audio-field") {
@@ -337,19 +393,13 @@ function _clipboardOnPaste(event) {
     if (route.route === "chat-audio") {
       if (_clipboardHasPasteConflict({respectCopiedObjects: false})) return;
 
-      void _clipboardRunChatWorkflow(event.target, audience => _clipboardHandleChatAudioInput(audioInput, audience), event);
+      void _clipboardRunChatWorkflow(target, audience => _clipboardHandleChatAudioInput(audioInput, audience), event);
       return;
     }
 
     if (route.route === "ignore-chat-media-disabled") return;
 
-    if (route.route === "ignore-editable-audio") {
-      _clipboardLog("info", "Ignoring pasted audio in an unsupported editable target.", {
-        targetTagName: event.target?.tagName || null,
-        targetName: event.target?.name || event.target?.dataset?.edit || null,
-      });
-      return;
-    }
+    if (route.route === "ignore-editable-audio") return;
 
     if (route.route === "playlist-audio") {
       if (_clipboardHasPasteConflict({respectCopiedObjects: false})) return;
@@ -379,14 +429,14 @@ function _clipboardOnPaste(event) {
 
   const imageInput = _clipboardExtractImageInputFromDataTransfer(event.clipboardData);
   if (imageInput) {
-    const artFieldTarget = _clipboardGetFocusedArtFieldTarget(event.target);
+    if (!isCanvasTarget && !isChatTarget && !artFieldTarget) return;
     const route = _clipboardResolveNativePasteRoute({
       hasMediaInput: true,
       hasArtFieldTarget: Boolean(artFieldTarget),
       isChatTarget,
       isEditableTarget,
       canUseChatMedia: _clipboardCanUseChatMedia(),
-      canvasContextEligible: _clipboardCanPasteToContext(context),
+      canvasContextEligible: isCanvasTarget && _clipboardCanPasteToContext(context),
     });
 
     if (route.route === "art-field-media") {
@@ -402,19 +452,13 @@ function _clipboardOnPaste(event) {
     if (route.route === "chat-media") {
       if (_clipboardHasPasteConflict({respectCopiedObjects: false})) return;
 
-      void _clipboardRunChatWorkflow(event.target, audience => _clipboardHandleChatImageInputWithTextFallback(imageInput, event.target, audience), event);
+      void _clipboardRunChatWorkflow(target, audience => _clipboardHandleChatImageInputWithTextFallback(imageInput, target, audience), event);
       return;
     }
 
     if (route.route === "ignore-chat-media-disabled") return;
 
-    if (route.route === "ignore-editable-media") {
-      _clipboardLog("info", "Ignoring pasted media in an unsupported editable target.", {
-        targetTagName: event.target?.tagName || null,
-        targetName: event.target?.name || event.target?.dataset?.edit || null,
-      });
-      return;
-    }
+    if (route.route === "ignore-editable-media") return;
 
     if (route.route === "ignore-media-ineligible") {
       if (!_clipboardCanHandleCanvasPasteContext(context, "Ignoring pasted media because the canvas context is not eligible.")) return;
@@ -429,6 +473,7 @@ function _clipboardOnPaste(event) {
     return;
   }
 
+  if (!isCanvasTarget) return;
   const textInput = _clipboardExtractTextInputFromDataTransfer(event.clipboardData);
   if (!textInput) return;
   const textContext = _clipboardResolveTextPasteContext(context);
@@ -469,6 +514,9 @@ module.exports = {
   _clipboardFocusGameRoot,
   _clipboardShouldRestoreGameFocus,
   _clipboardBindEventDocument,
+  _clipboardOnOpenDetachedWindow,
+  _clipboardOnCloseDetachedWindow,
+  _clipboardResolvePasteTarget,
   _clipboardOnMouseDown,
   _clipboardResolveNativePasteRoute,
   _clipboardOnPaste,

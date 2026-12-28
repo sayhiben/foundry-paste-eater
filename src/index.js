@@ -21,6 +21,11 @@ Hooks.once("init", function() {
   settings._clipboardRegisterSettings();
   Hooks.on("getSceneControlButtons", uiHandlers._clipboardAddSceneControlButtons);
   Hooks.on("renderChatInput", uiHandlers._clipboardOnRenderChatInput);
+  Hooks.on("openDetachedWindow", uiHandlers._clipboardOnOpenDetachedWindow);
+  Hooks.on("closeDetachedWindow", uiHandlers._clipboardOnCloseDetachedWindow);
+  for (const {window: win} of foundry.applications?.detached?.windows?.values?.() || []) {
+    uiHandlers._clipboardOnOpenDetachedWindow(win.id, win);
+  }
   Hooks.on("renderChatMessageHTML", chat._clipboardOnRenderChatMessageHTML);
   diagnostics._clipboardLog("info", "Initializing foundry-paste-eater module.", {
     clipboardReadAvailable: Boolean(navigator.clipboard?.read),

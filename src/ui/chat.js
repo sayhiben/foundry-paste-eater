@@ -50,7 +50,7 @@ function _clipboardGetChatControls(root, ownerDocument = _clipboardGetChatOwnerD
 }
 
 function _clipboardGetChatRoots(element) {
-  if (!(element instanceof HTMLElement)) return [];
+  if (element?.nodeType !== 1) return [];
 
   const ownerDocument = _clipboardGetChatOwnerDocument(element);
   const roots = new Set([element]);
@@ -59,10 +59,10 @@ function _clipboardGetChatRoots(element) {
   const chatMessage = ownerDocument.getElementById?.("chat-message");
   const messageModes = ownerDocument.getElementById?.("message-modes");
 
-  if (form instanceof HTMLElement) roots.add(form);
-  if (chatControls instanceof HTMLElement) roots.add(chatControls);
-  if (chatMessage instanceof HTMLElement) roots.add(chatMessage);
-  if (messageModes instanceof HTMLElement) roots.add(messageModes);
+  if (form?.nodeType === 1) roots.add(form);
+  if (chatControls?.nodeType === 1) roots.add(chatControls);
+  if (chatMessage?.nodeType === 1) roots.add(chatMessage);
+  if (messageModes?.nodeType === 1) roots.add(messageModes);
 
   return Array.from(roots);
 }
@@ -168,7 +168,9 @@ function _clipboardAttachChatUploadButton(root) {
 function _clipboardBindChatRoot(root) {
   if (!root) return;
 
-  require("./paste-events")._clipboardBindEventDocument(_clipboardGetChatOwnerDocument(root));
+  const owner = _clipboardGetChatOwnerDocument(root);
+  if (owner !== document && owner.defaultView?.frameElement) return;
+  require("./paste-events")._clipboardBindEventDocument(owner);
   _clipboardSyncChatUploadButton(root);
   if (CLIPBOARD_IMAGE_BOUND_CHAT_ROOTS.has(root)) return;
 

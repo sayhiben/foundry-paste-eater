@@ -16,7 +16,6 @@ describe("canvas context helpers", () => {
       expect(api._clipboardGetRuntimeState()).toEqual({
         locked: false,
         hiddenMode: false,
-        lastPointerTarget: null,
       });
     });
 
@@ -25,7 +24,6 @@ describe("canvas context helpers", () => {
       expect(api._clipboardGetRuntimeState()).toEqual({
         locked: true,
         hiddenMode: true,
-        lastPointerTarget: null,
       });
     });
   });

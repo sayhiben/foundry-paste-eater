@@ -47,6 +47,8 @@ describe("chat attachment privacy", () => {
   });
 
   function paste(transfer, target = editor) {
+    target.tabIndex = 0;
+    target.focus();
     const event = {target, clipboardData: createDataTransfer(transfer), preventDefault: vi.fn(), stopPropagation: vi.fn()};
     api._clipboardOnPaste(event);
     return event;

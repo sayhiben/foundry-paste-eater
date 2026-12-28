@@ -99,7 +99,7 @@ Paste a clip on the canvas to place a new sound at the pointer. Choose **Ambient
 
 ## Fill a document field
 
-Click inside a supported file path and paste a compatible file or direct link. The field takes priority over the scene selection. Check the value, then save the form. A file may already have uploaded even if you close the form without saving.
+Click inside a supported file path and paste a compatible file or direct link. The focused field takes priority over the scene selection, including in detached Foundry windows. Search boxes, inactive fields and unrelated controls keep native paste. A remembered pointer does not select a Playlist track. Check the value, then save the form. A file may already have uploaded even if you close the form without saving.
 
 | Document | Focused field | Accepts |
 | --- | --- | --- |
