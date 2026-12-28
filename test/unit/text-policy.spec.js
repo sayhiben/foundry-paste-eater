@@ -44,6 +44,31 @@ describe("CA05, CA10, CA13 • FILE01 canvas text permissions", () => {
     expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
   });
 
+  it.each(["Tile", "associated pin", "mixed selection"])("stops the whole paste for a locked %s even as GM", async target => {
+    game.user.isGM = true;
+    const entry = env.createJournalEntry({pages: [{id: "p"}]});
+    const page = entry.pages.get("p");
+    const pin = env.createPlaceableDocument("Note", {entryId: entry.id, pageId: page.id});
+    pin.locked = true;
+    canvas.scene.notes.contents.push(pin);
+    const tile = env.createControlledPlaceable("Tile");
+    if (target === "associated pin") {
+      tile.document.getFlag.mockReturnValue({noteId: pin.id, entryId: entry.id, pageId: page.id});
+    } else {
+      tile.document.locked = true;
+    }
+    canvas.activeLayer = canvas.tiles;
+    canvas.tiles.controlled = target === "mixed selection" ? [env.createControlledPlaceable("Tile"), tile] : [tile];
+
+    await expect(api._clipboardHandleTextInput({text: "Locked"})).rejects.toThrow(/editable|permission/);
+    expect(foundry.documents.JournalEntry.create).not.toHaveBeenCalled();
+    expect(entry.createEmbeddedDocuments).not.toHaveBeenCalled();
+    expect(page.update).not.toHaveBeenCalled();
+    expect(canvas.scene.createEmbeddedDocuments).not.toHaveBeenCalled();
+    expect(pin.update).not.toHaveBeenCalled();
+    for (const selected of canvas.tiles.controlled) expect(selected.document.setFlag).not.toHaveBeenCalled();
+  });
+
   it("appends to an owned Note even without permission to create new Notes, Journals or art", async () => {
     env.settingsValues.set("foundry-paste-eater.minimum-role-canvas-media", "GAMEMASTER");
     game.user.hasPermission.mockReturnValue(false);

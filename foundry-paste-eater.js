@@ -6994,7 +6994,7 @@ var FoundryPasteEaterRuntime = (() => {
         }
       }
       function _clipboardCheckTextDestination(document2) {
-        if (!_clipboardCanUserModifyDocument(document2)) {
+        if (document2.locked || !_clipboardCanUserModifyDocument(document2)) {
           throw new Error("Every selected Token, Tile or Note must be editable to receive pasted text.");
         }
         const isNote = document2.documentName === "Note";
@@ -7013,8 +7013,8 @@ var FoundryPasteEaterRuntime = (() => {
         if (!isNote) {
           const pin = link?.noteId && canvas.scene.notes.get(link.noteId);
           if (!pin) _clipboardRequireNoteCreation();
-          else if (!_clipboardCanUserModifyDocument(pin)) {
-            throw new Error("You need permission to update every associated scene Note.");
+          else if (pin.locked || !_clipboardCanUserModifyDocument(pin)) {
+            throw new Error("Every associated scene Note must be unlocked and editable to receive pasted text.");
           }
         }
       }
