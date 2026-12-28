@@ -128,7 +128,7 @@ Click inside a supported file path and paste a compatible file or direct link. T
 
 **The sheet matters.** In Token configuration, open **Appearance** and paste into the texture or enabled ring subject. Turn off wildcard images first if you want a single prototype texture. Saving a prototype edit leaves the Actor portrait and placed Tokens alone. Universal Tabletop System 1.2.1 uses clickable portraits. Choose files through those buttons. In a Journal text editor, Foundry can already handle pasted images itself.
 
-In Foundry 14, Scene configuration shows the viewed Level for the open Scene and the initial Level otherwise. Open a specific Level to edit its own artwork. Use the texture picker in the configuration sheet, even if a different Tile is selected. GIF textures use a still PNG. Compressed BASIS and KTX2 files require another workflow.
+In Foundry 14, Scene configuration shows the viewed Level for the open Scene and the initial Level otherwise. Open a specific Level to edit its own artwork. Use the texture picker in the configuration sheet, even if a different Tile is selected. GIF textures use a still PNG. Paste a self-contained 2D BASIS or KTX2 file into a Scene, Level or Tile texture picker only when Foundry offers the format and the client can decode it. Use PNG for a Token, portrait or unsupported client.
 
 ## When the browser cannot read the clipboard
 
@@ -144,9 +144,9 @@ Direct clipboard access can require HTTPS or localhost and browser permission. T
 <details>
 <summary>File formats, direct links and clipboard limits</summary>
 
-- **Images** include PNG, JPEG, WebP, GIF, SVG, APNG, AVIF, BMP, ICO and TIFF.
+- **Images** include PNG, JPEG, WebP, GIF, SVG, APNG, AVIF, BMP and TIFF where the browser and picker support them. TIF uses the TIFF extension. Export ICO as PNG first.
 - **SVG** works for self-contained paths, shapes and gradients up to 2 MiB, 8,192 pixels on either side and 24 million pixels total. Include a valid viewBox or explicit dimensions. For text, filters, external images, scripts, compressed SVGZ or EPS, export a PNG first. A remote SVG must be downloadable for inspection.
-- **Video** includes WebM, MP4, M4V, MPEG/MPG and OGV.
+- **Video** includes WebM, MP4, M4V and OGV with decodable tracks. Convert MPEG/MPG and unsupported codecs before importing.
 - **Audio** includes MP3, OGG, WAV, AAC, FLAC, M4A, MIDI, Opus and audio WebM.
 - **Documents** include PDF files, direct PDF links and plain text for canvas notes.
 

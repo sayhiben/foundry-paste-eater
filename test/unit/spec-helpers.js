@@ -75,7 +75,10 @@ export function withMockVideo(dimensions = {width: 640, height: 360}) {
       load: vi.fn(),
       set src(value) {
         this._src = value;
-        queueMicrotask(() => this.onloadedmetadata?.());
+        queueMicrotask(() => {
+          this.onloadedmetadata?.();
+          this.onloadeddata?.();
+        });
       },
     };
   });

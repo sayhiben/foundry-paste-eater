@@ -1,4 +1,5 @@
 const {_clipboardGetTransferFile} = require("../clipboard");
+const {compatibleFormat, textureExtension} = require("../storage/media-capabilities");
 const {
   _clipboardGetMediaKind, _clipboardGetFilenameFromUrl, _clipboardCoerceAudioFile,
   _clipboardCoercePdfFile, _clipboardCoerceMediaFile,
@@ -28,6 +29,7 @@ function _clipboardTransferChoices(transfer, {explicitAudioContext = false} = {}
 function fileChoice(file, type, explicitAudioContext) {
   const unsupported = {name: file?.name, type: file?.type || type};
   if (!file?.size) return unsupported;
+  if (textureExtension({blob: file})) return {kind: "texture", input: {blob: file}};
   const metadata = {filename: file.name, mimeType: type, explicitAudioContext};
   const pdf = _clipboardCoercePdfFile(file, metadata);
   if (pdf) return {kind: "pdf", input: {blob: pdf}};
@@ -40,6 +42,8 @@ function fileChoice(file, type, explicitAudioContext) {
 function compatible({kind, input}, {owner, context}) {
   if (!input || (input.blob && !_clipboardHasCoreFileUploadPermissions())) return false;
   const mediaKind = kind === "media" && _clipboardGetMediaKind({blob: input.blob, filename: input.blob?.name, src: input.url});
+  if (kind === "texture") return owner?.artFieldTarget && compatibleFormat(input, kind, owner.artFieldTarget);
+  if (!compatibleFormat(input, kind === "pdf" ? "PDF" : kind, kind === "media" ? owner?.artFieldTarget : null)) return false;
   if (owner?.isChatTarget) return _clipboardCanUseChatMedia();
   if (owner?.artFieldTarget) return owner.artFieldTarget.mediaKinds.includes(mediaKind);
   if (owner?.pdfFieldTarget) return kind === "pdf";

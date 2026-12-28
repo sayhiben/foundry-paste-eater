@@ -6,7 +6,8 @@ const {
   _clipboardParseSupportedUrl,
   _clipboardEnsureFilenameExtension,
 } = require("../media");
-const {validateDownload, acceptsType, rememberVerified} = require("./media-response");
+const {validateDownload, acceptsType, rememberVerified, verifyLocalFile} = require("./media-response");
+const {checkFormat} = require("./media-capabilities");
 
 function invalidResponse(expected, error, ordinaryLink = false) {
   return Object.assign(error, {
@@ -79,6 +80,7 @@ async function downloadFile(url, expected, {allowWebmAudio = false, explicitMedi
     rules.source, Math.floor(rules.memory / 2), rules.input - companionBytes, inline ? Infinity : rules.network);
   if (inline && url.length > limit * 4 / 3 + 128) throw new Error("The inline file exceeds the download limit.");
   if (!permittedSource(url)) throw new Error("Use a public HTTPS file link without private credentials or an invitation.");
+  checkFormat({url}, expected);
   const ambiguous = !explicitMedia && expected === "media" && !_clipboardGetMediaKind({src: url}) && /^https?:/i.test(url);
   if (ambiguous && !checkPage) {
     throw invalidResponse(expected, new Error("Keep this link as text or choose a direct link to supported media."), true);
@@ -111,7 +113,11 @@ async function downloadFile(url, expected, {allowWebmAudio = false, explicitMedi
       throw new Error(`Failed to download pasted ${expected} URL (${response.status}). Check the file link.`);
     }
     filename = _clipboardGetFilenameFromUrl(response.url || url);
-    declared = _clipboardNormalizeMimeType(response.headers.get("content-type"));
+    const contentType = response.headers.get("content-type");
+    declared = _clipboardNormalizeMimeType(contentType);
+    if (/^(?:audio|video)\/.*codecs\s*=/i.test(contentType) && !document.createElement("video").canPlayType(contentType)) {
+      throw new Error("Unsupported recording codec. Export WAV or WebM and try again.");
+    }
     if (_clipboardIsManifestMimeType(declared)) throw new Error("Keep this stream or feed as a link. Choose a recording to upload.");
     if (declared.startsWith("text/") || declared === "application/xhtml+xml") {
       throw invalidResponse(expected, new Error("The link returned text instead of supported media. Copy a direct file URL."), ambiguous);
@@ -125,6 +131,9 @@ async function downloadFile(url, expected, {allowWebmAudio = false, explicitMedi
   if (signal?.aborted) refuse("Attachment download canceled.");
   if (!blob.size) throw new Error("The downloaded file is empty.");
   try {
+    if (expected === "texture") {
+      return await verifyLocalFile(new File([blob], filename, {type: declared || blob.type}), expected);
+    }
     const type = await validateDownload(blob, declared, expected);
     if (!acceptsType(expected, type) && !(allowWebmAudio && type === "audio/webm")) {
       throw new Error("The downloaded file is incompatible with this target. Choose a matching file.");
@@ -132,7 +141,9 @@ async function downloadFile(url, expected, {allowWebmAudio = false, explicitMedi
     if (signal?.aborted) throw new Error("Paste canceled.");
     const data = blob.slice(0, blob.size, type);
     const name = _clipboardEnsureFilenameExtension(filename || "pasted_file", data);
-    return rememberVerified(new File([data], name, {type}));
+    const file = new File([data], name, {type});
+    checkFormat({blob: file}, type === "audio/webm" ? "audio" : expected);
+    return rememberVerified(file);
   } catch (error) {
     throw invalidResponse(expected, error);
   }
@@ -152,6 +163,7 @@ function _clipboardFetchAudioUrl(url, options) {
 
 async function _clipboardResolveImageInputBlob(input, options) {
   if (input?.blob || !input?.url) return input?.blob || null;
+  if (options?.texture) return download(input.url, "texture", {signal: input.signal});
   return _clipboardFetchImageUrl(input.url, {...options, companionBytes: input.fallbackBlob?.size, checkPage: input.checkPage, signal: input.signal, explicitMedia: Boolean(input.explicitMedia || input.fallbackBlob)});
 }
 
