@@ -33,6 +33,33 @@ const {_clipboardExecutePasteWorkflow} = require("./workflow-runner");
 const {_clipboardResolvePasteContext} = require("../context");
 
 async function _clipboardReadSceneInput(options = {}) {
+  // The Clipboard API has no abort primitive. Stop waiting for bytes on blur,
+  // manual paste, dismissal or timeout. Never time out a subsequent user choice.
+  let stop;
+  const timeoutMs = 10000;
+  const deadline = Date.now() + timeoutMs;
+  let expired = false;
+  const isExpired = () => expired || Date.now() >= deadline;
+  const canceled = new Promise(resolve => {
+    stop = () => {
+      expired = true;
+      resolve({expired: true});
+    };
+  });
+  const timer = window.setTimeout(stop, timeoutMs);
+  window.addEventListener("blur", stop);
+  try {
+    options.onStart?.(stop);
+    const read = readSceneItems({...options, isExpired});
+    const result = await Promise.race([read, canceled]);
+    return isExpired() ? {expired: true} : result;
+  } finally {
+    window.removeEventListener("blur", stop);
+    window.clearTimeout(timer);
+  }
+}
+
+async function readSceneItems(options) {
   const items = await _clipboardReadClipboardItems();
   if (!items?.length || options.isExpired?.()) return {items};
   const pdf = await _clipboardExtractPdfInput(items);

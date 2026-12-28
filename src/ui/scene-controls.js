@@ -132,16 +132,22 @@ const sceneActions = {
 async function applyPromptInput(prompt, {kind, input}, context, source) {
   const {apply, description} = sceneActions[kind];
   busyPrompts.add(prompt);
+  // The paste overlay covers Foundry dialogs, including the sound choice.
+  // Keep this prompt connected for a retry while the workflow owns focus.
+  prompt.hidden = true;
   try {
     const handled = await _clipboardExecutePasteWorkflow(() => apply(input, {context}), {respectCopiedObjects: false});
     if (handled) _clipboardCloseScenePastePrompt(prompt);
     else if (_clipboardScenePastePromptIsOpen(prompt)) {
       _clipboardSetScenePastePromptMessage(prompt, source + " did not create " + description + ". Try another file or cancel.");
-      _clipboardFocusScenePastePrompt(prompt);
     }
     return handled;
   } finally {
     busyPrompts.delete(prompt);
+    if (_clipboardScenePastePromptIsOpen(prompt)) {
+      prompt.hidden = false;
+      _clipboardFocusScenePastePrompt(prompt);
+    }
   }
 }
 
@@ -266,32 +272,18 @@ async function _clipboardTryScenePastePromptDirectRead(prompt) {
 
   if (pendingReads.has(prompt) || busyPrompts.has(prompt)) return false;
   const context = _clipboardResolvePasteContext(CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS);
-  // Clipboard reads cannot be aborted. Expire the result when a manual gesture,
-  // dismissal, timeout or focus change supersedes this one permission request.
-  let stop;
-  let expired = false;
-  const canceled = new Promise(resolve => {
-    stop = () => {
-      expired = true;
-      resolve(null);
-    };
-  });
-  const timer = window.setTimeout(stop, 10000);
-  pendingReads.set(prompt, stop);
-  window.addEventListener("blur", stop);
   _clipboardSetScenePastePromptMessage(prompt, "Checking the clipboard. You can also paste a file in the box below.");
   let result;
   try {
-    result = await Promise.race([_clipboardReadSceneInput({isExpired: () => expired}), canceled]);
+    result = await _clipboardReadSceneInput({onStart: stop => pendingReads.set(prompt, stop)});
   } catch {
     // Some clients reject read() or getType() even after advertising the format.
     result = null;
   } finally {
-    window.removeEventListener("blur", stop);
-    window.clearTimeout(timer);
     pendingReads.delete(prompt);
   }
 
+  const expired = result?.expired;
   if (!_clipboardScenePastePromptIsOpen(prompt) || busyPrompts.has(prompt) || !_clipboardCanUseScenePasteTool()) return false;
   if (expired || !result?.input) {
     _clipboardSetScenePastePromptMessage(prompt, _clipboardGetScenePastePromptFallbackMessage(result?.items));

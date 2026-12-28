@@ -1,3 +1,4 @@
+const {_clipboardReadDataTransferText} = require("../transfer-text");
 const {_clipboardGetSetting} = require("../settings/schema");
 const {_clipboardGetMediaKind} = require("../media");
 
@@ -43,9 +44,9 @@ function publicLinkAction(input) {
 // A copied share page may include an unrelated public thumbnail or even a
 // rasterized image. Decide on the original link before choosing a flavor.
 function protectedTransferLink(transfer) {
-  const plain = transfer?.getData?.("text/plain")?.trim();
+  const plain = _clipboardReadDataTransferText(transfer, "text/plain").trim();
   if (plain && !/^https?:\/\/\S+$/i.test(plain)) return null;
-  const uris = (transfer?.getData?.("text/uri-list") || "").split(/\r?\n/).filter(line => line && !line.startsWith("#"));
+  const uris = _clipboardReadDataTransferText(transfer, "text/uri-list").split(/\r?\n/).filter(line => line && !line.startsWith("#"));
   if (uris.length > 1) return null;
   for (const value of [plain, ...uris]) {
     if (/^https?:\/\/\S+$/i.test(value) && isPrivateLink(value)) return value;

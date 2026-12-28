@@ -135,6 +135,10 @@
   background: rgba(15, 10, 8, 0.72);
 }
 
+.foundry-paste-eater-scene-paste-prompt[hidden] {
+  display: none;
+}
+
 .foundry-paste-eater-scene-paste-panel {
   width: min(32rem, 100%);
   display: flex;

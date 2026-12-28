@@ -342,6 +342,52 @@ test("scene prompt upload still works when copied objects are present and falls 
   }
 });
 
+test("WI06 AU01 allows cancel and retry in the Ambient Sound dialog over manual paste", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  const previousSettings = await setModuleSettings(page, {
+    "enable-scene-paste-tool": true, "scene-paste-prompt-mode": "always",
+  });
+  let uploads = 0;
+  const track = request => {
+    if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/upload")) uploads++;
+  };
+  page.on("request", track);
+  try {
+    await setCanvasMousePosition(page, await getSafeCanvasPoint(page, 10));
+    await page.evaluate(() => canvas.tiles.activate());
+    const before = await getStateSnapshot(page);
+    await invokeSceneTool(page, "tiles", "foundry-paste-eater-paste");
+    const targetSelector = "#foundry-paste-eater-scene-paste-target";
+    const paste = () => dispatchFilePaste(page, {targetSelector, filename: "test-audio.wav", mimeType: "audio/wav"});
+    const sound = page.getByRole("button", {name: "Ambient sound", exact: true});
+    const dialog = page.locator(".dialog").filter({has: sound});
+    await expect(page.locator(targetSelector)).toBeFocused();
+    await paste();
+    await dialog.getByRole("button", {name: "Cancel", exact: true}).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator(targetSelector)).toBeFocused();
+    expect(uploads).toBe(0);
+    expect((await getStateSnapshot(page)).sounds).toEqual(before.sounds);
+
+    await paste();
+    await expect(dialog).toBeVisible();
+    await dialog.screenshot({path: testInfo.outputPath("ambient-sound.png"), animations: "disabled"});
+    await sound.click();
+    await expect(page.locator(targetSelector)).toHaveCount(0);
+    const after = await getStateSnapshot(page);
+    const added = getNewDocuments(before, after, "sounds");
+    expect(uploads).toBe(1);
+    expect(added).toHaveLength(1);
+    expect(added[0].path).toContain(run.uploadFolder);
+    expect(added[0].repeat).toBe(false);
+    for (const key of ["tiles", "tokens", "notes", "journals", "messages"]) expect(after[key]).toEqual(before[key]);
+  } finally {
+    page.off("request", track);
+    await restoreModuleSettings(page, previousSettings);
+    await cleanupClipboardRun(page, run);
+  }
+});
+
 test("scene upload tool creates media on the active tile and token layers", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
   const previousSettings = await setModuleSettings(page, {

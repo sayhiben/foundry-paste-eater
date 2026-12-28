@@ -27,6 +27,7 @@ const {
   _clipboardExtractTextFromHtml,
   _clipboardParseClipboardHtml,
 } = require("./text");
+const {_clipboardReadDataTransferText} = require("./transfer-text");
 
 async function _clipboardReadClipboardItems() {
   let clipItems;
@@ -762,27 +763,22 @@ function _clipboardExtractAudioBlobFromDataTransfer(dataTransfer, {explicitAudio
   return null;
 }
 
-function _clipboardReadDataTransferText(dataTransfer, mimeType) {
-  try {
-    return dataTransfer?.getData?.(mimeType) || "";
-  } catch {
-    return "";
-  }
-}
-
 function _clipboardIsLocalPath(text) {
   return /^[ \t]*(?:file:\/|[a-z]:[\\/]|\\\\|~?\/(?:\S+\/|\S+\.\w+\s*$))/im.test(text);
 }
 
 function _clipboardHasShellMetadata(source) {
-  return Array.from(source?.types || []).some(type => /gnome-copied-files|filepromise|filegroupdescriptor/i.test(type));
+  return Array.from(source?.types || []).some(type => /gnome-copied-files|filepromise|filegroupdescriptor/i.test(type) ||
+    (type === "Files" && !source.files?.length));
 }
 
 // Shell metadata is neither a URL to fetch nor text to publish on the scene.
 // Real files supplied alongside it remain usable through the blob extractors.
 function _clipboardTransferText(dataTransfer) {
-  const plainText = _clipboardReadDataTransferText(dataTransfer, "text/plain");
-  const uriList = _clipboardReadDataTransferText(dataTransfer, "text/uri-list");
+  const plainText = _clipboardReadDataTransferText(dataTransfer, "text/plain", null);
+  const uriList = _clipboardReadDataTransferText(dataTransfer, "text/uri-list", null);
+  // A denied source may hide a private link. Never promote its HTML preview.
+  if (plainText === null || uriList === null) return {};
   if (_clipboardIsLocalPath(plainText) || _clipboardIsLocalPath(uriList) ||
       _clipboardHasShellMetadata(dataTransfer) ||
       Array.from(dataTransfer?.items || []).some(item => item.kind === "file" && !_clipboardGetTransferFile(item))) return {};

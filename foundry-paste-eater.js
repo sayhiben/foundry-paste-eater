@@ -2536,9 +2536,24 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/transfer-text.js
+  var require_transfer_text = __commonJS({
+    "src/transfer-text.js"(exports, module) {
+      function _clipboardReadDataTransferText(dataTransfer, mimeType, deniedValue = "") {
+        try {
+          return dataTransfer?.getData?.(mimeType) || "";
+        } catch {
+          return deniedValue;
+        }
+      }
+      module.exports = { _clipboardReadDataTransferText };
+    }
+  });
+
   // src/storage/link-policy.js
   var require_link_policy = __commonJS({
     "src/storage/link-policy.js"(exports, module) {
+      var { _clipboardReadDataTransferText } = require_transfer_text();
       var { _clipboardGetSetting } = require_schema();
       var { _clipboardGetMediaKind } = require_media();
       var PRIVATE_HOST = /(?:^|\.)(?:localhost|local|internal|lan|home|onion|arpa|drive\.google\.com|docs\.google\.com|calendar\.google\.com|dropbox\.com|sharepoint\.com|onedrive\.live\.com|1drv\.ms|icloud\.com|box\.com|discord\.gg|meet\.google\.com|zoom\.us|teams\.microsoft\.com|mega\.nz|bit\.ly|t\.co|tinyurl\.com)$/i;
@@ -2571,9 +2586,9 @@ var FoundryPasteEaterRuntime = (() => {
         return mode === "approved" && approved.includes(new URL(input.url).hostname) ? "check" : "link";
       }
       function protectedTransferLink(transfer) {
-        const plain = transfer?.getData?.("text/plain")?.trim();
+        const plain = _clipboardReadDataTransferText(transfer, "text/plain").trim();
         if (plain && !/^https?:\/\/\S+$/i.test(plain)) return null;
-        const uris = (transfer?.getData?.("text/uri-list") || "").split(/\r?\n/).filter((line) => line && !line.startsWith("#"));
+        const uris = _clipboardReadDataTransferText(transfer, "text/uri-list").split(/\r?\n/).filter((line) => line && !line.startsWith("#"));
         if (uris.length > 1) return null;
         for (const value of [plain, ...uris]) {
           if (/^https?:\/\/\S+$/i.test(value) && isPrivateLink(value)) return value;
@@ -5380,6 +5395,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardExtractTextFromHtml,
         _clipboardParseClipboardHtml
       } = require_text();
+      var { _clipboardReadDataTransferText } = require_transfer_text();
       async function _clipboardReadClipboardItems() {
         let clipItems;
         try {
@@ -5980,22 +5996,16 @@ var FoundryPasteEaterRuntime = (() => {
         }
         return null;
       }
-      function _clipboardReadDataTransferText(dataTransfer, mimeType) {
-        try {
-          return dataTransfer?.getData?.(mimeType) || "";
-        } catch {
-          return "";
-        }
-      }
       function _clipboardIsLocalPath(text) {
         return /^[ \t]*(?:file:\/|[a-z]:[\\/]|\\\\|~?\/(?:\S+\/|\S+\.\w+\s*$))/im.test(text);
       }
       function _clipboardHasShellMetadata(source) {
-        return Array.from(source?.types || []).some((type) => /gnome-copied-files|filepromise|filegroupdescriptor/i.test(type));
+        return Array.from(source?.types || []).some((type) => /gnome-copied-files|filepromise|filegroupdescriptor/i.test(type) || type === "Files" && !source.files?.length);
       }
       function _clipboardTransferText(dataTransfer) {
-        const plainText = _clipboardReadDataTransferText(dataTransfer, "text/plain");
-        const uriList = _clipboardReadDataTransferText(dataTransfer, "text/uri-list");
+        const plainText = _clipboardReadDataTransferText(dataTransfer, "text/plain", null);
+        const uriList = _clipboardReadDataTransferText(dataTransfer, "text/uri-list", null);
+        if (plainText === null || uriList === null) return {};
         if (_clipboardIsLocalPath(plainText) || _clipboardIsLocalPath(uriList) || _clipboardHasShellMetadata(dataTransfer) || Array.from(dataTransfer?.items || []).some((item) => item.kind === "file" && !_clipboardGetTransferFile(item))) return {};
         return { plainText, uriList, html: _clipboardReadDataTransferText(dataTransfer, "text/html") };
       }
@@ -7096,7 +7106,7 @@ var FoundryPasteEaterRuntime = (() => {
   var require_chat_audience = __commonJS({
     "src/paste/chat-audience.js"(exports, module) {
       var { _clipboardEscapeHtml, _clipboardLog } = require_diagnostics();
-      var { _clipboardGetChatRootFromTarget } = require_clipboard();
+      var { _clipboardGetChatRootFromTarget, _clipboardReadDataTransferText } = require_clipboard();
       var { _clipboardExecutePasteWorkflow } = require_workflow_runner();
       function _clipboardResolveChatComposer(target) {
         const form = target?.closest?.("form, .chat-form, #chat-form");
@@ -7204,7 +7214,7 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function _clipboardRunChatWorkflow(target, action, event) {
         const draft = _clipboardGetChatDraft(target);
-        if (draft !== "" && event?.clipboardData?.getData("text/plain") && !event.clipboardData.files?.length) {
+        if (draft !== "" && !event?.clipboardData?.files?.length && _clipboardReadDataTransferText(event?.clipboardData, "text/plain")) {
           return;
         }
         event?.preventDefault();
@@ -9077,6 +9087,30 @@ var FoundryPasteEaterRuntime = (() => {
       var { _clipboardExecutePasteWorkflow } = require_workflow_runner();
       var { _clipboardResolvePasteContext } = require_context();
       async function _clipboardReadSceneInput(options = {}) {
+        let stop;
+        const timeoutMs = 1e4;
+        const deadline = Date.now() + timeoutMs;
+        let expired = false;
+        const isExpired = () => expired || Date.now() >= deadline;
+        const canceled = new Promise((resolve) => {
+          stop = () => {
+            expired = true;
+            resolve({ expired: true });
+          };
+        });
+        const timer = window.setTimeout(stop, timeoutMs);
+        window.addEventListener("blur", stop);
+        try {
+          options.onStart?.(stop);
+          const read = readSceneItems({ ...options, isExpired });
+          const result = await Promise.race([read, canceled]);
+          return isExpired() ? { expired: true } : result;
+        } finally {
+          window.removeEventListener("blur", stop);
+          window.clearTimeout(timer);
+        }
+      }
+      async function readSceneItems(options) {
         const items = await _clipboardReadClipboardItems();
         if (!items?.length || options.isExpired?.()) return { items };
         const pdf = await _clipboardExtractPdfInput(items);
@@ -10409,16 +10443,20 @@ var FoundryPasteEaterRuntime = (() => {
       async function applyPromptInput(prompt, { kind, input }, context, source) {
         const { apply, description } = sceneActions[kind];
         busyPrompts.add(prompt);
+        prompt.hidden = true;
         try {
           const handled = await _clipboardExecutePasteWorkflow(() => apply(input, { context }), { respectCopiedObjects: false });
           if (handled) _clipboardCloseScenePastePrompt(prompt);
           else if (_clipboardScenePastePromptIsOpen(prompt)) {
             _clipboardSetScenePastePromptMessage(prompt, source + " did not create " + description + ". Try another file or cancel.");
-            _clipboardFocusScenePastePrompt(prompt);
           }
           return handled;
         } finally {
           busyPrompts.delete(prompt);
+          if (_clipboardScenePastePromptIsOpen(prompt)) {
+            prompt.hidden = false;
+            _clipboardFocusScenePastePrompt(prompt);
+          }
         }
       }
       function _clipboardOnScenePastePromptPaste(event) {
@@ -10531,28 +10569,16 @@ var FoundryPasteEaterRuntime = (() => {
         }
         if (pendingReads.has(prompt) || busyPrompts.has(prompt)) return false;
         const context = _clipboardResolvePasteContext(CLIPBOARD_IMAGE_SCENE_ACTION_CONTEXT_OPTIONS);
-        let stop;
-        let expired = false;
-        const canceled = new Promise((resolve) => {
-          stop = () => {
-            expired = true;
-            resolve(null);
-          };
-        });
-        const timer = window.setTimeout(stop, 1e4);
-        pendingReads.set(prompt, stop);
-        window.addEventListener("blur", stop);
         _clipboardSetScenePastePromptMessage(prompt, "Checking the clipboard. You can also paste a file in the box below.");
         let result;
         try {
-          result = await Promise.race([_clipboardReadSceneInput({ isExpired: () => expired }), canceled]);
+          result = await _clipboardReadSceneInput({ onStart: (stop) => pendingReads.set(prompt, stop) });
         } catch {
           result = null;
         } finally {
-          window.removeEventListener("blur", stop);
-          window.clearTimeout(timer);
           pendingReads.delete(prompt);
         }
+        const expired = result?.expired;
         if (!_clipboardScenePastePromptIsOpen(prompt) || busyPrompts.has(prompt) || !_clipboardCanUseScenePasteTool()) return false;
         if (expired || !result?.input) {
           _clipboardSetScenePastePromptMessage(prompt, _clipboardGetScenePastePromptFallbackMessage(result?.items));
