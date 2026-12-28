@@ -63,6 +63,24 @@ function _clipboardCanIncludeLinkedToken(scene, token) {
   return _clipboardCanUserModifyDocument(token);
 }
 
+function _clipboardCanUpdateArtActor(actor) {
+  return actor?.id && game.actors.get(actor.id) === actor &&
+    (game.user?.isGM || actor.visible !== false) && _clipboardCanUserModifyDocument(actor);
+}
+
+function _clipboardCanUpdateLinkedBatch(eligibility, scene, tokens) {
+  if (canvas.scene !== eligibility.currentScene || !_clipboardGetAllScenesForLinkedTokenUpdates().includes(scene)) return false;
+  for (const [id, {token, actorId}] of tokens) {
+    const current = scene.getEmbeddedDocument
+      ? scene.getEmbeddedDocument("Token", id)
+      : scene.tokens?.contents?.find(doc => doc.id === id);
+    if (current !== token || !token.actorLink || token.actorId !== actorId ||
+        !_clipboardCanIncludeLinkedToken(scene, token) ||
+        !_clipboardCanUpdateArtActor(eligibility.actors.find(actor => actor.id === actorId))) return false;
+  }
+  return true;
+}
+
 function _clipboardPlanLinkedTokens(selected, actorIds) {
   const byScene = new Map();
   const include = (scene, token) => {
@@ -122,8 +140,7 @@ function _clipboardGetTokenActorArtEligibility(replacementTarget, {mediaKind = "
   for (const document of replacementTarget.documents) {
     const actor = document?.actor || null;
     const actorId = actor?.id;
-    if (!document?.actorLink || !actorId || document.actorId !== actorId || game.actors.get(actorId) !== actor ||
-        (!game.user?.isGM && actor.visible === false) || !_clipboardCanUserModifyDocument(actor, "update")) {
+    if (!document?.actorLink || document.actorId !== actorId || !_clipboardCanUpdateArtActor(actor)) {
       return {
         eligible: false,
         reason: "Actor portrait + linked token art requires every selected token to be linked to a base Actor you can update.",
@@ -186,6 +203,8 @@ function _clipboardCanCreateDocument(documentName) {
 module.exports = {
   _clipboardCanUserModifyDocument,
   _clipboardCanReplaceDocument,
+  _clipboardCanUpdateArtActor,
+  _clipboardCanUpdateLinkedBatch,
   _clipboardGetAllScenesForLinkedTokenUpdates,
   _clipboardGetTokenActorArtEligibility,
   _clipboardRecheckTokenActorArtScope,

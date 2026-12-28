@@ -305,7 +305,7 @@ async function _clipboardHandleCanvasPdfInput(pdfInput, options = {}) {
 
     if (selectedNoteDocuments.length) {
       return await _clipboardApplyJournalSelection(selectedNoteDocuments, guard,
-        (document, writtenPages) => _clipboardAppendPdfPageToSceneNote(document, pdfData, writtenPages),
+        (document, writtenPages, beforePin) => _clipboardAppendPdfPageToSceneNote(document, pdfData, writtenPages, beforePin),
         {uploaded: !pdfData.external, beforeWrite: checkSelection});
     }
 

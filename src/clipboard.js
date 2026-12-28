@@ -263,6 +263,7 @@ function _clipboardGetUrlBackedImageInputCandidate(
     return {
       imageInput: {
         url: htmlUrl,
+        explicitMedia: true,
         text: fallbackText || htmlUrl,
       },
       message: htmlMessage,
