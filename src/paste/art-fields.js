@@ -88,6 +88,7 @@ async function _clipboardHandleArtFieldImageInput(imageInput, target) {
     }
     let blob = await _clipboardResolveImageInputBlob(imageInput, {texture});
     if (!blob) return false;
+    if (imageInput.actionForBlob?.(blob) === "native") return false;
 
     mediaKind = _clipboardGetMediaKind({blob, filename: blob.name});
     _clipboardCheckArtField(artFieldTarget, mediaKind, blob);
@@ -123,7 +124,7 @@ async function _clipboardHandleArtFieldImageInput(imageInput, target) {
         error: _clipboardSerializeError(error),
       });
 
-      return _clipboardHandleArtFieldImageInput({blob: imageInput.fallbackBlob}, artFieldTarget);
+      return _clipboardHandleArtFieldImageInput({blob: imageInput.fallbackBlob, actionForBlob: imageInput.actionForBlob}, artFieldTarget);
     }
 
     if (artFieldTarget.fieldName === "src" ||

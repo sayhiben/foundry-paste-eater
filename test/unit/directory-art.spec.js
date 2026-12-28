@@ -1,3 +1,4 @@
+import {readFileSync} from "node:fs";
 import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
 import {loadRuntime} from "./runtime-env.js";
 import {createDataTransfer, flush, withMockImage, withMockVideo, withRejectingImage} from "./spec-helpers.js";
@@ -8,7 +9,8 @@ describe("DI01–07 FILE03 FILE07 directory artwork", () => {
   const create = () => dialog().querySelector("footer button:last-child");
   const paste = (name = "art.png", type = "image/png", data = {}) => {
     const event = new Event("paste", {bubbles: true, cancelable: true});
-    const files = [new File(["bytes"], name, {type})];
+    const bytes = name === "test-token.svg" ? readFileSync("test/assets/test-token.svg") : "bytes";
+    const files = [new File([bytes], name, {type})];
     Object.defineProperty(event, "clipboardData", {value: createDataTransfer({files, data})});
     dialog().querySelector("textarea").dispatchEvent(event);
   };
@@ -39,6 +41,44 @@ describe("DI01–07 FILE03 FILE07 directory artwork", () => {
   afterEach(() => {
     delete window.HTMLDialogElement.prototype.showModal;
     delete window.HTMLDialogElement.prototype.close;
+  });
+
+  it.each(["Scene", "Actor", "Item"])("FILE06 permits cancellation and retry of %s SVG drafts", async name => {
+    cls.TYPES = ["a"];
+    const action = render(name);
+    const setMode = mode => game.settings.set("foundry-paste-eater", "svg-upload-mode", mode);
+    await setMode("ask");
+    action.click();
+    paste("test-token.svg", "image/svg+xml");
+    expect(dialog().textContent).toContain("Export a PNG");
+    expect(create().disabled).toBe(true);
+    expect(dialog().dispatchEvent(new Event("cancel", {cancelable: true}))).toBe(true);
+    dialog().querySelector("button").click();
+    expect(dialog()).toBeNull();
+    expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+    expect(cls.create).not.toHaveBeenCalled();
+
+    await setMode("svg");
+    action.click();
+    paste("test-token.svg", "image/svg+xml");
+    await vi.waitFor(() => expect(create().disabled).toBe(false));
+    await setMode("ask");
+    create().click();
+    await flush();
+    expect(env.dialogInstances).toHaveLength(0);
+    expect(dialog().textContent).toContain("Export a PNG");
+    expect(dialog().querySelector("button").disabled).toBe(false);
+    expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+    expect(cls.create).not.toHaveBeenCalled();
+
+    await setMode("svg");
+    paste("test-token.svg", "image/svg+xml");
+    await vi.waitFor(() => expect(create().disabled).toBe(false));
+    create().click();
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(env.MockFilePicker.upload).toHaveBeenCalledTimes(1);
+    expect(cls.create).toHaveBeenCalledTimes(1);
+    expect(env.dialogInstances).toHaveLength(0);
   });
 
   it("requires an explicit Actor type when no configured default is valid", async () => {

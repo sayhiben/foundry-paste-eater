@@ -65,6 +65,8 @@ When several layers have selections, artwork favors the active type, then the re
 
 Use **Add from clipboard** beside **Add Page** or a Journal category for a new page. The same clipboard icon beside a Journal directory or folder creation button starts a new entry there. Review the destination, page name and readers before creating it. Existing pages and permissions stay as they are. File access still depends on storage permissions.
 
+If **SVG upload format** is **Ask each time**, a creation draft keeps Cancel available and asks for a PNG. To retry with the SVG, have the GM select **Keep SVG** or **Transparent PNG**, then paste again.
+
 Paste text, a link, or one local file in the review window. Rich text becomes plain paragraphs. A web address stays a link. Images, videos and PDFs get their own page types. Audio gets a text page with an **Open audio** link. Cancel before creation to skip uploads.
 
 **Inside a text page**, paste one local PDF, audio recording or video in a paragraph to add a labeled link at the caret. The link replaces a text selection within that paragraph. Use Undo to remove it. The stored file remains. Foundry still handles images, URLs and formatted text. The same action works in standard editable ProseMirror descriptions on recognized sheets. If the editor changes during upload, check the file browser before retrying.
@@ -222,7 +224,7 @@ If a chat import fails, the original link returns to the unchanged editor. If yo
 
 ## GM setup
 
-In **Paste defaults → Review rules**, search for a target such as *Empty canvas*. Set **audio** to **Ambient loop** to skip the question for new sounds. Selected sound replacement still asks. Target defaults apply to every supported kind unless a media row overrides them. **Reset** removes the row's override. **Use native paste** leaves the gesture to Foundry or the browser. **Standard routing** keeps the existing behavior.
+In **Paste defaults → Review rules**, search for a target such as *Empty canvas*. Set **audio** to **Ambient loop** to skip the question for new sounds. Selected sound replacement still asks. Target defaults apply to every supported kind unless a media row overrides them. **Reset** removes the row's override. **Use native paste** leaves the gesture to Foundry or the browser. Ordinary canvas links follow the text rule. If a download turns out to be a type set to native, the module stops before uploading and keeps a chat link editable. **Standard routing** keeps the existing behavior.
 
 **Preview recommended** shows the changes before saving. It prefers scene-only Token images, quiet chat audio cards and non-looping new sounds. Until saved, existing world choices and prompts continue to apply. Permissions, native editing, draft and recipient checks, the client bypass and explicit commands keep their own rules.
 

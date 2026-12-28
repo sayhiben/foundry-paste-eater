@@ -4,6 +4,18 @@
 
 **Baseline on 28 December 2026.** Windows host, Foundry VTT 14.371, Universal Tabletop 1.2.1, GM account, local build of Paste Eater 1.4.2. Record newer results alongside their versions. Count a native check only for the exact producer, gesture, target, role and device tested. Keep failures and blocked cases visible. A blank platform history means pending.
 
+## Review fixes for paste rules and SVG drafts
+
+**28 December 2026 · Windows · Chrome 159.0.8154.113 · Foundry 14.371 · Universal Tabletop System 1.2.1.** One Playwright worker used a GM in the disposable world with User Data. The browser loaded the candidate JavaScript and CSS locally. Paste events were synthetic. The checks below cover five distinct cases. They do not verify a physical clipboard gesture.
+
+| Review | Build | Observed result |
+| --- | --- | --- |
+| [#92](https://github.com/sayhiben/foundry-paste-eater/pull/92) · CA05, CH01, URL02 | `c867de8` and combined | A canvas article URL with native text enabled left the paste event alone. In empty public chat a fixture served WebM at a PNG URL. The video rule kept the URL editable after one request, with zero uploads, messages or scene changes. Unit tests also checked extensionless video markup, CSV links, fallback images, focused fields and explicit scene reads. |
+| [#100](https://github.com/sayhiben/foundry-paste-eater/pull/100) · JO01, FILE06 | `7f14a26` and combined | The [Journal draft](review/draft-svg.png) showed PNG and SVG options in its guidance. Escape closed the draft without uploading or creating a Journal. Switching back to Ask before submission kept Cancel usable. After setting Keep SVG, pasting again in the same draft created one Journal with one upload. |
+| [#101](https://github.com/sayhiben/foundry-paste-eater/pull/101) · DI01–03, FILE06 | Combined | Repeated the cancellation, setting change and retry for Scene, Actor and Item drafts. Each stopped twice without a write, then uploaded once and created one document pointing to that upload. |
+
+The combined build merged the fixes from `7f14a26` into `9ef1199`. Its runtime SHA-256 starts with `07c82e1cde28`. All 1,405 unit tests in 41 files passed, along with lint, type checking, bundle parity and inventory validation. The original checks follow.
+
 ## Paste defaults and document targets
 
 **28 December 2026 · Windows · Chrome 159.0.8154.113 · Foundry 14.371 · Universal Tabletop System 1.2.1.** A single Playwright worker delivered synthetic paste events to the disposable world. The local harness served the candidate JavaScript and CSS in the test browser. Foundry handled the sheets, documents, permissions and uploads. The GM used User Data unless specified. The Player check used a second login.
