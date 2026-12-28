@@ -5,6 +5,7 @@ const {_clipboardCollectMediaAuditReport} = require("./media-audit");
 
 function _clipboardCreateRuntimeApi() {
   return Object.freeze({
+    registerPasteTarget: require("../ui/target-registry").registerPasteTarget,
     getReadinessReport: () => _clipboardGetReadinessReport(),
     collectSupportBundle: () => _clipboardCollectSupportBundle(),
     collectMediaAuditReport: () => _clipboardCollectMediaAuditReport(),
