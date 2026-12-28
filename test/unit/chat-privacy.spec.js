@@ -67,6 +67,41 @@ describe("chat attachment privacy", () => {
     expect(JSON.stringify(api._clipboardGetLogHistory())).not.toContain("private-query");
   });
 
+  it.each([
+    "www.reddit.com/comments/thread/id/comment", "redd.it/short", "reddit.com/gallery/12",
+    "v.redd.it/clip/DASH_720.mp4", "i.redd.it/photo.png", "x.com/me/status/23",
+    "bsky.app/profile/author/post/id", "independent.example/@author/42",
+    "social.example/users/name/statuses/42", "threads.net/@me/post/id",
+    "www.facebook.com/posts/id", "instagram.com/reel/example", "www.tiktok.com/@x/video/42",
+    "pin.it/short", "www.linkedin.com/posts/123", "workspace.slack.com/archives/12",
+    "cdn.discordapp.com/attachments/file.png", "discord.com/channels/12/42",
+  ])("URL06 URL07 preserve %s over public previews even on approved hosts", async path => {
+    const url = "https://" + path;
+    env.settingsValues.set("foundry-paste-eater.public-link-checks", "approved");
+    env.settingsValues.set("foundry-paste-eater.public-link-hosts", new URL(url).hostname);
+    paste({data: {"text/plain": url, "text/html": '<a href="' + url + '"><img src="https://example.org/image.png"></a>'}, files: [image()]});
+    await flush();
+    expect(editor.textContent).toBe(url);
+    expectNoPublication();
+    expect(confirmSend).not.toHaveBeenCalled();
+  });
+
+  it("keeps HTML-only post links, defers captions and never publishes a companion image on canvas", async () => {
+    const url = "https://reddit.com/gallery/42";
+    const html = '<a href="' + url + '"><img src="https://example.org/1.png"></a>';
+    paste({data: {"text/html": html}, files: [image()]});
+    await flush();
+    expect(editor.textContent).toBe(url);
+    editor.textContent = "/w A ";
+    expect(paste({data: {"text/plain": url}}).preventDefault).not.toHaveBeenCalled();
+    editor.textContent = "";
+    expect(paste({data: {"text/plain": "See " + url, "text/html": html}}).preventDefault).not.toHaveBeenCalled();
+    const gameRoot = document.querySelector(".game");
+    expect(paste({data: {"text/uri-list": "# comment\n" + url}, files: [image()]}, gameRoot).preventDefault).not.toHaveBeenCalled();
+    await flush();
+    expectNoPublication();
+  });
+
   it("keeps the original invitation instead of its public thumbnail", async () => {
     const url = "https://discord.gg/secret-code";
     paste({data: {"text/plain": url, "text/html": '<a href="' + url + '"><img src="https://example.org/a.png"></a>'}, files: [image()]});

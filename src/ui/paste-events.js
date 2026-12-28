@@ -329,7 +329,7 @@ function _clipboardOnPaste(event) {
   const {isPrivateLink, protectedTransferLink} = require("../storage/link-policy");
   const protectedUrl = protectedTransferLink(event.clipboardData);
   if (protectedUrl) {
-    if (!isChatTarget || !_clipboardCanUseChatMedia() || _clipboardHasPasteConflict({respectCopiedObjects: false})) return;
+    if (protectedUrl === true || !isChatTarget || !_clipboardCanUseChatMedia() || _clipboardHasPasteConflict({respectCopiedObjects: false})) return;
     if (_clipboardGetChatDraft(target) !== "") return;
     void _clipboardRunChatWorkflow(target, audience =>
       _clipboardHandleChatImageInputWithTextFallback({url: protectedUrl}, target, audience), event);

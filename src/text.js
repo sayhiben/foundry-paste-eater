@@ -14,13 +14,7 @@ function _clipboardEscapeHtml(text) {
   return foundry.utils.escapeHTML(text || "");
 }
 
-function _clipboardParseClipboardHtml(html) {
-  // Template contents stay inert, including linked images and embedded frames.
-  const template = document.createElement("template");
-  template.innerHTML = html;
-  for (const node of template.content.querySelectorAll("script, style, noscript, title")) node.remove();
-  return template.content;
-}
+const {_clipboardParseClipboardHtml} = require("./transfer-text");
 
 function _clipboardExtractTextFromHtml(html) {
   if (!html?.trim()) return "";

@@ -152,6 +152,8 @@ Direct clipboard access can require HTTPS or localhost and browser permission. T
 
 Foundry, the browser and the clipboard source determine what can actually be decoded. If several pasted files fit the target, choose one by name and type or cancel before upload. Chat drops use the same choice. One compatible file goes straight to the usual workflow. A browser image with alternate formats counts once. Some browsers expose only the first file. To pick a specific file in that case, use the upload button.
 
+Social posts and private channels stay links, even on approved hosts. Paste Eater keeps a Reddit comment or gallery URL intact and skips companion thumbnails, embedded players and outbound stories. It recognizes common federated post paths. Use native paste for other sites when in doubt.
+
 Ordinary page links follow text handling. In **Public chat web links**, GMs can opt into **Ask before checking** or **Check approved hosts** for an empty public editor. List exact HTTPS hostnames in **Approved public link hosts**. A successful check posts a compatible image or video. A page stays editable. No provider or preview service is used.
 
 Paste Eater skips requests for private messages, drafts, recognized shares, invites, signed links and local destinations. It accepts direct public HTTPS files and same-origin Foundry static assets, rejects redirects and omits credentials and referrers. Use a local file if the address needs sign-in or redirects. Public link checks read up to 8 MiB, inline data up to 16 MiB and direct transfers up to 64 MiB, with a 30-second transfer timeout.

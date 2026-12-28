@@ -80,6 +80,7 @@ async function readSceneItems(options) {
     }}];
     try {
       const data = {
+        "text/html": await _clipboardReadClipboardText(group, "text/html"),
         "text/plain": await _clipboardReadClipboardText(group, "text/plain"),
         "text/uri-list": await _clipboardReadClipboardText(group, "text/uri-list"),
       };
