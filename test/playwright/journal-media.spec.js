@@ -28,6 +28,52 @@ async function countUploads(page, folder) {
     (await foundry.applications.apps.FilePicker.implementation.browse("data", folder)).files.length, folder);
 }
 
+test("JO02 FILE08 review and append a silent link in the second Journal category", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  let journalId;
+  try {
+    const {id, category, sheet, readers} = await page.evaluate(async name => {
+      const entry = await foundry.documents.JournalEntry.create({name, categories: [
+        {name: "Locations", sort: 100}, {name: "Witnesses", sort: 200},
+      ], pages: [{name: "First", type: "text", sort: 100}]});
+      await entry.sheet.render(true);
+      return {id: entry.id, category: entry.categories.find(c => c.name === "Witnesses").id,
+        sheet: entry.sheet.id, readers: entry.ownership};
+    }, "Expedition notes");
+    journalId = id;
+    const before = await getStateSnapshot(page);
+    const action = page.locator(`[id="${sheet}"] [data-category-id="${category}"] button[data-paste-create]`);
+    const dialog = page.locator("dialog.document-draft");
+    const pages = () => page.evaluate(id => game.journal.get(id).pages.contents.map(p => ({
+      name: p.name, type: p.type, category: p.category, content: p.text.content || "", sort: p.sort,
+    })), id);
+    for (const save of [false, true]) {
+      await action.click();
+      await expect(dialog).toContainText("Witnesses");
+      await dialog.locator("input").fill("Witness statement");
+      await dialog.locator("textarea").focus();
+      await dispatchFilePaste(page, {targetSelector: "dialog.document-draft textarea", filename: "test-audio.wav", mimeType: "audio/wav"});
+      if (save && process.env.PE_CAPTURE) await dialog.screenshot({path: "docs/review/target-25.png"});
+      expect(await pages()).toHaveLength(1);
+      await dialog.getByRole("button", {name: save ? "Add page" : "Cancel"}).click();
+      await expect(dialog).toHaveCount(0);
+    }
+    await expect.poll(pages).toHaveLength(2);
+    const added = (await pages()).find(p => p.name === "Witness statement");
+    expect(added).toMatchObject({type: "text", category, content: expect.stringContaining("Open audio")});
+    expect(added.sort).toBeGreaterThan(100);
+    expect(added.content).not.toContain("autoplay");
+    expect(await page.evaluate(id => game.journal.get(id).ownership, id)).toEqual(readers);
+    expect(await countUploads(page, run.uploadFolder)).toBe(1);
+    await page.evaluate(id => game.journal.get(id).sheet.close(), id);
+    const after = await getStateSnapshot(page);
+    for (const key of ["notes", "tiles", "tokens", "journals", "messages"]) expect(after[key]).toHaveLength(before[key].length);
+  } finally {
+    if (journalId) await page.evaluate(id => game.journal.get(id)?.delete(), journalId);
+    await cleanupClipboardRun(page, run);
+  }
+});
+
 test("ED02 JO04 FILE07 FILE08 FILE10 insert and undo one link at a Journal caret", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
   try {
