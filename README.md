@@ -156,6 +156,12 @@ For a turn marker, choose **Custom** and paste into the marker source. Save the 
 
 In Foundry 14, Scene configuration shows the viewed Level for the open Scene and the initial Level otherwise. Open a specific Level to edit its own artwork. Use the texture picker in the configuration sheet, even if a different Tile is selected. GIF textures use a still PNG. Paste a self-contained 2D BASIS or KTX2 file into a Scene, Level or Tile texture picker only when Foundry offers the format and the client can decode it. Use PNG for a Token, portrait or unsupported client.
 
+## Paste a document reference
+
+Use the clipboard button beside a Scene's Journal or Playlist selector, a Note's Journal selector, or a User's character selector. Paste one UUID or Foundry document link into the box. For pages and tracks, select the parent first. A relative page link such as `.JournalEntryPage.<id>` uses the selected Journal. Check the selection, then save the form. Escape dismisses the box.
+
+For a document-type RollTable result, or a Region behavior that takes a destination, Active Effect or Macro, paste into the empty document tag input. The referenced document must be readable. Paste Eater stages the reference without running a Macro, importing a pack entry, playing audio or triggering a behavior. Chat, rich text, code, formulas and the hotbar keep native paste.
+
 ## Paste into the File Picker
 
 In a writable Foundry 14 File Picker, open the destination folder. Click inside the file list or tab to it, then paste a file. Choose one if several fit. Paste Eater uploads to that folder and selects the result. **Select File** and your form's **Save** stay separate. Search, path text, folder choosers and read-only sources keep their usual behavior.
