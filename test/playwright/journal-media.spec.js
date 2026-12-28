@@ -28,6 +28,47 @@ async function countUploads(page, folder) {
     (await foundry.applications.apps.FilePicker.implementation.browse("data", folder)).files.length, folder);
 }
 
+test("ED02 JO04 FILE07 FILE08 FILE10 insert and undo one link at a Journal caret", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  try {
+    const entryId = await page.evaluate(async name => {
+      const entry = await foundry.documents.JournalEntry.create({name, pages: [
+        {name: "Dispatch", type: "text", text: {content: "<p>Open the briefing here. </p>"}},
+      ]});
+      return entry.id;
+    }, run.prefix);
+    const before = await getStateSnapshot(page);
+    const sheet = await sheetSelector(page, entryId, "text");
+    const targetSelector = sheet + " prose-mirror .ProseMirror";
+    const editor = page.locator(targetSelector);
+    for (const [filename, mimeType, label] of [
+      ["test-audio.wav", "audio/wav", "Open audio"], ["test-video.webm", "video/webm", "Open video"],
+      ["test-document.pdf", "application/pdf", "Open PDF"],
+    ]) {
+      await editor.focus();
+      await editor.press("End");
+      await dispatchFilePaste(page, {targetSelector, filename, mimeType});
+      await expect(editor.locator("a")).toHaveText(label);
+      expect(await editor.locator("a").getAttribute("href")).toContain(run.uploadFolder);
+      if (label === "Open PDF") break;
+      await editor.press("ControlOrMeta+z");
+      await expect(editor.locator("a")).toHaveCount(0);
+    }
+    if (process.env.PE_CAPTURE) await editor.locator("p").first().screenshot({path: "docs/review/target-23.png"});
+    await page.locator(sheet + ' button[type="submit"]').click();
+    await expect.poll(() => page.evaluate(id => game.journal.get(id).pages.contents[0].text.content, entryId)).toContain("Open PDF");
+    await closeSheet(page, entryId, "text");
+    const reopened = await sheetSelector(page, entryId, "text");
+    await expect(page.locator(reopened + " prose-mirror .ProseMirror a")).toHaveText("Open PDF");
+    await closeSheet(page, entryId, "text");
+    expect(await countUploads(page, run.uploadFolder)).toBe(3);
+    const after = await getStateSnapshot(page);
+    for (const key of ["notes", "tiles", "tokens", "journals", "messages"]) expect(after[key]).toHaveLength(before[key].length);
+  } finally {
+    await cleanupClipboardRun(page, run);
+  }
+});
+
 test("JO05 JO06 stage original GIF and WebM in their own pickers until Save", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
   try {
