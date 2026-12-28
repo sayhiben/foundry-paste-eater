@@ -773,3 +773,49 @@ test("ADM02 refuses a large response and an oversized final file before upload",
     await cleanupClipboardRun(page, run);
   }
 });
+
+test("ADM02 WI06 counts the scene clipboard HTML and its PNG download together", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  const url = "https://media.example.test/map.png";
+  const html = '<img src="' + url + '">';
+  const body = require("node:fs").readFileSync(getFixturePath("test-token.png"));
+  const input = Buffer.byteLength(html) + body.length;
+  const previous = await setModuleSettings(page, {
+    "enable-scene-paste-tool": true,
+    "scene-paste-prompt-mode": "never",
+    "default-empty-canvas-target": "tile",
+    "attachment-limits": JSON.stringify({input: input - 1}),
+  });
+  let reads = 0;
+  let uploads = 0;
+  const observe = request => {
+    if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/upload")) uploads++;
+  };
+  page.on("request", observe);
+  try {
+    await page.route(url, route => {
+      reads++;
+      return route.fulfill({contentType: "image/png", headers: {"Access-Control-Allow-Origin": "*"}, body});
+    });
+    await page.evaluate(() => canvas.tiles.activate());
+    await stubClipboardRead(page, [{html}]);
+    const before = await getStateSnapshot(page);
+    await invokeSceneTool(page, "tiles", "foundry-paste-eater-paste");
+    await expect(page.locator("#notifications")).toContainText("combined input limit");
+    expect([reads, uploads]).toEqual([1, 0]);
+    expect(await getStateSnapshot(page)).toEqual(before);
+
+    await setModuleSettings(page, {"attachment-limits": JSON.stringify({input})});
+    await invokeSceneTool(page, "tiles", "foundry-paste-eater-paste");
+    await expect.poll(async () => (await getStateSnapshot(page)).tiles.length).toBe(before.tiles.length + 1);
+    const [tile] = getNewDocuments(before, await getStateSnapshot(page), "tiles");
+    expect(tile.textureSrc).toContain(run.uploadFolder);
+    expect([reads, uploads]).toEqual([2, 1]);
+  } finally {
+    page.off("request", observe);
+    await page.unroute(url);
+    await restoreClipboardRead(page);
+    await restoreModuleSettings(page, previous);
+    await cleanupClipboardRun(page, run);
+  }
+});

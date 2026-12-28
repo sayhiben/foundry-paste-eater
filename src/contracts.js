@@ -9,6 +9,7 @@
  * @property {Blob | File | null} [blob]
  * @property {string | null} [url]
  * @property {Blob | File | null} [fallbackBlob]
+ * @property {number} [companionBytes] Bytes read from this clipboard gesture, including any fallback blob.
  */
 
 /**
