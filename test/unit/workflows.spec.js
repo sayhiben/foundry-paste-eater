@@ -1,7 +1,7 @@
 import {beforeEach, describe, expect, it, vi} from "vitest";
 
 import {loadRuntime} from "./runtime-env.js";
-import {createClipboardItem, withMockImage, withMockVideo, withRejectingImage} from "./spec-helpers.js";
+import {createClipboardItem, createDataTransfer, flush, withMockImage, withMockVideo, withRejectingImage} from "./spec-helpers.js";
 
 describe("paste and handler workflows", () => {
   let env;
@@ -139,6 +139,60 @@ describe("paste and handler workflows", () => {
       expect(globalThis.canvas.scene.updateEmbeddedDocuments).not.toHaveBeenCalled();
       expect(otherScene.updateEmbeddedDocuments).not.toHaveBeenCalled();
       expect(actor.update).not.toHaveBeenCalled();
+    });
+
+    it.each(["relinked", "unlinked", "replaced", "denied"])("stops before a changed batch after the Actor write (%s)", async change => {
+      const {actor, otherScene, token, paste} = setupLinkedScene();
+      globalThis.game.user.isGM = false;
+      globalThis.game.user.role = globalThis.CONST.USER_ROLES.PLAYER;
+      const scene = globalThis.canvas.scene;
+      const extra = scene.tokens.get("extra");
+      extra.texture.src = "original.png";
+      const update = actor.update.getMockImplementation();
+      actor.update.mockImplementationOnce(async data => {
+        await update(data);
+        if (change === "relinked") {
+          extra.actor = env.createActor({id: "other"});
+          extra.actorId = extra.actor.id;
+        }
+        if (change === "unlinked") extra.actorLink = false;
+        if (change === "replaced") scene.tokens.contents[2] = token("extra").document;
+        if (change === "denied") extra.canUserModify = () => false;
+      });
+      const restore = withMockImage();
+      try {
+        const pending = paste();
+        env.dialogInstances.at(-1).data.buttons.actorArt.callback();
+        await expect(pending).rejects.toThrow(/scope changed.*1 Actor.*0 Token/);
+      } finally {
+        restore();
+      }
+      expect(actor.img).toContain("portrait-");
+      expect(extra.texture.src).toBe("original.png");
+      expect(scene.updateEmbeddedDocuments).not.toHaveBeenCalled();
+      expect(otherScene.updateEmbeddedDocuments).not.toHaveBeenCalled();
+    });
+
+    it("excludes newly linked Tokens and rechecks the next scene after each batch", async () => {
+      const {actor, otherScene, token, paste} = setupLinkedScene();
+      const scene = globalThis.canvas.scene;
+      const added = token("new").document;
+      actor.update.mockImplementationOnce(async () => scene.tokens.contents.push(added));
+      const update = scene.updateEmbeddedDocuments.getMockImplementation();
+      scene.updateEmbeddedDocuments.mockImplementationOnce(async (...args) => {
+        await update(...args);
+        otherScene.tokens.contents[0].locked = true;
+      });
+      const restore = withMockImage();
+      try {
+        const pending = paste();
+        env.dialogInstances.at(-1).data.buttons.actorArt.callback();
+        await expect(pending).rejects.toThrow(/scope changed.*1 Actor.*3 Tokens/);
+      } finally {
+        restore();
+      }
+      expect(added.update).not.toHaveBeenCalled();
+      expect(otherScene.updateEmbeddedDocuments).not.toHaveBeenCalled();
     });
 
     it.each(["scene", "actor"])("never previews inaccessible %s data and refuses strict Actor mode", async hidden => {
@@ -510,6 +564,7 @@ describe("paste and handler workflows", () => {
         actorLink: true,
         canUserModify: () => true,
       });
+      globalThis.canvas.scene.tokens.contents = [token.document];
       globalThis.canvas.tokens.controlled = [token];
       globalThis.canvas.activeLayer = globalThis.canvas.tokens;
 
@@ -575,6 +630,7 @@ describe("paste and handler workflows", () => {
         actorLink: true,
         canUserModify: () => true,
       });
+      globalThis.canvas.scene.tokens.contents = [token.document];
       globalThis.canvas.tokens.controlled = [token];
       globalThis.canvas.activeLayer = globalThis.canvas.tokens;
 
@@ -1168,6 +1224,25 @@ describe("paste and handler workflows", () => {
       expect(env.MockFilePicker.upload).toHaveBeenCalledTimes(1);
       expect(note.document).toMatchObject({x: 11, y: 15, texture: {src: expect.stringContaining("icon-")}});
       expect(globalThis.canvas.scene.createEmbeddedDocuments).not.toHaveBeenCalled();
+    });
+
+    it.each(["text/plain", "text/uri-list"])("keeps a %s page link on the map without file access (CA05, URL01)", async format => {
+      Object.assign(game.user, {isGM: false, role: 1, hasPermission: vi.fn(() => true)});
+      env.settingsValues.set("core.permissions", {FILES_BROWSE: [1], FILES_UPLOAD: []});
+      const target = document.querySelector(".game");
+      for (const data of [
+        {[format]: "https://example.org/file.txt"},
+        {[format]: "https://example.org/image.png"},
+        {"text/html": '<img src="https://example.org/download?id=123">'},
+      ]) {
+        api._clipboardOnPaste({target, clipboardData: createDataTransfer({data}), preventDefault: vi.fn(), stopPropagation: vi.fn()});
+        await flush();
+      }
+      expect(foundry.documents.JournalEntry.create).toHaveBeenCalledOnce();
+      expect(game.journal.contents[0].pages.contents[0].text.content).toContain("example.org/file.txt");
+      expect(canvas.scene.createEmbeddedDocuments).toHaveBeenCalledExactlyOnceWith("Note", expect.any(Array));
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
     });
 
     it("stops a denied role, a locked Tile and a read-only Token before downloading", async () => {

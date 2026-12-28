@@ -1,6 +1,10 @@
 const {_clipboardDescribeReplacementTarget, _clipboardLog} = require("../diagnostics");
 const {_clipboardGetTileVideoData} = require("../media");
-const {_clipboardRecheckTokenActorArtScope} = require("./eligibility");
+const {
+  _clipboardCanUpdateArtActor,
+  _clipboardCanUpdateLinkedBatch,
+  _clipboardRecheckTokenActorArtScope,
+} = require("./eligibility");
 
 async function _clipboardReplaceControlledTokenActorArt(path, replacementTarget, options = {}) {
   const eligibility = _clipboardRecheckTokenActorArtScope(replacementTarget, options.eligibility);
@@ -10,17 +14,30 @@ async function _clipboardReplaceControlledTokenActorArt(path, replacementTarget,
     path,
   });
 
-  for (const actor of eligibility.actors) {
-    await actor.update({
-      img: path,
-      "prototypeToken.texture.src": path,
-    });
-  }
+  let actorsUpdated = 0;
+  let tokensUpdated = 0;
+  const changed = () => new Error("The linked Actor or Token scope changed. Check the selection before trying again.");
+  try {
+    for (const actor of eligibility.actors) {
+      if (!_clipboardCanUpdateArtActor(actor)) throw changed();
+      await actor.update({
+        img: path,
+        "prototypeToken.texture.src": path,
+      });
+      actorsUpdated++;
+    }
 
-  // Update exactly the scope shown to the user, even if another Token appears during Actor.update.
-  for (const [scene, tokens] of eligibility.byScene) {
-    const updates = Array.from(tokens.keys(), id => ({_id: id, "texture.src": path}));
-    await scene.updateEmbeddedDocuments("Token", updates);
+    // An earlier write may have yielded to a relink. Never expand the approved set.
+    for (const [scene, tokens] of eligibility.byScene) {
+      if (!_clipboardCanUpdateLinkedBatch(eligibility, scene, tokens)) throw changed();
+      const updates = Array.from(tokens.keys(), id => ({_id: id, "texture.src": path}));
+      await scene.updateEmbeddedDocuments("Token", updates);
+      tokensUpdated += updates.length;
+    }
+  } catch (error) {
+    if (!actorsUpdated && !tokensUpdated) throw error;
+    const count = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+    throw new Error(`${error.message} Already updated ${count(actorsUpdated, "Actor")} and ${count(tokensUpdated, "Token")}.`, {cause: error});
   }
 
   return true;

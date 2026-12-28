@@ -950,6 +950,7 @@ describe("media helpers", () => {
       }, {
         htmlMessage: "html",
       })).toEqual({
+        explicitMedia: true,
         url: "https://example.com/file.png",
         text: "https://example.com/file.png",
       });
@@ -964,6 +965,7 @@ describe("media helpers", () => {
         blobMessage: "blob",
         htmlMessage: "html",
       })).toEqual({
+        explicitMedia: true,
         url: "https://example.com/dancing-cat.gif",
         text: "https://example.com/dancing-cat.gif",
         fallbackBlob: pngBlob,
@@ -1044,6 +1046,7 @@ describe("media helpers", () => {
         createClipboardItem({"image/png": pngBlob}),
         createClipboardItem({"text/html": '<img src="https://example.com/dancing-cat.gif">'}),
       ])).resolves.toEqual({
+        explicitMedia: true,
         url: "https://example.com/dancing-cat.gif",
         text: "https://example.com/dancing-cat.gif",
         fallbackBlob: pngBlob,
@@ -1194,6 +1197,7 @@ describe("media helpers", () => {
       });
 
       expect(api._clipboardExtractImageInputFromDataTransfer(textTransfer)).toEqual({
+        explicitMedia: true,
         url: "https://example.com/dancing-cat.gif",
         text: "https://example.com/dancing-cat.gif",
         fallbackBlob: pngBlob,
