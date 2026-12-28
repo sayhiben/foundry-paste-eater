@@ -1,4 +1,4 @@
-const {verifyLocalFile} = require("../storage/media-response");
+const {prepareVisualFile} = require("./svg");
 const {
   CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_SCENE_ONLY,
   CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART,
@@ -183,7 +183,8 @@ async function _clipboardPasteBlob(blob, targetFolder, {contextOptions = {}, con
   }
   const checkDecision = () => _clipboardCheckCanvasDecision(resolvedContext, mediaKind, creationChoice, resolvedReplacementBehavior);
   checkDecision();
-  blob = await verifyLocalFile(blob);
+  blob = await prepareVisualFile(blob);
+  if (!blob) return false;
   const normalizedBlob = await _clipboardNormalizeCanvasBlob(blob);
   const preferredDimensions = await _clipboardGetPreferredMediaDimensions(normalizedBlob);
   checkDecision();

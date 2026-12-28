@@ -145,6 +145,7 @@ Direct clipboard access can require HTTPS or localhost and browser permission. T
 <summary>File formats, direct links and clipboard limits</summary>
 
 - **Images** include PNG, JPEG, WebP, GIF, SVG, APNG, AVIF, BMP, ICO and TIFF.
+- **SVG** works for self-contained paths, shapes and gradients up to 2 MiB, 8,192 pixels on either side and 24 million pixels total. Include a valid viewBox or explicit dimensions. For text, filters, external images, scripts, compressed SVGZ or EPS, export a PNG first. A remote SVG must be downloadable for inspection.
 - **Video** includes WebM, MP4, M4V, MPEG/MPG and OGV.
 - **Audio** includes MP3, OGG, WAV, AAC, FLAC, M4A, MIDI, Opus and audio WebM.
 - **Documents** include PDF files, direct PDF links and plain text for canvas notes.
@@ -170,6 +171,7 @@ Open **Game Settings → Configure Settings → Module Settings → Foundry Past
 | Let players upload | The three minimum roles for canvas media, canvas text and chat media start at **Player**. In **Configure Permissions**, review **Use File Browser** and **Upload Files** for the intended roles. Users still need the relevant document rights. |
 | Control where files go | **Upload destination** defaults to `pasted_images` in User Data. You can choose The Forge or a bucket configured in Foundry's S3 settings. Check write access and create the base folder if needed. |
 | Organize uploads | **Upload path organization** defaults to context, user and month, for example `pasted_images/chat/<user-id>/<YYYY-MM>/`. Other contexts include `canvas`, `document-art`, `pdf` and `audio`. Choose a flat layout to keep files together. |
+| Choose how SVG artwork is stored | **SVG upload format** defaults to **Keep SVG**. Choose **Transparent PNG** for a local copy at the same size, **Ask each time** to choose or cancel, or **Disable SVG paste**. Only the chosen format is uploaded. |
 | Limit scene changes | Set **Default empty-canvas paste target** to **Active layer**, **Tile** or **Token**. Control creation, replacement, backing Actors, rotation lock and non-GM access to scene tools separately. |
 | Review an existing world | **Apply recommended defaults** previews changes to world behavior before confirmation. It leaves the upload destination and client preferences alone. |
 

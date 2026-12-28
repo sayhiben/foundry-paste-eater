@@ -386,6 +386,7 @@ var FoundryPasteEaterRuntime = (() => {
         [CLIPBOARD_IMAGE_LOCK_PASTED_TOKEN_ROTATION_SETTING]: Object.freeze({ scope: "world", config: true, value: true }),
         "public-link-checks": Object.freeze({ scope: "world", config: true, value: "link" }),
         "public-link-hosts": Object.freeze({ scope: "world", config: true, value: "" }),
+        "svg-upload-mode": Object.freeze({ scope: "world", config: true, value: "svg" }),
         [CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_SETTING]: Object.freeze({ scope: "world", config: true, value: CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_THUMBNAIL }),
         [CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_SETTING]: Object.freeze({ scope: "world", config: true, value: CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_SCENE_NOTES }),
         [CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_MODE_SETTING]: Object.freeze({ scope: "world", config: true, value: CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_MODE_AUTO }),
@@ -643,6 +644,15 @@ var FoundryPasteEaterRuntime = (() => {
           scope: "world",
           config: true,
           type: String
+        },
+        {
+          key: "svg-upload-mode",
+          name: "SVG upload format",
+          hint: "Keep a self-contained SVG or convert it locally to a transparent PNG. Active or external content is always refused.",
+          scope: "world",
+          config: true,
+          type: String,
+          choices: { svg: "Keep SVG", png: "Transparent PNG", ask: "Ask each time", disabled: "Disable SVG paste" }
         },
         {
           key: CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_SETTING,
@@ -1744,6 +1754,9 @@ var FoundryPasteEaterRuntime = (() => {
           height: _clipboardRoundDimension(imgHeight / imgWidth)
         };
       }
+      function _clipboardWithinSvgLimits(width, height) {
+        return width >= 1 && height >= 1 && width <= 8192 && height <= 8192 && width * height <= 24e6;
+      }
       function _clipboardParseSvgLength(value) {
         const normalized = String(value || "").trim();
         if (!normalized || normalized.endsWith("%")) return null;
@@ -1846,7 +1859,8 @@ var FoundryPasteEaterRuntime = (() => {
       }
       async function _clipboardRasterizeImageBlob(blob, {
         mimeType = "image/png",
-        filename = ""
+        filename = "",
+        boundedSvg = false
       } = {}) {
         if (!blob) return null;
         const objectUrl = URL.createObjectURL(blob);
@@ -1867,6 +1881,9 @@ var FoundryPasteEaterRuntime = (() => {
           const height = image.naturalHeight || image.height;
           if (!width || !height) {
             throw new Error("Failed to rasterize pasted media");
+          }
+          if (boundedSvg && !_clipboardWithinSvgLimits(width, height)) {
+            throw new Error("The SVG exceeds the raster size limit. Export a smaller PNG.");
           }
           const canvasElement = document.createElement("canvas");
           canvasElement.width = width;
@@ -1993,6 +2010,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardScaleTileDimensions,
         _clipboardRoundDimension,
         _clipboardScaleTokenDimensions,
+        _clipboardWithinSvgLimits,
         _clipboardParseSvgLength,
         _clipboardGetSvgViewBoxDimensions,
         _clipboardGetSvgElementFromText,
@@ -2009,9 +2027,146 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/storage/svg.js
+  var require_svg = __commonJS({
+    "src/storage/svg.js"(exports, module) {
+      var {
+        _clipboardGetSvgIntrinsicDimensionsFromText,
+        _clipboardParseSvgLength,
+        _clipboardWithinSvgLimits
+      } = require_media();
+      var { _clipboardGetSetting } = require_schema();
+      var elements = /* @__PURE__ */ new Set([
+        "g",
+        "defs",
+        "title",
+        "desc",
+        "path",
+        "rect",
+        "line",
+        "circle",
+        "ellipse",
+        "polygon",
+        "polyline",
+        "linearGradient",
+        "radialGradient",
+        "stop"
+      ]);
+      var attributes = /* @__PURE__ */ new Set([
+        "id",
+        "class",
+        "viewBox",
+        "preserveAspectRatio",
+        "height",
+        "width",
+        "x",
+        "y",
+        "x1",
+        "y1",
+        "x2",
+        "y2",
+        "cx",
+        "cy",
+        "r",
+        "rx",
+        "ry",
+        "fx",
+        "fy",
+        "points",
+        "d",
+        "transform",
+        "opacity",
+        "fill",
+        "fill-rule",
+        "fill-opacity",
+        "stroke",
+        "stroke-opacity",
+        "stroke-width",
+        "stroke-linecap",
+        "stroke-linejoin",
+        "stroke-miterlimit",
+        "stroke-dasharray",
+        "stroke-dashoffset",
+        "gradientUnits",
+        "gradientTransform",
+        "offset",
+        "stop-color",
+        "stop-opacity",
+        "spreadMethod",
+        "color"
+      ]);
+      var namespace = "http://www.w3.org/2000/svg";
+      function svgError(message = "Use a self-contained SVG with simple paths, shapes and gradients, or export a PNG.") {
+        return Object.assign(new Error(message), { clipboardFileRejected: true });
+      }
+      function svgMode() {
+        return _clipboardGetSetting("svg-upload-mode");
+      }
+      function allowsOutput(extension) {
+        return [CONST.IMAGE_FILE_EXTENSIONS, CONST.UPLOADABLE_FILE_EXTENSIONS].every((list) => !list || (Array.isArray(list) ? list.includes(extension) : Object.hasOwn(list, extension)));
+      }
+      function checkGeometry(root, text) {
+        const box = root.getAttribute("viewBox");
+        if (box != null) {
+          const values = box.trim().split(/\s*,\s*|\s+/);
+          if (values.length !== 4 || values.some((value) => !/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value) || Math.abs(Number(value)) > 1e6) || Number(values[2]) <= 0 || Number(values[3]) <= 0) throw svgError();
+        }
+        for (const key of ["width", "height"]) {
+          const value = root.getAttribute(key);
+          if (value != null && !_clipboardParseSvgLength(value)) throw svgError();
+        }
+        const dimensions = _clipboardGetSvgIntrinsicDimensionsFromText(text);
+        const { width, height } = dimensions || {};
+        if (!_clipboardWithinSvgLimits(width, height)) {
+          throw svgError("Use an SVG with positive dimensions up to 8,192 pixels per side and 24 million pixels total.");
+        }
+        return dimensions;
+      }
+      function checkAttributes(element, root, dimensions) {
+        for (const { name, value } of element.attributes) {
+          if (name === "xmlns" && element === root && value === namespace) continue;
+          if (name === "style") {
+            for (const part of value.split(";")) {
+              if (!part.trim()) continue;
+              const match = /^\s*(width|height)\s*:\s*(\d+(?:\.\d+)?)px\s*$/i.exec(part);
+              if (element !== root || !match || dimensions[match[1].toLowerCase()] !== Number(match[2])) throw svgError();
+            }
+            continue;
+          }
+          if (!attributes.has(name) || !/^[\w., #%()+-]*$/.test(value)) throw svgError();
+          if (/url/i.test(value) && !((name === "fill" || name === "stroke") && /^url\(#[\w-]+\)$/.test(value))) throw svgError();
+        }
+      }
+      async function inspectSvg(blob, readBytes) {
+        if (svgMode() === "disabled") throw svgError("SVG paste is disabled in this world. Export a PNG instead.");
+        if (blob.size > 2 * 1024 * 1024) throw svgError("Use a self-contained SVG up to 2 MiB or export a PNG.");
+        const text = new TextDecoder("utf-8", { fatal: true }).decode(await readBytes(blob));
+        const body = text.replace(/^<\?xml\s+version=["']1\.0["'](?:\s+encoding=["']utf-8["'])?(?:\s+standalone=["'](?:yes|no)["'])?\s*\?>/i, "");
+        if (/<\?|<!DOCTYPE|<!ENTITY/i.test(body) || (body.match(/</g)?.length || 0) > 8192) throw svgError();
+        const root = new DOMParser().parseFromString(text, "image/svg+xml").documentElement;
+        if (root.nodeName !== "svg" || root.namespaceURI !== namespace || root.getElementsByTagName("*").length > 4096) {
+          throw svgError();
+        }
+        const dimensions = checkGeometry(root, text);
+        const stack = [[root, 0]];
+        let geometryBytes = 0;
+        while (stack.length) {
+          const [element, depth] = stack.pop();
+          if (depth > 48 || element.namespaceURI !== namespace || element !== root && !elements.has(element.nodeName)) throw svgError();
+          checkAttributes(element, root, dimensions);
+          geometryBytes += (element.getAttribute("d") || "").length + (element.getAttribute("points") || "").length;
+          if (geometryBytes > 256 * 1024) throw svgError();
+          for (const child of element.children) stack.push([child, depth + 1]);
+        }
+      }
+      module.exports = { inspectSvg, svgError, svgMode, allowsOutput };
+    }
+  });
+
   // src/storage/media-response.js
   var require_media_response = __commonJS({
     "src/storage/media-response.js"(exports, module) {
+      var { inspectSvg } = require_svg();
       var { _clipboardHasCoreFileUploadPermissions } = require_permissions();
       var {
         _clipboardNormalizeMimeType,
@@ -2149,6 +2304,7 @@ var FoundryPasteEaterRuntime = (() => {
           }
           return type;
         }
+        if (type === "image/svg+xml") await inspectSvg(blob, readBytes);
         const url = URL.createObjectURL(blob.slice(0, blob.size, type));
         try {
           if (type.startsWith("image/")) {
@@ -2181,6 +2337,7 @@ var FoundryPasteEaterRuntime = (() => {
         try {
           type = verifiedFiles.has(file) ? hint : await validateDownload(file, hint, expected);
         } catch (error) {
+          if (error?.clipboardFileRejected) throw error;
           throw rejectedAttachment();
         }
         if (!acceptsType(expected, type) || type !== hint) throw rejectedAttachment();
@@ -2213,6 +2370,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardNormalizeMimeType,
         _clipboardNormalizeSvgBlobForUpload
       } = require_media();
+      var { allowsOutput, svgMode, svgError } = require_svg();
       var { verifyLocalFile } = require_media_response();
       var { _clipboardGetFilePickerOptions } = require_destination();
       var {
@@ -2295,6 +2453,9 @@ var FoundryPasteEaterRuntime = (() => {
       async function _clipboardUploadBlob(blob, targetFolder, options = {}) {
         _clipboardAssertUploadDestination(targetFolder);
         blob = await verifyLocalFile(blob, options.expected);
+        if (_clipboardNormalizeMimeType(blob.type) === "image/svg+xml" && (!allowsOutput("svg") || !["svg", "ask"].includes(svgMode()))) {
+          throw svgError("SVG upload is unavailable. Export a PNG instead.");
+        }
         const normalizedBlob = await _clipboardNormalizeSvgBlobForUpload(blob);
         const file = _clipboardCreateUploadFile(normalizedBlob, Date.now(), options);
         const fileDetails = _clipboardDescribeFile(file);
@@ -6818,6 +6979,46 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/paste/svg.js
+  var require_svg2 = __commonJS({
+    "src/paste/svg.js"(exports, module) {
+      var { _clipboardNormalizeMimeType, _clipboardNormalizeSvgBlobForUpload, _clipboardRasterizeImageBlob } = require_media();
+      var { allowsOutput, svgError, svgMode } = require_svg();
+      var { verifyLocalFile } = require_media_response();
+      function chooseSvgOutput() {
+        const focus = document.activeElement;
+        return new Promise((resolve) => {
+          const buttons = {};
+          if (allowsOutput("svg")) buttons.svg = { label: "Keep SVG", callback: () => resolve("svg") };
+          if (allowsOutput("png")) buttons.png = { label: "Transparent PNG", callback: () => resolve("png") };
+          buttons.cancel = { label: "Cancel", callback: () => resolve(null) };
+          new globalThis.Dialog({
+            title: "Choose SVG upload format",
+            content: "<p>Keep the scalable artwork or make a PNG at its original size. Only the chosen file will be uploaded.</p>",
+            buttons,
+            default: "cancel",
+            close: () => resolve(null)
+          }, { classes: ["foundry-paste-eater-svg-dialog"], width: 520 }).render(true);
+        }).finally(() => focus?.isConnected && focus.focus({ preventScroll: true }));
+      }
+      async function prepareVisualFile(file) {
+        const blob = await verifyLocalFile(file);
+        if (_clipboardNormalizeMimeType(blob.type) !== "image/svg+xml") return blob;
+        const mode = svgMode();
+        const output = mode === "ask" ? await chooseSvgOutput() : mode;
+        if (output === null) return null;
+        if (!["svg", "png"].includes(output) || !allowsOutput(output) || mode !== svgMode()) {
+          throw svgError("The chosen SVG output is unavailable. Check the world setting or export a PNG.");
+        }
+        if (output === "svg") return blob;
+        const normalized = await _clipboardNormalizeSvgBlobForUpload(blob);
+        const png = await _clipboardRasterizeImageBlob(normalized, { boundedSvg: true });
+        return verifyLocalFile(png);
+      }
+      module.exports = { prepareVisualFile };
+    }
+  });
+
   // src/paste/workflow-runner.js
   var require_workflow_runner = __commonJS({
     "src/paste/workflow-runner.js"(exports, module) {
@@ -7017,7 +7218,7 @@ var FoundryPasteEaterRuntime = (() => {
   // src/chat.js
   var require_chat = __commonJS({
     "src/chat.js"(exports, module) {
-      var { verifyLocalFile } = require_media_response();
+      var { prepareVisualFile } = require_svg2();
       var { _clipboardEscapeHtml, _clipboardLog } = require_diagnostics();
       var { _clipboardGetMediaKind } = require_media();
       var {
@@ -7276,7 +7477,8 @@ var FoundryPasteEaterRuntime = (() => {
         const destination = _clipboardGetUploadDestination({
           uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CHAT
         });
-        blob = await verifyLocalFile(blob);
+        blob = await prepareVisualFile(blob);
+        if (!blob) return false;
         check?.();
         await _clipboardCreateFolderIfMissing(destination);
         check?.();
@@ -7682,7 +7884,7 @@ var FoundryPasteEaterRuntime = (() => {
   // src/paste/canvas-media.js
   var require_canvas_media = __commonJS({
     "src/paste/canvas-media.js"(exports, module) {
-      var { verifyLocalFile } = require_media_response();
+      var { prepareVisualFile } = require_svg2();
       var {
         CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_SCENE_ONLY,
         CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART
@@ -7853,7 +8055,8 @@ var FoundryPasteEaterRuntime = (() => {
         }
         const checkDecision = () => _clipboardCheckCanvasDecision(resolvedContext, mediaKind, creationChoice, resolvedReplacementBehavior);
         checkDecision();
-        blob = await verifyLocalFile(blob);
+        blob = await prepareVisualFile(blob);
+        if (!blob) return false;
         const normalizedBlob = await _clipboardNormalizeCanvasBlob(blob);
         const preferredDimensions = await _clipboardGetPreferredMediaDimensions(normalizedBlob);
         checkDecision();
@@ -9151,7 +9354,7 @@ var FoundryPasteEaterRuntime = (() => {
   // src/paste/art-fields.js
   var require_art_fields = __commonJS({
     "src/paste/art-fields.js"(exports, module) {
-      var { verifyLocalFile } = require_media_response();
+      var { prepareVisualFile } = require_svg2();
       var {
         CLIPBOARD_IMAGE_UPLOAD_CONTEXT_DOCUMENT_ART
       } = require_constants();
@@ -9229,7 +9432,8 @@ var FoundryPasteEaterRuntime = (() => {
           if (!blob) return false;
           mediaKind = _clipboardGetMediaKind({ blob, filename: blob.name });
           _clipboardCheckArtField(artFieldTarget, mediaKind, blob);
-          blob = await verifyLocalFile(blob);
+          blob = await prepareVisualFile(blob);
+          if (!blob) return false;
           if (_clipboardFieldRequiresStaticTexture(artFieldTarget.fieldName) && _clipboardIsGifMedia({ blob, filename: blob?.name, mimeType: blob?.type })) {
             blob = await _clipboardConvertGifToStaticPng(blob);
             mediaKind = _clipboardGetMediaKind({ blob, filename: blob.name }) || mediaKind;
@@ -9254,6 +9458,9 @@ var FoundryPasteEaterRuntime = (() => {
               error: _clipboardSerializeError(error)
             });
             return _clipboardHandleArtFieldImageInput({ blob: imageInput.fallbackBlob }, artFieldTarget);
+          }
+          if (_clipboardGetFilenameExtension(_clipboardGetFilenameFromUrl(imageInput.url)) === "svg") {
+            throw directMediaUrlFailure;
           }
           fieldValue = imageInput.url;
           _clipboardLog("warn", "Falling back to the original direct media URL for a focused art field after download failed", {

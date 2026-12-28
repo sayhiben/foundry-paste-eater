@@ -1,4 +1,4 @@
-const {verifyLocalFile} = require("../storage/media-response");
+const {prepareVisualFile} = require("./svg");
 const {
   CLIPBOARD_IMAGE_UPLOAD_CONTEXT_DOCUMENT_ART,
 } = require("../constants");
@@ -88,7 +88,8 @@ async function _clipboardHandleArtFieldImageInput(imageInput, target) {
     mediaKind = _clipboardGetMediaKind({blob, filename: blob.name});
     _clipboardCheckArtField(artFieldTarget, mediaKind, blob);
 
-    blob = await verifyLocalFile(blob);
+    blob = await prepareVisualFile(blob);
+    if (!blob) return false;
 
     if (_clipboardFieldRequiresStaticTexture(artFieldTarget.fieldName) &&
         _clipboardIsGifMedia({blob, filename: blob?.name, mimeType: blob?.type})) {
@@ -120,6 +121,9 @@ async function _clipboardHandleArtFieldImageInput(imageInput, target) {
       return _clipboardHandleArtFieldImageInput({blob: imageInput.fallbackBlob}, artFieldTarget);
     }
 
+    if (_clipboardGetFilenameExtension(_clipboardGetFilenameFromUrl(imageInput.url)) === "svg") {
+      throw directMediaUrlFailure;
+    }
     fieldValue = imageInput.url;
     _clipboardLog("warn", "Falling back to the original direct media URL for a focused art field after download failed", {
       fieldName: artFieldTarget.fieldName,
