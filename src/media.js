@@ -26,21 +26,25 @@ function _clipboardNormalizeAudioExtension(extension) {
 }
 
 function _clipboardGetFileExtension(blob) {
-  if (blob instanceof File && blob.name.includes(".")) {
-    const extension = blob.name.split(".").pop().toLowerCase();
-    return _clipboardNormalizeAudioExtension(extension) || extension;
+  const normalizedMimeType = _clipboardNormalizeMimeType(blob?.type);
+  const extension = _clipboardGetFilenameExtension(blob?.name);
+  if (_clipboardIsMediaMimeType(normalizedMimeType)) {
+    // Preserve compatible aliases such as .jpeg or .m4v. A mismatched suffix
+    // would send the stored path to the wrong chat renderer.
+    const formats = _clipboardIsVideoMimeType(normalizedMimeType) ? CLIPBOARD_IMAGE_VIDEO_EXTENSIONS : CLIPBOARD_IMAGE_IMAGE_EXTENSIONS;
+    if (formats.has(extension) && _clipboardGetMimeTypeFromFilename(blob.name) === normalizedMimeType) return extension;
+    if (normalizedMimeType === "video/ogg") return "ogv";
+    if (normalizedMimeType === "video/x-m4v") return "m4v";
+    if (normalizedMimeType === "image/vnd.microsoft.icon") return "ico";
+    const suffix = normalizedMimeType.split("/")[1].replace("jpeg", "jpg").replace("svg+xml", "svg").replace("x-icon", "ico");
+    if (formats.has(suffix)) return suffix;
   }
+  if (extension) return _clipboardNormalizeAudioExtension(extension);
 
-  const normalizedMimeType = _clipboardNormalizeMimeType(blob.type);
   const audioExtension = _clipboardGetAudioExtensionFromMimeType(normalizedMimeType);
   if (audioExtension) return audioExtension;
 
-  const mimeType = normalizedMimeType.split("/").pop()?.toLowerCase() || "png";
-  return mimeType
-    .replace("jpeg", "jpg")
-    .replace("svg+xml", "svg")
-    .replace("x-icon", "ico")
-    .split("+")[0];
+  return normalizedMimeType.split("/").pop()?.split("+")[0] || "png";
 }
 
 function _clipboardParseSupportedUrl(value) {
@@ -152,10 +156,16 @@ function _clipboardIsMediaMimeType(mimeType) {
   return _clipboardIsImageMimeType(mimeType) || _clipboardIsVideoMimeType(mimeType);
 }
 
+function _clipboardDeclaredType(blob, hint) {
+  const type = _clipboardNormalizeMimeType(blob?.type);
+  return type && type !== "application/octet-stream" ? type : _clipboardNormalizeMimeType(hint);
+}
+
 function _clipboardGetMediaKind({blob, filename, mimeType, src} = {}) {
-  const normalizedMimeType = _clipboardNormalizeMimeType(mimeType || blob?.type);
+  const normalizedMimeType = _clipboardDeclaredType(blob, mimeType);
   if (_clipboardIsVideoMimeType(normalizedMimeType)) return "video";
   if (_clipboardIsImageMimeType(normalizedMimeType)) return "image";
+  if (_clipboardIsAudioMimeType(normalizedMimeType) || _clipboardIsPdfMimeType(normalizedMimeType)) return null;
 
   const candidate = filename || (src ? (_clipboardGetFilenameFromUrl(src) || src) : "");
   if (_clipboardLooksLikeVideoFilename(candidate)) return "video";
@@ -168,8 +178,9 @@ function _clipboardGetMediaKind({blob, filename, mimeType, src} = {}) {
  * @returns {"audio" | null}
  */
 function _clipboardGetAudioKind({blob, filename, mimeType, src, explicitAudioContext = false} = {}) {
-  const normalizedMimeType = _clipboardNormalizeMimeType(mimeType || blob?.type);
+  const normalizedMimeType = _clipboardDeclaredType(blob, mimeType);
   if (_clipboardIsAudioMimeType(normalizedMimeType)) return "audio";
+  if (_clipboardIsMediaMimeType(normalizedMimeType) || _clipboardIsPdfMimeType(normalizedMimeType)) return null;
 
   const candidate = filename || blob?.name || (src ? (_clipboardGetFilenameFromUrl(src) || src) : "");
   if (_clipboardLooksLikeAudioFilename(candidate, {explicitAudioContext})) return "audio";
@@ -182,6 +193,7 @@ function _clipboardIsSupportedMediaBlob(blob) {
 
 function _clipboardIsPdfBlob(blob, {filename = "", mimeType = ""} = {}) {
   if (!blob) return false;
+  if (_clipboardIsMediaMimeType(blob.type || mimeType) || _clipboardIsAudioMimeType(blob.type || mimeType)) return false;
   return _clipboardIsPdfMimeType(mimeType || blob.type) ||
     _clipboardLooksLikePdfFilename(filename || blob.name);
 }
@@ -198,7 +210,7 @@ function _clipboardIsAudioBlob(blob, {filename = "", mimeType = "", explicitAudi
 
 function _clipboardIsGifMedia({blob, filename, mimeType, src} = {}) {
   const normalizedMimeType = _clipboardNormalizeMimeType(mimeType || blob?.type);
-  if (normalizedMimeType === "image/gif") return true;
+  if (_clipboardIsMediaMimeType(normalizedMimeType)) return normalizedMimeType === "image/gif";
 
   const candidate = filename
     || blob?.name
@@ -218,7 +230,7 @@ function _clipboardCoerceMediaFile(blob, {filename = "", mimeType = ""} = {}) {
   if (!resolvedMediaKind) return null;
 
   const normalizedBlobType = _clipboardNormalizeMimeType(blob.type);
-  let resolvedMimeType = normalizedBlobType || _clipboardNormalizeMimeType(mimeType);
+  let resolvedMimeType = _clipboardDeclaredType(blob, mimeType);
   if (!_clipboardIsMediaMimeType(resolvedMimeType)) {
     resolvedMimeType = _clipboardGetMimeTypeFromFilename(candidateFilename);
   }
@@ -266,16 +278,18 @@ function _clipboardCoerceAudioFile(blob, {filename = "", mimeType = "", explicit
 
   const candidateFilename = filename || (blob instanceof File ? blob.name : "") || "pasted_audio";
   const candidateExtension = _clipboardNormalizeAudioExtension(_clipboardGetFilenameExtension(candidateFilename));
-  const resolvedFilename = CLIPBOARD_IMAGE_AUDIO_EXTENSIONS.has(candidateExtension)
-    ? candidateFilename.replace(/\.(midi)(?=$|[?#])/i, ".mid")
-    : `${candidateFilename.replace(/\.[^./]+$/, "") || "pasted_audio"}.mp3`;
   const normalizedBlobType = _clipboardNormalizeMimeType(blob.type);
-  let resolvedMimeType = _clipboardIsAudioMimeType(normalizedBlobType)
+  const declared = _clipboardIsAudioMimeType(normalizedBlobType)
     ? normalizedBlobType
     : _clipboardNormalizeMimeType(mimeType);
-  if (!_clipboardIsAudioMimeType(resolvedMimeType)) {
-    resolvedMimeType = _clipboardGetAudioMimeTypeFromFilename(resolvedFilename);
-  }
+  const extension = _clipboardIsAudioMimeType(declared)
+    ? _clipboardGetAudioExtensionFromMimeType(declared)
+    : candidateExtension;
+  if (!CLIPBOARD_IMAGE_AUDIO_EXTENSIONS.has(extension)) return null;
+  const resolvedFilename = `${candidateFilename.replace(/\.[^./]+$/, "") || "pasted_audio"}.${extension}`;
+  const resolvedMimeType = _clipboardIsAudioMimeType(declared)
+    ? declared
+    : _clipboardGetAudioMimeTypeFromFilename(resolvedFilename);
   const typedBlob = normalizedBlobType === resolvedMimeType
     ? blob
     : new Blob([blob], {type: resolvedMimeType});
@@ -286,7 +300,7 @@ function _clipboardCoerceAudioFile(blob, {filename = "", mimeType = "", explicit
     return blob;
   }
 
-  return new File([typedBlob], resolvedFilename, {type: resolvedMimeType});
+  return new File([typedBlob], resolvedFilename, {type: normalizedBlobType === resolvedMimeType ? blob.type : resolvedMimeType});
 }
 
 function _clipboardGetAudioExtensionFromMimeType(mimeType) {

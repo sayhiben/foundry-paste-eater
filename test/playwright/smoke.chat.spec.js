@@ -369,9 +369,10 @@ test("returns paste targeting to the canvas after clicking back into the board",
   }
 });
 
-test("posts chat media on video paste without creating canvas content", async ({foundryPage: page}, testInfo) => {
+test("posts chat media on video paste without creating canvas content with Sounds active", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
   try {
+    await page.evaluate(() => canvas.sounds.activate());
     const chatSelector = await focusChatInput(page);
     const before = await getStateSnapshot(page);
 
