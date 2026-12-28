@@ -5,7 +5,7 @@ const {
   _clipboardParseSupportedUrl,
   _clipboardEnsureFilenameExtension,
 } = require("../media");
-const {validateDownload, acceptsType} = require("./media-response");
+const {validateDownload, acceptsType, rememberVerified} = require("./media-response");
 
 function invalidResponse(expected, error, ordinaryLink = false) {
   return Object.assign(error, {
@@ -122,7 +122,7 @@ async function downloadFile(url, expected, {allowWebmAudio = false, explicitMedi
     if (signal?.aborted) throw new Error("Paste canceled.");
     const data = blob.slice(0, blob.size, type);
     const name = _clipboardEnsureFilenameExtension(filename || "pasted_file", data);
-    return new File([data], name, {type});
+    return rememberVerified(new File([data], name, {type}));
   } catch (error) {
     throw invalidResponse(expected, error);
   }

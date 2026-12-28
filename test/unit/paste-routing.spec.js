@@ -14,7 +14,7 @@ describe("paste routing decision helpers", () => {
   let api;
 
   beforeEach(() => {
-    env = loadRuntime();
+    env = loadRuntime({mockLocalMedia: true});
     api = env.api;
   });
 

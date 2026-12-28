@@ -1,3 +1,4 @@
+const {verifyLocalFile} = require("../storage/media-response");
 const {
   CLIPBOARD_IMAGE_UPLOAD_CONTEXT_DOCUMENT_ART,
 } = require("../constants");
@@ -86,6 +87,8 @@ async function _clipboardHandleArtFieldImageInput(imageInput, target) {
 
     mediaKind = _clipboardGetMediaKind({blob, filename: blob.name});
     _clipboardCheckArtField(artFieldTarget, mediaKind, blob);
+
+    blob = await verifyLocalFile(blob);
 
     if (_clipboardFieldRequiresStaticTexture(artFieldTarget.fieldName) &&
         _clipboardIsGifMedia({blob, filename: blob?.name, mimeType: blob?.type})) {

@@ -17,6 +17,7 @@ const {
   _clipboardNormalizeMimeType,
   _clipboardNormalizeSvgBlobForUpload,
 } = require("../media");
+const {verifyLocalFile} = require("./media-response");
 const {_clipboardGetFilePickerOptions} = require("./destination");
 const {
   _clipboardAssertUploadDestination,
@@ -113,6 +114,7 @@ function _clipboardCreateFreshMediaPath(path, version = Date.now()) {
 
 async function _clipboardUploadBlob(blob, targetFolder, options = {}) {
   _clipboardAssertUploadDestination(targetFolder);
+  blob = await verifyLocalFile(blob, options.expected);
   const normalizedBlob = await _clipboardNormalizeSvgBlobForUpload(blob);
   const file = _clipboardCreateUploadFile(normalizedBlob, Date.now(), options);
   const fileDetails = _clipboardDescribeFile(file);
@@ -169,6 +171,7 @@ function _clipboardCreateAudioUploadFile(blob, version = Date.now()) {
 
 async function _clipboardUploadPdfBlob(blob, targetFolder) {
   return _clipboardUploadBlob(blob, targetFolder, {
+    expected: "PDF",
     coerceMedia: false,
     fallbackBaseName: "pasted_pdf",
   });
@@ -181,6 +184,7 @@ async function _clipboardUploadAudioBlob(blob, targetFolder) {
     explicitAudioContext: true,
   });
   return _clipboardUploadBlob(normalizedFile || blob, targetFolder, {
+    expected: "audio",
     coerceMedia: false,
     fallbackBaseName: "pasted_audio",
   });

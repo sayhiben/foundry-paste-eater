@@ -633,3 +633,50 @@ test("feature toggles disable canvas create and replace flows without rerouting"
     await cleanupClipboardRun(page, run);
   }
 });
+
+test("rejects a disguised archive, unsupported chat drop and script selection before upload", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  const uploads = [];
+  const track = request => {
+    if (request.method() === "POST" && /\/upload(?:[/?]|$)/.test(request.url())) uploads.push(request);
+  };
+  page.on("request", track);
+  try {
+    const mouse = await getSafeCanvasPoint(page, 3);
+    await page.evaluate(() => canvas.tiles.activate());
+    const tile = await createTile(page, {textureSrc: getFixtureUrl("test-token.png"), ...mouse});
+    await controlPlaceable(page, "Tile", tile.id);
+    await focusCanvas(page);
+    await setCanvasMousePosition(page, mouse);
+    const before = await getStateSnapshot(page);
+    await page.evaluate(() => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(["PK\u0003\u0004"], "sample.png", {type: "image/png"}));
+      document.querySelector(".game").dispatchEvent(new ClipboardEvent("paste", {
+        clipboardData: transfer, bubbles: true, cancelable: true,
+      }));
+    });
+    await expect(page.getByText(/This attachment is unreadable/).first()).toBeVisible();
+    const choosing = page.waitForEvent("filechooser");
+    await invokeSceneTool(page, "tiles", "foundry-paste-eater-upload");
+    await (await choosing).setFiles({name: "example.js", mimeType: "text/javascript", buffer: Buffer.from("// inert")});
+    const warning = page.getByText(/Unsupported or empty attachment/);
+    await expect(warning.first()).toBeVisible();
+    await expect(warning.first()).toBeHidden({timeout: 12000});
+    const selector = await focusChatInput(page);
+    await page.evaluate(selector => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(["inert"], "sample.zip", {type: "application/zip"}));
+      document.querySelector(selector).dispatchEvent(new DragEvent("drop", {
+        dataTransfer: transfer, bubbles: true, cancelable: true,
+      }));
+    }, selector);
+    await expect(warning.first()).toBeVisible();
+    const after = await getStateSnapshot(page);
+    for (const key of ["tiles", "tokens", "notes", "journals", "messages", "sounds"]) expect(after[key]).toEqual(before[key]);
+    expect(uploads).toHaveLength(0);
+  } finally {
+    page.off("request", track);
+    await cleanupClipboardRun(page, run);
+  }
+});

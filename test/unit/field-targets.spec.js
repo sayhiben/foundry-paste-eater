@@ -1,6 +1,7 @@
-import {beforeEach, describe, expect, it, vi} from "vitest";
+import {onTestFinished, beforeEach, describe, expect, it, vi} from "vitest";
 
 import {loadRuntime} from "./runtime-env.js";
+import {withMockImage, withMockVideo} from "./spec-helpers.js";
 import {downloadFixture} from "./download-fixtures.js";
 
 describe("focused art field helpers", () => {
@@ -150,6 +151,7 @@ describe("focused art field helpers", () => {
       const changed = vi.fn();
       root.addEventListener("change", changed);
       const type = owner === "Level" ? "video/webm" : "image/png";
+      onTestFinished(owner === "Level" ? withMockVideo() : withMockImage());
       const blob = await downloadFixture(owner === "Level" ? "test-video.webm" : "test-token.png", type).blob();
       await expect(api._clipboardHandleArtFieldImageInput({blob}, field)).resolves.toBe(true);
       expect(field.value).toMatch(owner === "Level" ? /\.webm\?/ : /\.png\?/);
@@ -187,6 +189,7 @@ describe("focused art field helpers", () => {
       expect(globalThis.fetch).not.toHaveBeenCalled();
       app.defaultLevel.isOwner = true;
       env.MockFilePicker.browse.mockImplementationOnce(async () => { app.defaultLevel = doc.levels.get("two"); });
+      onTestFinished(withMockImage());
       const blob = await downloadFixture("test-token.png", "image/png").blob();
       await expect(api._clipboardHandleArtFieldImageInput({blob}, field)).rejects.toThrow("no longer editable");
       expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
@@ -267,6 +270,7 @@ describe("focused art field helpers", () => {
       expect(api._clipboardGetFocusedArtFieldTarget(ring)).toBeNull();
       expect(api._clipboardPopulateArtFieldTarget(target, "stale.png")).toBe(false);
       enabled.checked = true;
+      onTestFinished(withMockImage());
       const blob = await downloadFixture("test-token.png", "image/png").blob();
       await expect(api._clipboardHandleArtFieldImageInput({blob}, ring)).resolves.toBe(true);
       expect(env.MockFilePicker.upload).toHaveBeenCalledOnce();
@@ -288,6 +292,7 @@ describe("focused art field helpers", () => {
         .rejects.toThrow("wildcard");
       expect(globalThis.fetch).not.toHaveBeenCalled();
       random.checked = false;
+      onTestFinished(withMockVideo());
       const blob = await downloadFixture("test-video.webm", "video/webm").blob();
       await expect(api._clipboardHandleArtFieldImageInput({blob}, target)).resolves.toBe(true);
       expect(texture.value).toMatch(/\.webm\?/);

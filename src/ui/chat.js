@@ -119,7 +119,14 @@ function _clipboardOnChatDrop(event) {
   }
 
   const mediaInput = _clipboardExtractImageInputFromDataTransfer(event.dataTransfer);
-  if (!mediaInput) return;
+  if (!mediaInput) {
+    if (event.dataTransfer?.files?.length) {
+      event.preventDefault();
+      event.stopPropagation();
+      ui.notifications.warn("Unsupported or empty attachment. Choose an image, video, PDF or supported audio recording.");
+    }
+    return;
+  }
 
   _clipboardLog("info", "Handling dropped media in chat.", {
     imageInput: _clipboardDescribeImageInput(mediaInput),

@@ -36,6 +36,11 @@ async function _clipboardExecutePasteWorkflow(workflow, options = {}) {
     _clipboardLog("debug", "Finished paste workflow", {options, result});
     return result;
   } catch (error) {
+    // A rejected attachment needs one local instruction, never a GM relay.
+    if (error?.clipboardFileRejected) {
+      if (notifyError) ui.notifications.warn(error.message);
+      return false;
+    }
     _clipboardReportError(error, {
       operation: "execute-paste-workflow",
       details: {options},
