@@ -4,7 +4,11 @@
 
 **Proposed default.** A link to a page stays a link. A direct, compatible file can follow the existing media workflow. A page's thumbnail, poster or video is only a preview candidate. Pasting a news story with a photo should never replace a selected Token's art with the publisher's logo.
 
-## What works today
+## Changes under review
+
+[#41](https://github.com/sayhiben/foundry-paste-eater/issues/41) keeps ordinary links editable by default. A GM can allow a per-link prompt or exact host list for file checks in empty public chat. Direct public media remains a separate action. URL12 and URL13 bypass checks for protected addresses. No previews are requested or cached. The browser rejects redirects, omits credentials and referrers and bounds the transfer. The [link policy](../src/storage/link-policy.js) filters literal addresses and recognized hosts. It cannot inspect DNS resolution, guarantee every third-party link is public or govern requests made by Foundry and other modules.
+
+## Published baseline
 
 The source review covers Foundry **14.371** and **Paste Eater 1.4.2**. Foundry's [TextEditor](https://foundryvtt.com/api/v14/classes/foundry.applications.ux.TextEditor.html) can turn URL text into hyperlinks during enrichment. Its [ProseMirror image plugin](https://foundryvtt.com/api/v14/classes/foundry.prosemirror.ProseMirrorImagePlugin.html) can handle image files and embedded images in document-bound editors. The core [Journal video sheet](https://foundryvtt.com/api/v14/classes/foundry.applications.sheets.journal.JournalEntryPageVideoSheet.html) has a YouTube-specific path. These are separate features.
 

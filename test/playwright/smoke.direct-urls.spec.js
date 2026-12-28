@@ -61,37 +61,10 @@ const SMOKE_BASELINE_SETTINGS = {
 
 const test = buildSharedFoundryTest(base, GM_CREDENTIALS, {acceptDownloads: true});
 
-async function startBlockedMediaServer() {
-  const body = `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="12" fill="#111111"/>
-  <circle cx="32" cy="32" r="18" fill="#ffffff"/>
-</svg>`;
-
-  return new Promise((resolve, reject) => {
-    const server = http.createServer((request, response) => {
-      if (request.url !== "/blocked.svg") {
-        response.writeHead(404, {"Content-Type": "text/plain"});
-        response.end("missing");
-        return;
-      }
-
-      response.writeHead(200, {
-        "Content-Type": "image/svg+xml",
-        "Cache-Control": "no-store",
-      });
-      response.end(body);
-    });
-
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      resolve({
-        url: `http://127.0.0.1:${address.port}/blocked.svg`,
-        close: () => new Promise(closeResolve => server.close(closeResolve)),
-      });
-    });
-  });
+async function startBlockedMediaServer(page) {
+  const url = "https://assets.example.test/blocked.png";
+  await page.route(url, route => route.abort("blockedbyclient"));
+  return {url, close: () => page.unroute(url)};
 }
 
 async function captureClipboardErrors(page) {
@@ -274,7 +247,7 @@ test("downloads a direct media url into a focused actor portrait field instead o
 });
 
 test("falls back to the original direct media url in a focused actor portrait field when download is blocked", async ({foundryPage: page}, testInfo) => {
-  const blockedServer = await startBlockedMediaServer();
+  const blockedServer = await startBlockedMediaServer(page);
   const run = await beginClipboardRun(page, testInfo);
   try {
     const actorSheet = await page.evaluate(() => {
@@ -598,7 +571,7 @@ test("downloads a direct media URL and replaces a selected tile in place", async
 });
 
 test("does not create broken canvas content when a direct media url download is blocked", async ({foundryPage: page}, testInfo) => {
-  const blockedServer = await startBlockedMediaServer();
+  const blockedServer = await startBlockedMediaServer(page);
   const run = await beginClipboardRun(page, testInfo);
   try {
     const mouse = await getSafeCanvasPoint(page, 10);
@@ -630,7 +603,7 @@ test("does not create broken canvas content when a direct media url download is 
 });
 
 test("leaves the original url text in chat when a direct media url download is blocked", async ({foundryPage: page}, testInfo) => {
-  const blockedServer = await startBlockedMediaServer();
+  const blockedServer = await startBlockedMediaServer(page);
   const run = await beginClipboardRun(page, testInfo);
   try {
     const chatSelector = await focusChatInput(page);
@@ -655,57 +628,65 @@ test("leaves the original url text in chat when a direct media url download is b
   }
 });
 
-test("URL02 rejects a login page at a PNG URL and decodes a redirected extensionless image", async ({foundryPage: page}, testInfo) => {
+test("URL01 keeps an ordinary link when the sender declines a host check", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
+  const previous = await setModuleSettings(page, {"public-link-checks": "ask"});
+  const link = "https://public.example.test/story";
+  let requests = 0;
+  await page.route(link, route => { requests++; return route.abort(); });
+  try {
+    const chat = await focusChatInput(page);
+    await dispatchTextPaste(page, {targetSelector: chat, text: link});
+    const dialog = page.getByRole("dialog").filter({hasText: "public.example.test"});
+    await expect(dialog).toBeVisible();
+    await dialog.screenshot({path: testInfo.outputPath("check-link.png")});
+    await dialog.getByRole("button", {name: "Keep link"}).click();
+    await expect.poll(() => getChatInputText(page, chat)).toBe(link);
+    expect(requests).toBe(0);
+  } finally {
+    await page.unroute(link);
+    await restoreModuleSettings(page, previous);
+    await cleanupClipboardRun(page, run);
+  }
+});
+
+test("URL12 URL13 keep signed links editable without contacting the host", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  const root = "https://assets.example.test/";
+  let requests = 0;
+  await page.route(root + "**", route => { requests++; return route.abort(); });
+  try {
+    const chat = await focusChatInput(page);
+    const before = await getStateSnapshot(page);
+    const link = root + "map.png?signature=sample";
+    await dispatchTextPaste(page, {targetSelector: chat, text: link});
+    await expect.poll(() => getChatInputText(page, chat)).toBe(link);
+    const after = await getStateSnapshot(page);
+    expect(requests).toBe(0);
+    for (const key of ["messages", "tiles", "notes", "journals"]) expect(after[key]).toEqual(before[key]);
+  } finally {
+    await page.unroute(root + "**");
+    await cleanupClipboardRun(page, run);
+  }
+});
+
+test("URL02 refuses a redirect without following the private destination", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  const root = "https://assets.example.test/";
   const requests = [];
-  const png = require("node:fs").readFileSync(getFixturePath("test-token.png"));
-  const server = http.createServer((request, response) => {
-    requests.push(request.url);
-    response.setHeader("Access-Control-Allow-Origin", "*");
-    if (request.url === "/login.png") {
-      response.writeHead(200, {"Content-Type": "text/html"});
-      return response.end("<html>Sign in</html>");
-    }
-    if (request.url === "/start") {
-      response.writeHead(302, {Location: "/asset"});
-      return response.end();
-    }
-    if (request.url === "/asset") {
-      response.writeHead(200, {"Content-Type": "image/png"});
-      return response.end(png);
-    }
-    response.writeHead(404);
-    response.end();
+  await page.route(root + "**", route => {
+    requests.push(route.request().url());
+    return route.fulfill({status: 302, headers: {"Access-Control-Allow-Origin": "*", Location: root + "private"}});
   });
   try {
-    await new Promise((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(0, "127.0.0.1", resolve);
-    });
-    const root = "http://127.0.0.1:" + server.address().port + "/";
-    await page.evaluate(() => canvas.tiles.activate());
-    await focusCanvas(page);
-    await setCanvasMousePosition(page, await getSafeCanvasPoint(page, 6));
+    const chat = await focusChatInput(page);
     const before = await getStateSnapshot(page);
-    await dispatchTextPaste(page, {targetSelector: ".game", text: root + "login.png"});
-    await expect.poll(() => requests.length).toBe(1);
-    await expect(page.locator("#notifications")).toContainText(/direct file|supported media|returned text/i);
-    const error = page.getByRole("dialog").filter({hasText: "The link returned text"});
-    await error.getByRole("button", {name: "Close", exact: true}).click();
-    await expect(error).toHaveCount(0);
-    const rejected = await getStateSnapshot(page);
-    for (const kind of ["tiles", "tokens", "notes", "journals", "messages"]) {
-      expect(rejected[kind]).toHaveLength(before[kind].length);
-    }
-    await focusCanvas(page);
-    await dispatchTextPaste(page, {targetSelector: ".game", text: root + "start"});
-    await expect.poll(async () => (await getStateSnapshot(page)).tiles.length).toBe(before.tiles.length + 1);
-    const [tile] = getNewDocuments(before, await getStateSnapshot(page), "tiles");
-    expect(tile.textureSrc).toContain("asset-");
-    expect(tile.textureSrc).toContain(".png");
-    expect(requests).toEqual(["/login.png", "/start", "/asset"]);
+    await dispatchTextPaste(page, {targetSelector: chat, text: root + "start.png"});
+    await expect.poll(() => getChatInputText(page, chat)).toBe(root + "start.png");
+    expect(requests).toEqual([root + "start.png"]);
+    expect((await getStateSnapshot(page)).messages).toEqual(before.messages);
   } finally {
-    await new Promise(resolve => server.close(resolve));
+    await page.unroute(root + "**");
     await cleanupClipboardRun(page, run);
   }
 });

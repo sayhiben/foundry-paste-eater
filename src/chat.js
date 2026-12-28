@@ -302,12 +302,15 @@ function _clipboardOnRenderChatMessageHTML(message, html) {
   }
 }
 
-async function _clipboardPostChatImage(blob, audience) {
+async function _clipboardPostChatImage(blob, audience, check) {
   const destination = _clipboardGetUploadDestination({
     uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CHAT,
   });
+  check?.();
   await _clipboardCreateFolderIfMissing(destination);
+  check?.();
   const path = _clipboardCreateFreshMediaPath(await _clipboardUploadBlob(blob, destination));
+  check?.();
   await _clipboardCreateChatMessage(path, audience);
   return true;
 }

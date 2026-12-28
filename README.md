@@ -149,7 +149,11 @@ Direct clipboard access can require HTTPS or localhost and browser permission. T
 
 Foundry, the browser and the clipboard source determine what can actually be decoded. A paste handles a single result. Copy one file at a time, especially when a web page supplies both an image and a link.
 
-Ordinary page links follow text handling. Direct downloads are checked before upload, including the structure of PDF and MIDI files. A login page at a file URL, partial response or failed upload stops the import without creating a text Note. An image copied from a page stays an image request even when its address has no extension.
+Ordinary page links follow text handling. In **Public chat web links**, GMs can opt into **Ask before checking** or **Check approved hosts** for an empty public editor. List exact HTTPS hostnames in **Approved public link hosts**. A successful check posts a compatible image or video. A page stays editable. No provider or preview service is used.
+
+Paste Eater skips requests for private messages, drafts, recognized shares, invites, signed links and local destinations. It accepts direct public HTTPS files and same-origin Foundry static assets, rejects redirects and omits credentials and referrers. Use a local file if the address needs sign-in or redirects. Public link checks read up to 8 MiB, inline data up to 16 MiB and direct transfers up to 64 MiB, with a 30-second transfer timeout.
+
+Direct downloads are checked before upload, including the structure of PDF and MIDI files. A login page at a file URL, partial response or failed upload stops the import without creating a text Note. An image copied from a page stays an image request even when its address has no extension.
 
 If a chat import fails, the original link returns to the unchanged editor. If you started typing or moved focus, use **Show original URL** to recover it without replacing your draft. Upload and posting failures still show an error. If the host blocks the browser, a compatible art field, PDF page or sound may reference the remote URL directly. For reliable canvas artwork, save the file locally and upload it.
 

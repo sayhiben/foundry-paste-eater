@@ -15,9 +15,40 @@ function invalidResponse(expected, error, ordinaryLink = false) {
   });
 }
 
+const {isPrivateLink} = require("./link-policy");
+
+async function readLimited(response, controller, limit, declared) {
+  function check(size) {
+    if (size > limit) {
+      controller.abort();
+      throw new Error("The linked file exceeds the download limit. Choose a smaller file.");
+    }
+  }
+  check(Number(response.headers.get("content-length")));
+  if (!response.body?.getReader) {
+    const blob = await response.blob();
+    check(blob.size);
+    return blob;
+  }
+  const reader = response.body.getReader();
+  try {
+    const chunks = [];
+    let total = 0;
+    for (;;) {
+      const {value, done} = await reader.read();
+      if (done) return new Blob(chunks, {type: declared});
+      total += value.byteLength;
+      check(total);
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 function permittedSource(url) {
   const parsed = _clipboardParseSupportedUrl(url);
-  if (!parsed) return false;
+  if (!parsed || isPrivateLink(parsed)) return false;
   const {protocol, username, password} = new URL(parsed);
   return !username && !password && (protocol !== "data:" || /^data:(?:image|video|audio|application\/pdf)/i.test(parsed));
 }
@@ -31,10 +62,24 @@ async function download(url, expected, options) {
   }
 }
 
-async function downloadFile(url, expected, {allowWebmAudio = false, explicitMedia = false} = {}) {
-  if (!permittedSource(url)) throw new Error("Use a direct file link without embedded credentials.");
+/**
+ * @param {string} url
+ * @param {string} expected
+ * @param {{allowWebmAudio?: boolean, explicitMedia?: boolean, checkPage?: boolean, signal?: AbortSignal}} [options]
+ */
+async function downloadFile(url, expected, {allowWebmAudio = false, explicitMedia = false, checkPage = false, signal} = {}) {
+  const inline = /^data:/i.test(url);
+  const limit = (inline ? 16 : checkPage ? 8 : 64) * 1024 * 1024;
+  if (inline && url.length > limit * 4 / 3 + 128) throw new Error("The inline file exceeds the download limit.");
+  if (!permittedSource(url)) throw new Error("Use a public HTTPS file link without private credentials or an invitation.");
   const ambiguous = !explicitMedia && expected === "media" && !_clipboardGetMediaKind({src: url}) && /^https?:/i.test(url);
+  if (ambiguous && !checkPage) {
+    throw invalidResponse(expected, new Error("Keep this link as text or choose a direct link to supported media."), true);
+  }
   const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal?.aborted) throw new Error("Paste canceled.");
+  signal?.addEventListener("abort", abort);
   const timer = setTimeout(() => controller.abort(), 30000);
   let blob;
   let filename;
@@ -43,25 +88,29 @@ async function downloadFile(url, expected, {allowWebmAudio = false, explicitMedi
     let response;
     try {
       response = await fetch(url, {
-        credentials: "omit", referrerPolicy: "no-referrer", signal: controller.signal,
+        redirect: "manual", cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer", signal: controller.signal,
       });
     } catch (error) {
       if (controller.signal.aborted) throw new Error("The file download timed out. Try a local upload.");
+      if (!/^https?:/i.test(url)) throw new Error("The local clipboard resource is unavailable. Choose a file.");
       // Preserve the existing external-reference path only for transport
       // failures. HTTP and content errors must never opt into it.
       throw invalidResponse(expected, new Error(`Failed to download pasted ${expected} URL from the remote host.`), ambiguous);
     }
+    if (response.type === "opaqueredirect" || response.redirected ||
+        (response.url && response.url !== new URL(url).href)) throw new Error("Use the final direct file URL. Redirects are disabled.");
     if (!response.ok || response.status === 206 || response.headers?.has?.("content-range")) {
       throw new Error(`Failed to download pasted ${expected} URL (${response.status}). Check the file link.`);
     }
-    if (response.url && !permittedSource(response.url)) throw new Error("Unsupported file redirect.");
     filename = _clipboardGetFilenameFromUrl(response.url || url);
     declared = _clipboardNormalizeMimeType(response.headers.get("content-type"));
     if (declared.startsWith("text/") || declared === "application/xhtml+xml") {
       throw invalidResponse(expected, new Error("The link returned text instead of supported media. Copy a direct file URL."), ambiguous);
     }
-    blob = await response.blob();
+    blob = await readLimited(response, controller, limit, declared);
   } finally {
+    if (!blob) controller.abort();
+    signal?.removeEventListener("abort", abort);
     clearTimeout(timer);
   }
   if (!blob.size) throw new Error("The downloaded file is empty.");
@@ -70,6 +119,7 @@ async function downloadFile(url, expected, {allowWebmAudio = false, explicitMedi
     if (!acceptsType(expected, type) && !(allowWebmAudio && type === "audio/webm")) {
       throw new Error("The downloaded file is incompatible with this target. Choose a matching file.");
     }
+    if (signal?.aborted) throw new Error("Paste canceled.");
     const data = blob.slice(0, blob.size, type);
     const name = _clipboardEnsureFilenameExtension(filename || "pasted_file", data);
     return new File([data], name, {type});
@@ -82,25 +132,25 @@ function _clipboardFetchImageUrl(url, options) {
   return download(url, "media", options);
 }
 
-function _clipboardFetchPdfUrl(url) {
-  return download(url, "PDF");
+function _clipboardFetchPdfUrl(url, options) {
+  return download(url, "PDF", options);
 }
 
-function _clipboardFetchAudioUrl(url) {
-  return download(url, "audio");
+function _clipboardFetchAudioUrl(url, options) {
+  return download(url, "audio", options);
 }
 
 async function _clipboardResolveImageInputBlob(input, options) {
   if (input?.blob || !input?.url) return input?.blob || null;
-  return _clipboardFetchImageUrl(input.url, {...options, explicitMedia: Boolean(input.explicitMedia || input.fallbackBlob)});
+  return _clipboardFetchImageUrl(input.url, {...options, checkPage: input.checkPage, signal: input.signal, explicitMedia: Boolean(input.explicitMedia || input.fallbackBlob)});
 }
 
 async function _clipboardResolvePdfInputBlob(input) {
-  return input?.blob || (input?.url ? _clipboardFetchPdfUrl(input.url) : null);
+  return input?.blob || (input?.url ? _clipboardFetchPdfUrl(input.url, {signal: input.signal}) : null);
 }
 
 async function _clipboardResolveAudioInputBlob(input) {
-  return input?.blob || (input?.url ? _clipboardFetchAudioUrl(input.url) : null);
+  return input?.blob || (input?.url ? _clipboardFetchAudioUrl(input.url, {signal: input.signal}) : null);
 }
 
 module.exports = {

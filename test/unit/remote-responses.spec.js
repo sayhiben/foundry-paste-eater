@@ -5,7 +5,7 @@ import {loadRuntime} from "./runtime-env.js";
 import {withMockImage, withMockVideo, withRejectingImage} from "./spec-helpers.js";
 
 const host = "https://files.example.test";
-const signedUrl = `${host}/art.png?signature=private-query#private-fragment`;
+const fileUrl = `${host}/art.png`;
 
 function response(type, data, overrides = {}) {
   return {
@@ -53,7 +53,7 @@ describe("URL02, URL10, URL11 • direct downloads on CA05, CA07, CH01 and JO07"
   ])("rejects %s before reading the body and never creates a fallback Note", async (_, overrides) => {
     const result = response("image/png", "invalid", overrides);
     globalThis.fetch.mockResolvedValueOnce(result);
-    await expect(api._clipboardHandleImageInputWithTextFallback({url: signedUrl})).rejects.toThrow();
+    await expect(api._clipboardHandleImageInputWithTextFallback({url: fileUrl})).rejects.toThrow();
     expect(result.blob).not.toHaveBeenCalled();
     expectNoWrites();
   });
@@ -70,7 +70,7 @@ describe("URL02, URL10, URL11 • direct downloads on CA05, CA07, CH01 and JO07"
     const tile = env.createControlledPlaceable("Tile");
     canvas.tiles.controlled = [tile];
     globalThis.fetch.mockResolvedValueOnce(build());
-    await expect(api._clipboardHandleImageInputWithTextFallback({url: signedUrl})).rejects.toThrow();
+    await expect(api._clipboardHandleImageInputWithTextFallback({url: fileUrl})).rejects.toThrow();
     expect(tile.document.update).not.toHaveBeenCalled();
     expectNoWrites();
   });
@@ -81,7 +81,7 @@ describe("URL02, URL10, URL11 • direct downloads on CA05, CA07, CH01 and JO07"
     });
     onTestFinished(() => read.mockRestore());
     globalThis.fetch.mockResolvedValueOnce(downloadFixture("test-token.png", "image/png"));
-    await expect(api._clipboardFetchImageUrl(signedUrl)).rejects.toThrow();
+    await expect(api._clipboardFetchImageUrl(fileUrl)).rejects.toThrow();
     expectNoWrites();
   });
 
@@ -93,7 +93,7 @@ describe("URL02, URL10, URL11 • direct downloads on CA05, CA07, CH01 and JO07"
     const create = vi.spyOn(document, "createElement").mockReturnValueOnce(video);
     onTestFinished(() => create.mockRestore());
     globalThis.fetch.mockResolvedValueOnce(downloadFixture("test-video.webm", "video/webm"));
-    await expect(api._clipboardFetchImageUrl(signedUrl)).rejects.toThrow("Cannot play");
+    await expect(api._clipboardFetchImageUrl(fileUrl)).rejects.toThrow("Cannot play");
     expect(video.removeAttribute).toHaveBeenCalledWith("src");
     expectNoWrites();
   });
@@ -101,25 +101,75 @@ describe("URL02, URL10, URL11 • direct downloads on CA05, CA07, CH01 and JO07"
   it("releases the object URL when a plausible image fails to decode", async () => {
     onTestFinished(withRejectingImage());
     globalThis.fetch.mockResolvedValueOnce(downloadFixture("test-token.png", "image/png"));
-    await expect(api._clipboardHandleImageInputWithTextFallback({url: signedUrl})).rejects.toThrow();
+    await expect(api._clipboardHandleImageInputWithTextFallback({url: fileUrl})).rejects.toThrow();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith(URL.createObjectURL.mock.results[0].value);
     expectNoWrites();
   });
 
-  it("accepts an extensionless redirected PNG, discards the misleading suffix and omits credentials and referrers", async () => {
+  it("accepts a PNG with a mismatched extension, discards the misleading suffix and omits credentials and referrers", async () => {
     onTestFinished(withMockImage());
     const result = downloadFixture("test-token.png", "application/octet-stream");
-    globalThis.fetch.mockResolvedValueOnce({...result, url: `${host}/final?name=wrong.jpg`});
+    globalThis.fetch.mockResolvedValueOnce(result);
     const file = await api._clipboardFetchImageUrl(`${host}/request.jpg`);
-    expect(file).toMatchObject({name: "final.png", type: "image/png", size: (await result.blob()).size});
+    expect(file).toMatchObject({name: "request.png", type: "image/png", size: (await result.blob()).size});
     expect(globalThis.fetch).toHaveBeenCalledExactlyOnceWith(`${host}/request.jpg`, expect.objectContaining({
-      credentials: "omit", referrerPolicy: "no-referrer", signal: expect.any(AbortSignal),
+      redirect: "manual", credentials: "omit", referrerPolicy: "no-referrer", signal: expect.any(AbortSignal),
     }));
     expect(URL.revokeObjectURL).toHaveBeenCalledOnce();
   });
 
+  it.each(["https://127.1/a.png", "https://[::1]/a.png", "http://localhost/a.png", "https://nas/a.png",
+    "https://example.test/file.png?signature=private-query", "https://example.test/public.png#token",
+    "https://drive.google.com/a.jpg", "https://example.test/join/a.jpg", "https://host.test/share/private.pdf",
+  ])("blocks private and local destinations before requesting %s", async url => {
+    await expect(api._clipboardFetchImageUrl(url)).rejects.toThrow();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expectNoWrites();
+  });
+
+  it("bounds declared, buffered, streamed and inline inputs before decoding", async () => {
+    const big = 65 * 1024 * 1024;
+    const base = {ok: true, headers: new Headers()};
+    const releaseLock = vi.fn();
+    const chunks = (...parts) => ({getReader: () => ({
+      releaseLock, read: async () => parts.length ? {value: parts.shift()} : {done: true},
+    })});
+    globalThis.fetch.mockResolvedValueOnce({...base, headers: new Headers({"content-length": String(big)})})
+      .mockResolvedValueOnce({...base, blob: async () => ({size: big})})
+      .mockResolvedValueOnce({...base, body: chunks({byteLength: big - 1}, {byteLength: 2})})
+      .mockResolvedValueOnce({...base, body: chunks(new Uint8Array(0))});
+    for (let i = 0; i < 3; i++) {
+      await expect(api._clipboardFetchImageUrl(fileUrl)).rejects.toThrow("limit");
+      expect(globalThis.fetch.mock.calls[i][1].signal.aborted).toBe(true);
+    }
+    await expect(api._clipboardFetchImageUrl(fileUrl)).rejects.toThrow("empty");
+    expect(releaseLock).toHaveBeenCalledTimes(2);
+    await expect(api._clipboardFetchImageUrl("data:image/png;base64," + "A".repeat(23 * 1024 * 1024))).rejects.toThrow("limit");
+    expect(globalThis.fetch).toHaveBeenCalledTimes(4);
+    expectNoWrites();
+  });
+
+  it("stops a public URL post if the audience changes during upload", async () => {
+    onTestFinished(withMockImage());
+    const editor = document.createElement("textarea");
+    editor.id = "chat-message";
+    document.body.append(editor);
+    editor.focus();
+    game.release.version = "14.371";
+    env.settingsValues.set("core.messageMode", "public");
+    globalThis.fetch.mockResolvedValueOnce(downloadFixture("test-token.png", "image/png"));
+    env.MockFilePicker.upload.mockImplementationOnce(async () => {
+      env.settingsValues.set("core.messageMode", "gm");
+      return {path: "file.png"};
+    });
+    await expect(api._clipboardHandleChatImageInputWithTextFallback({url: fileUrl}, editor)).resolves.toBe(false);
+    expect(editor.value).toBe(fileUrl);
+    expect(env.MockFilePicker.upload).toHaveBeenCalledOnce();
+    expect(foundry.documents.ChatMessage.create).not.toHaveBeenCalled();
+  });
+
   it("redacts credentials and queries in URL and error details", () => {
-    const link = signedUrl.replace("https://", "https://private-user:private-pass@");
+    const link = (fileUrl + "?signature=private-query#private-fragment").replace("https://", "https://private-user:private-pass@");
     api._clipboardLog("warn", "Invalid response", {url: new URL(link), error: new Error(link)});
     expect(JSON.stringify(api._clipboardGetLogHistory())).not.toContain("private-");
   });
@@ -128,6 +178,7 @@ describe("URL02, URL10, URL11 • direct downloads on CA05, CA07, CH01 and JO07"
     const url = `${host}/article`;
     globalThis.fetch.mockResolvedValueOnce(response("text/html", "<p>article</p>"));
     await expect(api._clipboardHandleImageInputWithTextFallback({url})).resolves.toBe(true);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
     expect(foundry.documents.JournalEntry.create).toHaveBeenCalledOnce();
     expect(game.journal.contents[0].pages.contents[0].text.content).toContain(url);
     expect(canvas.scene.createEmbeddedDocuments).toHaveBeenCalledExactlyOnceWith("Note", expect.any(Array));
@@ -137,7 +188,7 @@ describe("URL02, URL10, URL11 • direct downloads on CA05, CA07, CH01 and JO07"
   it("does not turn an explicit extensionless image into a Journal after a login redirect", async () => {
     const input = api._clipboardExtractImageInputFromValues({html: `<img src="${host}/download?id=123">`});
     globalThis.fetch.mockResolvedValueOnce(response("text/html", "<p>login</p>", {url: `${host}/login`}));
-    await expect(api._clipboardHandleImageInputWithTextFallback(input)).rejects.toThrow("returned text");
+    await expect(api._clipboardHandleImageInputWithTextFallback(input)).rejects.toThrow("Redirects");
     expectNoWrites();
   });
 
@@ -146,7 +197,7 @@ describe("URL02, URL10, URL11 • direct downloads on CA05, CA07, CH01 and JO07"
     editor.id = "chat-message";
     document.body.append(editor);
     editor.focus();
-    const input = {url: signedUrl.replace(".png", ".pdf")};
+    const input = {url: fileUrl.replace(".png", ".pdf")};
     const pending = Promise.withResolvers();
     globalThis.fetch.mockReturnValueOnce(pending.promise);
     const handled = api._clipboardWithChatUrlFallback(input, editor, () => api._clipboardHandleChatPdfInput(input));
@@ -183,8 +234,8 @@ describe("URL02, URL10, URL11 • direct downloads on CA05, CA07, CH01 and JO07"
     globalThis.fetch.mockResolvedValueOnce(downloadFixture("test-token.png", "image/png"));
     const write = stage === "upload" ? env.MockFilePicker.upload : foundry.documents.ChatMessage.create;
     write.mockRejectedValueOnce(new Error(`${stage} failed`));
-    await expect(api._clipboardHandleChatImageInputWithTextFallback({url: signedUrl}, editor)).rejects.toThrow(stage);
-    expect(editor.value).toBe(signedUrl);
+    await expect(api._clipboardHandleChatImageInputWithTextFallback({url: fileUrl}, editor)).rejects.toThrow(stage);
+    expect(editor.value).toBe(fileUrl);
     expect(write).toHaveBeenCalledOnce();
   });
 
@@ -196,7 +247,7 @@ describe("URL02, URL10, URL11 • direct downloads on CA05, CA07, CH01 and JO07"
     canvas.notes.controlled = [note];
     globalThis.fetch.mockResolvedValueOnce(downloadFixture("test-token.png", "image/png"));
     env.MockFilePicker.upload.mockRejectedValueOnce(new Error("Permission denied"));
-    await expect(api._clipboardHandleImageInputWithTextFallback({url: signedUrl})).rejects.toMatchObject({
+    await expect(api._clipboardHandleImageInputWithTextFallback({url: fileUrl})).rejects.toMatchObject({
       clipboardStoragePermission: true,
     });
     expect(env.MockFilePicker.upload).toHaveBeenCalledOnce();
@@ -215,7 +266,7 @@ describe("URL02, URL10, URL11 • direct downloads on CA05, CA07, CH01 and JO07"
     const editor = document.createElement("textarea");
     document.body.append(editor);
     editor.focus();
-    const input = {url: signedUrl.replace(".png", `.${ext}`)};
+    const input = {url: fileUrl.replace(".png", `.${ext}?v=123`)};
     globalThis.fetch.mockResolvedValueOnce(response("text/html", "<p>login</p>"));
     await expect(api._clipboardWithChatUrlFallback(input, editor, () => api[handler](input))).resolves.toBe(false);
     expect(editor.value).toBe(input.url);

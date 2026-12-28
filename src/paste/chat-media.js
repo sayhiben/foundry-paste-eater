@@ -14,11 +14,11 @@ const {
 const {_clipboardRunChatWorkflow} = require("./chat-audience");
 const {_clipboardOpenChatUploadPicker} = require("./scene-tools");
 
-async function _clipboardHandleChatImageBlob(blob, audience) {
+async function _clipboardHandleChatImageBlob(blob, audience, check) {
   if (!blob) return false;
   if (!_clipboardCanUseChatMedia()) return false;
   try {
-    return await _clipboardPostChatImage(blob, audience);
+    return await _clipboardPostChatImage(blob, audience, check);
   } catch (error) {
     throw _clipboardAnnotateWorkflowError(error, {
       clipboardContentSummary: _clipboardDescribeAttemptedMediaContent({blob}),
@@ -39,7 +39,7 @@ async function _clipboardHandleChatImageInput(imageInput, audience) {
           imageInput: _clipboardDescribeImageInput(imageInput),
           error: _clipboardSerializeError(error),
         });
-        return _clipboardHandleChatImageBlob(imageInput.fallbackBlob, audience);
+        return _clipboardHandleChatImageBlob(imageInput.fallbackBlob, audience, imageInput.check);
       }
 
       _clipboardLog("warn", "Direct media URL cannot be posted as chat media after download failed", {
@@ -53,8 +53,9 @@ async function _clipboardHandleChatImageInput(imageInput, audience) {
     throw error;
   }
   if (!blob) return false;
-  if (blob.type === "audio/webm") return require("./audio-workflows")._clipboardHandleChatAudioInput({blob}, audience);
-  return _clipboardHandleChatImageBlob(blob, audience);
+  imageInput.check?.();
+  if (blob.type === "audio/webm") return require("./audio-workflows")._clipboardHandleChatAudioInput({blob, check: imageInput.check}, audience);
+  return _clipboardHandleChatImageBlob(blob, audience, imageInput.check);
 }
 
 function _clipboardHandleChatUploadAction(target) {
