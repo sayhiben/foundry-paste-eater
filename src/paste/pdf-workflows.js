@@ -1,4 +1,4 @@
-const {CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF} = require("../constants");
+const {CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF, CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_TEXT_SETTING} = require("../constants");
 const {
   _clipboardDescribeDestinationForLog,
   _clipboardLog,
@@ -31,6 +31,7 @@ const {
 } = require("../context");
 const {
   _clipboardCanUseCanvasText,
+  _clipboardUserMeetsMinimumRole,
   _clipboardCanUseChatMedia,
 } = require("../settings");
 const {
@@ -42,6 +43,7 @@ const {_clipboardGetChatAudience, _clipboardGetChatJournalReaders} = require("./
 const {_clipboardCreatePdfChatMessage} = require("../chat");
 const {
   _clipboardGetFocusedPdfFieldTarget,
+  _clipboardIsCurrentFieldTarget,
   _clipboardPopulatePdfFieldTarget,
 } = require("../field-targets");
 const {
@@ -181,7 +183,7 @@ async function _clipboardTryUploadPdfPreviewBlob(previewBlob, destination) {
   }
 }
 
-async function _clipboardResolvePdfResource(pdfInput, {beforeUpload} = {}) {
+async function _clipboardResolvePdfResource(pdfInput, {beforeUpload, preview = true} = {}) {
   if (!pdfInput) return null;
 
   let blob = pdfInput.blob || null;
@@ -220,7 +222,7 @@ async function _clipboardResolvePdfResource(pdfInput, {beforeUpload} = {}) {
   await _clipboardCreateFolderIfMissing(destination);
   beforeUpload?.();
   const uploadPath = await _clipboardUploadPdfBlob(blob, destination);
-  const previewBlob = await _clipboardTryCreatePdfPreviewBlob(pdfInput, blob, name);
+  const previewBlob = preview && await _clipboardTryCreatePdfPreviewBlob(pdfInput, blob, name);
   const previewSrc = await _clipboardTryUploadPdfPreviewBlob(previewBlob, destination);
 
   _clipboardLog("info", "Resolved pasted PDF resource", {
@@ -337,14 +339,23 @@ async function _clipboardHandleChatPdfInput(pdfInput, audience = _clipboardGetCh
 }
 
 async function _clipboardHandlePdfFieldInput(pdfInput, target) {
-  if (!_clipboardCanUseCanvasText()) return false;
-
   const pdfFieldTarget = target?.field ? target : _clipboardGetFocusedPdfFieldTarget(target);
   if (!pdfFieldTarget) return false;
 
+  const canEditSource = () =>
+    _clipboardIsCurrentFieldTarget(pdfFieldTarget, _clipboardGetFocusedPdfFieldTarget) &&
+    _clipboardUserMeetsMinimumRole(CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_TEXT_SETTING) &&
+    _clipboardCanUserModifyDocument(pdfFieldTarget.document) &&
+    _clipboardHasCoreFileUploadPermissions();
+  if (!canEditSource()) return false;
   try {
-    const pdfData = await _clipboardResolvePdfResource(pdfInput);
-    if (!pdfData?.src) return false;
+    const pdfData = await _clipboardResolvePdfResource(pdfInput, {
+      preview: false,
+      beforeUpload() {
+        if (!canEditSource()) throw new Error("The PDF source or your permissions changed during paste.");
+      },
+    });
+    if (!pdfData?.src || !canEditSource()) return false;
     return _clipboardPopulatePdfFieldTarget(pdfFieldTarget, pdfData.src, pdfInput);
   } catch (error) {
     throw _clipboardAnnotateWorkflowError(error, {

@@ -1753,7 +1753,7 @@ describe("paste and handler workflows", () => {
       expect(note.update).not.toHaveBeenCalled();
     });
 
-    it("fills focused PDF Journal page src fields from uploaded PDFs", async () => {
+    it("stages one intact source without rendering a preview when map notes are off (JO07, FILE10)", async () => {
       const root = document.createElement("form");
       root.id = "JournalEntryPageConfig-2";
       root.className = "application sheet journal-page";
@@ -1766,11 +1766,24 @@ describe("paste and handler workflows", () => {
         object: page,
       }]]);
       const field = root.querySelector("input");
-
+      env.settingsValues.set("foundry-paste-eater.canvas-text-paste-mode", "disabled");
+      Object.assign(globalThis.game.user, {isGM: false, role: 1});
+      page.canUserModify = vi.fn(() => true);
+      onTestFinished(installMockPdfJsPreview());
+      const blob = await downloadFixture("test-document.pdf", "application/pdf").blob();
       await expect(api._clipboardHandlePdfFieldInput({
-        blob: new File(["pdf"], "form.pdf", {type: "application/pdf"}),
+        blob: new File([blob], "form.pdf", {type: "application/pdf"}),
       }, field)).resolves.toBe(true);
 
+      expect(page.canUserModify).toHaveBeenCalledWith(globalThis.game.user, "update");
+      expect(globalThis.pdfjsLib.getDocument).not.toHaveBeenCalled();
+      expect(env.MockFilePicker.upload).toHaveBeenCalledOnce();
+      const file = env.MockFilePicker.upload.mock.calls[0][2];
+      expect(file.size).toBe(blob.size);
+      expect(file.type).toBe("application/pdf");
+      expect(page.update).not.toHaveBeenCalled();
+      expect(globalThis.canvas.scene.createEmbeddedDocuments).not.toHaveBeenCalled();
+      expect(globalThis.game.messages.contents).toHaveLength(0);
       expect(field.value).toMatch(/^pasted_images\/form-\d+\.pdf\?foundry-paste-eater=\d+$/);
     });
 
@@ -1796,7 +1809,44 @@ describe("paste and handler workflows", () => {
       expect(field.value).toBe("https://example.com/form.pdf");
     });
 
-    it("returns false for PDF field handling when disabled or unsupported", async () => {
+    it.each(["role", "viewer", "upload", "browse", "stale", "readonly"])("blocks PDF source before fetch or upload for %s", async denied => {
+      Object.assign(globalThis.game.user, {isGM: false, role: 1});
+      const root = document.createElement("form");
+      root.dataset.appid = "pdf";
+      root.innerHTML = '<input type="text" name="src">';
+      document.body.append(root);
+      const page = {documentName: "JournalEntryPage", type: "pdf", isOwner: denied !== "viewer"};
+      globalThis.ui.windows.pdf = {document: page};
+      const field = root.querySelector("input");
+      const target = api._clipboardGetFocusedPdfFieldTarget(field);
+      if (denied === "role") env.settingsValues.set("foundry-paste-eater.minimum-role-canvas-text", "GAMEMASTER");
+      if (denied === "upload") env.settingsValues.set("core.permissions", {FILES_BROWSE: [1]});
+      if (denied === "browse") env.settingsValues.set("core.permissions", {FILES_UPLOAD: [1]});
+      if (denied === "stale") globalThis.ui.windows.pdf.document = {...page};
+      if (denied === "readonly") field.readOnly = true;
+      await expect(api._clipboardHandlePdfFieldInput({url: "https://example.com/file.pdf"}, target)).resolves.toBe(false);
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      expect(env.MockFilePicker.browse).not.toHaveBeenCalled();
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+      expect(field.value).toBe("");
+      expect(env.journalEntries.size).toBe(0);
+    });
+
+    it("stops if a PDF source changes before the upload starts", async () => {
+      const root = document.createElement("form");
+      root.dataset.appid = "pdf";
+      root.innerHTML = '<input type="text" name="src">';
+      document.body.append(root);
+      globalThis.ui.windows.pdf = {document: {documentName: "JournalEntryPage", type: "pdf"}};
+      const field = root.querySelector("input");
+      env.MockFilePicker.browse.mockImplementationOnce(async () => { field.value = "new.pdf"; });
+      const blob = await downloadFixture("test-document.pdf", "application/pdf").blob();
+      await expect(api._clipboardHandlePdfFieldInput({blob}, field)).rejects.toThrow("changed during paste");
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+      expect(field.value).toBe("new.pdf");
+    });
+
+    it("returns false for PDF field handling when disconnected or unsupported", async () => {
       await expect(api._clipboardHandlePdfFieldInput({
         blob: new File(["pdf"], "field.pdf", {type: "application/pdf"}),
       }, document.createElement("input"))).resolves.toBe(false);

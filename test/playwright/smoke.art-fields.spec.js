@@ -177,6 +177,55 @@ test.afterEach(async ({foundryPage: page}) => {
 });
 
 
+test("JO07 FILE10 stages a PDF without auto-saving or uploading a preview with scene notes off", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  const previous = await setModuleSettings(page, {"canvas-text-paste-mode": "disabled"});
+  try {
+    const entryId = await page.evaluate(async prefix => {
+      const entry = await foundry.documents.JournalEntry.create({
+        name: prefix,
+        pages: [{name: "Handout", type: "pdf"}],
+      });
+      return entry.id;
+    }, run.prefix);
+    const before = await getStateSnapshot(page);
+    const saved = () => page.evaluate(id => game.journal.get(id).pages.contents[0].src || "", entryId);
+    for (const save of [false, true]) {
+      const sheetId = await page.evaluate(async id => {
+        const sheet = game.journal.get(id).pages.contents[0].sheet;
+        await sheet.render(true);
+        return sheet.id;
+      }, entryId);
+      const selector = `[id="${sheetId}"] file-picker[name="src"] input`;
+      const input = page.locator(selector);
+      await expect(input).toHaveValue("");
+      await input.focus();
+      await dispatchFilePaste(page, {targetSelector: selector, filename: "test-document.pdf", mimeType: "application/pdf"});
+      await expect.poll(() => input.inputValue()).toContain(run.uploadFolder);
+      const staged = await input.inputValue();
+      const files = await page.evaluate(async folder => {
+        const listing = await foundry.applications.apps.FilePicker.implementation.browse("data", folder);
+        return listing.files;
+      }, run.uploadFolder);
+      expect(files).toHaveLength(save ? 2 : 1);
+      const upload = await page.request.get(new URL(staged, page.url()).href);
+      expect(await upload.body()).toEqual(require("node:fs").readFileSync(getFixturePath("test-document.pdf")));
+      expect(await saved()).toBe("");
+      if (save) {
+        await page.locator(`[id="${sheetId}"] button[type="submit"]`).click();
+        await expect.poll(saved).toBe(staged);
+      }
+      await page.evaluate(id => game.journal.get(id).pages.contents[0].sheet.close(), entryId);
+      expect(await saved()).toBe(save ? staged : "");
+    }
+    const after = await getStateSnapshot(page);
+    for (const key of ["notes", "journals", "messages"]) expect(after[key]).toHaveLength(before[key].length);
+  } finally {
+    await restoreModuleSettings(page, previous);
+    await cleanupClipboardRun(page, run);
+  }
+});
+
 test("fills a focused actor portrait field instead of creating canvas media", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
   try {
