@@ -16,7 +16,7 @@ function _clipboardRequireNoteCreation() {
 }
 
 function _clipboardCheckTextDestination(document) {
-  if (!_clipboardCanUserModifyDocument(document)) {
+  if (document.locked || !_clipboardCanUserModifyDocument(document)) {
     throw new Error("Every selected Token, Tile or Note must be editable to receive pasted text.");
   }
 
@@ -37,8 +37,8 @@ function _clipboardCheckTextDestination(document) {
   if (!isNote) {
     const pin = link?.noteId && canvas.scene.notes.get(link.noteId);
     if (!pin) _clipboardRequireNoteCreation();
-    else if (!_clipboardCanUserModifyDocument(pin)) {
-      throw new Error("You need permission to update every associated scene Note.");
+    else if (pin.locked || !_clipboardCanUserModifyDocument(pin)) {
+      throw new Error("Every associated scene Note must be unlocked and editable to receive pasted text.");
     }
   }
 }
@@ -52,12 +52,18 @@ function _clipboardJournalSelectionGuard(documents, checkDocument) {
     const link = document.documentName === "Note" ? document : _clipboardGetAssociatedTextNoteData(document);
     const {entry, page} = _clipboardGetSceneNoteEntryAndPage(link);
     const {entryId, pageId, noteId} = link || {};
+    const parent = document.parent;
+    const pin = noteId && scene.notes.get(noteId);
+    const pinEntryId = pin?.entryId;
+    const pinPageId = pin?.pageId;
     return () => {
       const current = document.documentName === "Note" ? document : _clipboardGetAssociatedTextNoteData(document);
       const destination = _clipboardGetSceneNoteEntryAndPage(current);
       if (current?.entryId !== entryId || current?.pageId !== pageId || current?.noteId !== noteId ||
           destination.entry !== entry || destination.page !== page ||
-          (document.parent && (document.parent !== scene || scene.getEmbeddedDocument(document.documentName, document.id) !== document))) {
+          (noteId && scene.notes.get(noteId) !== pin) || pin?.entryId !== pinEntryId || pin?.pageId !== pinPageId ||
+          document.parent !== parent || (parent && parent !== scene) ||
+          (scene.getEmbeddedDocument && scene.getEmbeddedDocument(document.documentName, document.id) !== document)) {
         throw new Error("A selected document or its Journal destination changed during paste.");
       }
       checkDocument(document);
@@ -78,7 +84,14 @@ async function _clipboardApplyJournalSelection(documents, guard, write, {uploade
     beforeWrite?.();
     for (const document of documents) {
       guard(completed);
-      await write(document, writtenPages);
+      // A page write can yield to a relink, replacement or permission change.
+      const beforePin = ({entry, page}) => {
+        guard(completed);
+        if (game.journal.get(entry.id) !== entry || entry.pages.get(page.id) !== page) {
+          throw new Error("The Journal page changed before the Note could be saved.");
+        }
+      };
+      await write(document, writtenPages, beforePin);
       completed++;
     }
     return true;

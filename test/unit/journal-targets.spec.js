@@ -23,6 +23,93 @@ describe("CA10, CA13 • FILE01 and FILE10 shared Journal destinations", () => {
     return env.api._clipboardHandleCanvasPdfInput({blob: new File(["pdf"], "pages.pdf", {type: "application/pdf"})});
   }
 
+  function changeDuringWrite(write, change) {
+    const original = write.getMockImplementation();
+    write.mockImplementationOnce(async (...args) => {
+      const result = await original(...args);
+      change();
+      return result;
+    });
+  }
+
+  it("leaves a concurrent pin change intact while appending to an existing text page", async () => {
+    const [pin] = pins;
+    canvas.notes.controlled = [pin];
+    const page = entry.pages.get("a");
+    changeDuringWrite(page.update, () => { pin.document.pageId = "b"; });
+
+    await expect(pasteText()).resolves.toBe(true);
+    expect(page.text.content).toBe("<p>Repeat</p>");
+    expect(pin.document.pageId).toBe("b");
+    expect(pin.document.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["text", "relink"],
+    ["PDF", "relink"],
+    ["text", "replacement"],
+    ["text", "page removal"],
+    ["PDF", "permission loss"],
+  ])("stops after creating a %s page if a pin changes during the write (%s)", async (kind, change) => {
+    const [pin] = pins;
+    canvas.notes.controlled = [pin];
+    const note = pin.document;
+    note.pageId = "picture";
+    note.parent = canvas.scene;
+    canvas.scene.getEmbeddedDocument = () => note;
+    const other = env.createJournalEntry({pages: [{id: "other"}]});
+    changeDuringWrite(entry.createEmbeddedDocuments, () => {
+      if (change === "relink") Object.assign(note, {entryId: other.id, pageId: "other"});
+      if (change === "replacement") canvas.scene.getEmbeddedDocument = () => ({...note});
+      if (change === "page removal") entry.pages.set(entry.pages.contents.at(-1).id, undefined);
+      if (change === "permission loss") {
+        game.user.isGM = false;
+        note.canUserModify = () => false;
+      }
+    });
+
+    await expect(kind === "text" ? pasteText() : pastePdf()).rejects.toThrow(
+      "1 Journal page written. 0 of 1 selected targets completed."
+    );
+    expect(entry.pages.contents).toHaveLength(4);
+    expect(note.entryId).toBe(change === "relink" ? other.id : entry.id);
+    expect(note.pageId).toBe(change === "relink" ? "other" : "picture");
+    expect(note.update).not.toHaveBeenCalled();
+  });
+
+  it("checks the associated pin as well as its Token before updating either link", async () => {
+    const note = pins[0].document;
+    note.pageId = "picture";
+    canvas.scene.notes.contents.push(note);
+    canvas.notes.controlled = [];
+    canvas.activeLayer = canvas.tokens;
+    const token = env.createControlledPlaceable("Token", {
+      flags: {"foundry-paste-eater": {textNote: {entryId: entry.id, pageId: "picture", noteId: note.id}}},
+    });
+    canvas.tokens.controlled = [token];
+    changeDuringWrite(entry.createEmbeddedDocuments, () => { note.pageId = "b"; });
+
+    await expect(pasteText()).rejects.toThrow("1 Journal page written. 0 of 1 selected targets completed.");
+    expect(note.pageId).toBe("b");
+    expect(note.update).not.toHaveBeenCalled();
+    expect(token.document.setFlag).not.toHaveBeenCalled();
+  });
+
+  it("does not rewrite an existing associated pin or flag when appending text", async () => {
+    const note = pins[0].document;
+    canvas.scene.notes.contents.push(note);
+    canvas.notes.controlled = [];
+    canvas.activeLayer = canvas.tiles;
+    const tile = env.createControlledPlaceable("Tile", {
+      flags: {"foundry-paste-eater": {textNote: {entryId: entry.id, pageId: "a", noteId: note.id}}},
+    });
+    canvas.tiles.controlled = [tile];
+    await pasteText();
+    expect(entry.pages.get("a").update).toHaveBeenCalledOnce();
+    expect(note.update).not.toHaveBeenCalled();
+    expect(tile.document.setFlag).not.toHaveBeenCalled();
+  });
+
   it("appends once per page on each gesture and distinguishes identical page IDs in separate entries", async () => {
     const other = env.createJournalEntry({pages: [{id: "a"}]});
     pins.push(env.createControlledPlaceable("Note", {entryId: other.id, pageId: "a"}));

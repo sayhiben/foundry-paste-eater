@@ -47,6 +47,8 @@ const {
   _clipboardHasPasteConflict,
   _clipboardExecutePasteWorkflow,
 } = require("../workflows");
+const {_clipboardGetMediaKind} = require("../media");
+const {_clipboardHasCoreFileUploadPermissions} = require("../storage");
 const {_clipboardHandleChatImageInputWithTextFallback} = require("./chat");
 
 function _clipboardConsumePasteEvent(event) {
@@ -429,7 +431,11 @@ function _clipboardOnPaste(event) {
   }
 
   const imageInput = _clipboardExtractImageInputFromDataTransfer(event.clipboardData);
-  if (imageInput) {
+  // Ordinary links can still be pasted as text when a media upload isn't possible.
+  const plainLink = isCanvasTarget && imageInput?.url && /^https?:/i.test(imageInput.url) &&
+    !imageInput.explicitMedia && !imageInput.fallbackBlob && !_clipboardGetMediaKind({src: imageInput.url}) &&
+    !_clipboardHasCoreFileUploadPermissions();
+  if (imageInput && !plainLink) {
     if (!isCanvasTarget && !isChatTarget && !artFieldTarget) return;
     const route = _clipboardResolveNativePasteRoute({
       hasMediaInput: true,
@@ -475,7 +481,7 @@ function _clipboardOnPaste(event) {
   }
 
   if (!isCanvasTarget) return;
-  const textInput = _clipboardExtractTextInputFromDataTransfer(event.clipboardData);
+  const textInput = plainLink ? {text: imageInput.text || imageInput.url} : _clipboardExtractTextInputFromDataTransfer(event.clipboardData);
   if (!textInput) return;
   const textContext = _clipboardResolveTextPasteContext(context);
   const route = _clipboardResolveNativePasteRoute({

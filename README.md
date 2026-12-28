@@ -51,7 +51,7 @@ Select the Warden and paste another portrait. If every selected Token is linked 
 ![The selected Ember Warden beside the Replace Selected Token Art dialog offering Scene token only or Actor portrait plus linked token art](docs/screenshots/token-art.png)
 
 - **Scene token only** changes the selected scene art. Token and Tile replacements preserve position and dimensions.
-- **Actor portrait + linked token art** changes the Actor portrait, prototype texture and linked Tokens across scenes. If the GM requires this mode, an ineligible selection stops the image change. Video stays scene-only.
+- **Actor portrait + linked token art** changes the Actor portrait, prototype texture and linked Tokens across scenes. Each scene checks the approved Tokens again before writing. If a Token was relinked or access changed, the paste stops and reports how many Actors and Tokens already changed. Newly linked Tokens stay untouched. If the GM requires this mode, an ineligible selection stops the image change. Video stays scene-only.
 
 For scenery, switch to **Tiles** and paste with nothing selected. Video Tiles autoplay muted and loop. Use **Caps Lock** with Ctrl+V or Cmd+V to create a hidden Token or Tile. Replacements retain their visibility.
 
@@ -59,7 +59,7 @@ When several layers have selections, artwork favors the active type, then the re
 
 ## Build a Journal as you play
 
-The GM can enable text notes independently of Token and Tile art settings. You need permission to edit the selected documents and their linked Journal pages, or to create any new Journal and Note.
+The GM can enable text notes independently of Token and Tile art settings. You need permission to edit the selected documents and their linked Journal pages, or to create any new Journal and Note. A locked selection or associated Note stops the entire paste before any changes.
 
 1. Select a Token or Tile and paste a line of text, such as *Ashwing guards the forge.*
 2. Keep it selected and paste another clue. Open the Note on the map to see both entries on one page.
@@ -68,6 +68,8 @@ The GM can enable text notes independently of Token and Tile art settings. You n
 ![A Note on Ashwing opens the Ashwing Notes Journal with three separate pasted clues on one page](docs/screenshots/linked-notes.png)
 
 **For a PDF handout**, paste the file on the canvas. Paste Eater creates a Journal with a PDF page and pins a Note. A selected Token or Tile keeps its art and gets a separate handout. To add a page to an existing Journal, select its **Note** first. Each selected pin opens the new page and the Journal keeps its existing permissions. Pins sharing one Journal add a single PDF page per paste. Text appends once per distinct destination page. A read-only target blocks the group.
+
+Appending to an existing text page leaves its pin alone. If another user relinks a pin while a new page is being created, Paste Eater keeps that change and reports how many pages it wrote. Check the Journal before retrying.
 
 New canvas and public chat PDF Journals give players **Observer** access. A first-page preview appears when available. A generic icon still opens the PDF. Canvas text, canvas PDFs and the PDF source field currently require **Canvas text paste mode → Scene notes** and the corresponding role.
 

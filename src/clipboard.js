@@ -243,7 +243,8 @@ function _clipboardGetUrlBackedImageInputCandidate(
 ) {
   const fallbackText = plainText || "";
   const trimmedPlainText = fallbackText.trim();
-  const uriListUrl = _clipboardExtractImageUrlFromUriList(uriList);
+  const htmlUrl = _clipboardExtractImageUrlFromHtml(html);
+  const uriListUrl = !htmlUrl && _clipboardExtractImageUrlFromUriList(uriList);
   if (uriListUrl) {
     return {
       imageInput: {
@@ -254,11 +255,11 @@ function _clipboardGetUrlBackedImageInputCandidate(
     };
   }
 
-  const htmlUrl = _clipboardExtractImageUrlFromHtml(html);
   if (htmlUrl) {
     return {
       imageInput: {
         url: htmlUrl,
+        explicitMedia: true,
         text: fallbackText || htmlUrl,
       },
       message: htmlMessage,
