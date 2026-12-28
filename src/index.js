@@ -20,6 +20,7 @@ uiHandlers._clipboardBindEventDocument(document);
 Hooks.once("init", function() {
   settings._clipboardRegisterSettings();
   Hooks.on("getSceneControlButtons", uiHandlers._clipboardAddSceneControlButtons);
+  Hooks.on("renderDrawingPalette", fieldTargets._clipboardOnRenderDrawingPalette);
   Hooks.on("renderDocumentSheetV2", fieldTargets._clipboardOnRenderPortrait);
   Hooks.on("renderChatInput", uiHandlers._clipboardOnRenderChatInput);
   Hooks.on("openDetachedWindow", uiHandlers._clipboardOnOpenDetachedWindow);
