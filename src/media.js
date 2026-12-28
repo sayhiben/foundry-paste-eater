@@ -139,8 +139,13 @@ function _clipboardIsImageMimeType(mimeType) {
   return _clipboardNormalizeMimeType(mimeType).startsWith("image/");
 }
 
+// Browser and OS associations sometimes present playlists as recordings.
+function _clipboardIsManifestMimeType(type) {
+  return /^(?:audio|video|application)\/(?:x-)?(?:mpegurl|m3u8?|scpls|pls|vnd\.apple\.mpegurl|dash\+xml|rss\+xml|atom\+xml|xspf\+xml|ms-asf)$/i.test(_clipboardNormalizeMimeType(type));
+}
+
 function _clipboardIsVideoMimeType(mimeType) {
-  return _clipboardNormalizeMimeType(mimeType).startsWith("video/");
+  return !_clipboardIsManifestMimeType(mimeType) && _clipboardNormalizeMimeType(mimeType).startsWith("video/");
 }
 
 function _clipboardIsPdfMimeType(mimeType) {
@@ -149,7 +154,7 @@ function _clipboardIsPdfMimeType(mimeType) {
 }
 
 function _clipboardIsAudioMimeType(mimeType) {
-  return _clipboardNormalizeMimeType(mimeType).startsWith("audio/");
+  return !_clipboardIsManifestMimeType(mimeType) && _clipboardNormalizeMimeType(mimeType).startsWith("audio/");
 }
 
 function _clipboardIsMediaMimeType(mimeType) {
@@ -163,6 +168,7 @@ function _clipboardDeclaredType(blob, hint) {
 
 function _clipboardGetMediaKind({blob, filename, mimeType, src} = {}) {
   const normalizedMimeType = _clipboardDeclaredType(blob, mimeType);
+  if (_clipboardIsManifestMimeType(normalizedMimeType)) return null;
   if (_clipboardIsVideoMimeType(normalizedMimeType)) return "video";
   if (_clipboardIsImageMimeType(normalizedMimeType)) return "image";
   if (_clipboardIsAudioMimeType(normalizedMimeType) || _clipboardIsPdfMimeType(normalizedMimeType)) return null;
@@ -179,6 +185,7 @@ function _clipboardGetMediaKind({blob, filename, mimeType, src} = {}) {
  */
 function _clipboardGetAudioKind({blob, filename, mimeType, src, explicitAudioContext = false} = {}) {
   const normalizedMimeType = _clipboardDeclaredType(blob, mimeType);
+  if (_clipboardIsManifestMimeType(normalizedMimeType)) return null;
   if (_clipboardIsAudioMimeType(normalizedMimeType)) return "audio";
   if (_clipboardIsMediaMimeType(normalizedMimeType) || _clipboardIsPdfMimeType(normalizedMimeType)) return null;
 
@@ -770,6 +777,7 @@ module.exports = {
   _clipboardIsImageMimeType,
   _clipboardIsVideoMimeType,
   _clipboardIsPdfMimeType,
+  _clipboardIsManifestMimeType,
   _clipboardIsAudioMimeType,
   _clipboardIsMediaMimeType,
   _clipboardGetMediaKind,

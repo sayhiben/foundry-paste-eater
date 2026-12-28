@@ -35,6 +35,21 @@ describe("URL02, URL10, URL11 • direct downloads on CA05, CA07, CH01 and JO07"
     expect(canvas.scene.updateEmbeddedDocuments).not.toHaveBeenCalled();
   }
 
+  it.each(["audio/x-mpegurl", "audio/mpegurl", "application/vnd.apple.mpegurl", "audio/x-scpls",
+    "application/dash+xml", "application/atom+xml", "application/rss+xml", "video/x-mpegurl"])(
+    "URL14 refuses %s even under a recording filename", async type => {
+      const file = new File(["#EXTM3U"], "recording.wav", {type});
+      expect(api._clipboardGetAudioKind({blob: file})).toBeNull();
+      expect(api._clipboardGetMediaKind({blob: file})).toBeNull();
+      expect(api._clipboardCoerceAudioFile(file)).toBeNull();
+      const result = response(type, "#EXTM3U");
+      globalThis.fetch.mockResolvedValueOnce(result);
+      await expect(api._clipboardFetchAudioUrl(host + "/recording.wav")).rejects.toThrow("as a link");
+      expect(result.blob).not.toHaveBeenCalled();
+      expectNoWrites();
+    }
+  );
+
   it.each(["file:///local.png", "https://user:password@files.example.test/art.png", "data:text/html,login"])(
     "rejects unsupported source %s before fetching",
     async url => {

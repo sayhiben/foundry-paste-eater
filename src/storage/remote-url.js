@@ -1,5 +1,6 @@
 const {
   _clipboardNormalizeMimeType,
+  _clipboardIsManifestMimeType,
   _clipboardGetMediaKind,
   _clipboardGetFilenameFromUrl,
   _clipboardParseSupportedUrl,
@@ -104,6 +105,7 @@ async function downloadFile(url, expected, {allowWebmAudio = false, explicitMedi
     }
     filename = _clipboardGetFilenameFromUrl(response.url || url);
     declared = _clipboardNormalizeMimeType(response.headers.get("content-type"));
+    if (_clipboardIsManifestMimeType(declared)) throw new Error("Keep this stream or feed as a link. Choose a recording to upload.");
     if (declared.startsWith("text/") || declared === "application/xhtml+xml") {
       throw invalidResponse(expected, new Error("The link returned text instead of supported media. Copy a direct file URL."), ambiguous);
     }

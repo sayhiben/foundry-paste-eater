@@ -1492,15 +1492,18 @@ var FoundryPasteEaterRuntime = (() => {
       function _clipboardIsImageMimeType(mimeType) {
         return _clipboardNormalizeMimeType(mimeType).startsWith("image/");
       }
+      function _clipboardIsManifestMimeType(type) {
+        return /^(?:audio|video|application)\/(?:x-)?(?:mpegurl|m3u8?|scpls|pls|vnd\.apple\.mpegurl|dash\+xml|rss\+xml|atom\+xml|xspf\+xml|ms-asf)$/i.test(_clipboardNormalizeMimeType(type));
+      }
       function _clipboardIsVideoMimeType(mimeType) {
-        return _clipboardNormalizeMimeType(mimeType).startsWith("video/");
+        return !_clipboardIsManifestMimeType(mimeType) && _clipboardNormalizeMimeType(mimeType).startsWith("video/");
       }
       function _clipboardIsPdfMimeType(mimeType) {
         const normalized = _clipboardNormalizeMimeType(mimeType);
         return normalized === "application/pdf" || normalized === "application/x-pdf";
       }
       function _clipboardIsAudioMimeType(mimeType) {
-        return _clipboardNormalizeMimeType(mimeType).startsWith("audio/");
+        return !_clipboardIsManifestMimeType(mimeType) && _clipboardNormalizeMimeType(mimeType).startsWith("audio/");
       }
       function _clipboardIsMediaMimeType(mimeType) {
         return _clipboardIsImageMimeType(mimeType) || _clipboardIsVideoMimeType(mimeType);
@@ -1511,6 +1514,7 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function _clipboardGetMediaKind({ blob, filename, mimeType, src } = {}) {
         const normalizedMimeType = _clipboardDeclaredType(blob, mimeType);
+        if (_clipboardIsManifestMimeType(normalizedMimeType)) return null;
         if (_clipboardIsVideoMimeType(normalizedMimeType)) return "video";
         if (_clipboardIsImageMimeType(normalizedMimeType)) return "image";
         if (_clipboardIsAudioMimeType(normalizedMimeType) || _clipboardIsPdfMimeType(normalizedMimeType)) return null;
@@ -1521,6 +1525,7 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function _clipboardGetAudioKind({ blob, filename, mimeType, src, explicitAudioContext = false } = {}) {
         const normalizedMimeType = _clipboardDeclaredType(blob, mimeType);
+        if (_clipboardIsManifestMimeType(normalizedMimeType)) return null;
         if (_clipboardIsAudioMimeType(normalizedMimeType)) return "audio";
         if (_clipboardIsMediaMimeType(normalizedMimeType) || _clipboardIsPdfMimeType(normalizedMimeType)) return null;
         const candidate = filename || blob?.name || (src ? _clipboardGetFilenameFromUrl(src) || src : "");
@@ -1990,6 +1995,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardIsImageMimeType,
         _clipboardIsVideoMimeType,
         _clipboardIsPdfMimeType,
+        _clipboardIsManifestMimeType,
         _clipboardIsAudioMimeType,
         _clipboardIsMediaMimeType,
         _clipboardGetMediaKind,
@@ -2597,6 +2603,40 @@ var FoundryPasteEaterRuntime = (() => {
         "slack-files.com",
         "slack-edge.com"
       ];
+      var SERVICE_HOSTS = [
+        "youtube.com",
+        "youtu.be",
+        "youtube-nocookie.com",
+        "ytimg.com",
+        "googlevideo.com",
+        "vimeo.com",
+        "vimeocdn.com",
+        "twitch.tv",
+        "twitchcdn.net",
+        "ttvnw.net",
+        "spotify.com",
+        "spotify.link",
+        "spotifycdn.com",
+        "soundcloud.com",
+        "sndcdn.com",
+        "bandcamp.com",
+        "music.apple.com",
+        "podcasts.apple.com",
+        "deezer.com",
+        "tidal.com",
+        "mixcloud.com",
+        "podbean.com",
+        "anchor.fm",
+        "feeds.buzzsprout.com",
+        "archive.org",
+        "sketchfab.com",
+        "maps.google.com",
+        "openstreetmap.org",
+        "mapbox.com"
+      ];
+      function isService(host, path) {
+        return matchesHost(host, SERVICE_HOSTS) || /(?:\.(?:m3u8?|mpd|pls|xspf|asx|ism[cl]?|f4m|rss|atom|xml|opml)|\/(?:feed|feeds|rss|atom|manifest))(?:\/|$)/i.test(path) || host === "www.google.com" && path.startsWith("/maps/") || /\{(?:x|y|z|quadkey)\}/i.test(path);
+      }
       function matchesHost(host, domains) {
         return domains.some((domain) => host === domain || host.endsWith("." + domain));
       }
@@ -2621,7 +2661,7 @@ var FoundryPasteEaterRuntime = (() => {
         }
         if (url.origin === globalThis.location?.origin && /^\/(?:modules|systems|icons|sounds)\//.test(path)) return false;
         const host = url.hostname.replace(/\.$/, "");
-        return url.protocol !== "https:" || Boolean(url.port) || !host.includes(".") || host.startsWith("[") || /^[0-9.]+$/.test(host) || PRIVATE_HOST.test(host) || isPost(host, path);
+        return url.protocol !== "https:" || Boolean(url.port) || !host.includes(".") || host.startsWith("[") || /^[0-9.]+$/.test(host) || PRIVATE_HOST.test(host) || isPost(host, path) || isService(host, path);
       }
       function publicLinkAction(input) {
         if (!input?.url || input.blob) return "file";
@@ -2662,6 +2702,7 @@ var FoundryPasteEaterRuntime = (() => {
     "src/storage/remote-url.js"(exports, module) {
       var {
         _clipboardNormalizeMimeType,
+        _clipboardIsManifestMimeType,
         _clipboardGetMediaKind,
         _clipboardGetFilenameFromUrl,
         _clipboardParseSupportedUrl,
@@ -2755,6 +2796,7 @@ var FoundryPasteEaterRuntime = (() => {
           }
           filename = _clipboardGetFilenameFromUrl(response.url || url);
           declared = _clipboardNormalizeMimeType(response.headers.get("content-type"));
+          if (_clipboardIsManifestMimeType(declared)) throw new Error("Keep this stream or feed as a link. Choose a recording to upload.");
           if (declared.startsWith("text/") || declared === "application/xhtml+xml") {
             throw invalidResponse(expected, new Error("The link returned text instead of supported media. Copy a direct file URL."), ambiguous);
           }
