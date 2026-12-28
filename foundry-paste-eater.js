@@ -8280,10 +8280,11 @@ var FoundryPasteEaterRuntime = (() => {
           }, { classes: ["foundry-paste-eater-svg-dialog"], width: 520 }).render(true);
         }).finally(() => focus?.isConnected && focus.focus({ preventScroll: true }));
       }
-      async function prepareVisualFile(file) {
+      async function prepareVisualFile(file, { allowPrompt = true } = {}) {
         const blob = await verifyLocalFile(file);
         if (_clipboardNormalizeMimeType(blob.type) !== "image/svg+xml") return blob;
         const mode = svgMode();
+        if (mode === "ask" && !allowPrompt) return null;
         const output = mode === "ask" ? await chooseSvgOutput() : mode;
         if (output === null) return null;
         if (!["svg", "png"].includes(output) || !allowsOutput(output) || mode !== svgMode()) {
@@ -13169,7 +13170,7 @@ var FoundryPasteEaterRuntime = (() => {
           return canUpload() && current() && ["source", "target", "bucket"].every((key) => destination[key] === now[key]);
         };
         if (!valid()) return null;
-        const file = uploadContext === "document-art" ? await prepareVisualFile(blob) : await verifyLocalFile(blob, kind === "pdf" ? "PDF" : "audio");
+        const file = uploadContext === "document-art" ? await prepareVisualFile(blob, { allowPrompt: false }) : await verifyLocalFile(blob, kind === "pdf" ? "PDF" : "audio");
         if (!file || !valid()) return null;
         checkOutput(file);
         await _clipboardCreateFolderIfMissing(destination);
@@ -13241,6 +13242,232 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/ui/document-draft.js
+  var require_document_draft = __commonJS({
+    "src/ui/document-draft.js"(exports, module) {
+      var { allowTransfer } = require_budgets();
+      var { svgMode } = require_svg();
+      var { _clipboardGetFileExtension } = require_media();
+      var { documentFile, canUpload } = require_document_files();
+      var { _clipboardHasPasteConflict } = require_workflow_runner();
+      var { _clipboardReadDataTransferText } = require_transfer_text();
+      var { _clipboardExtractTextFromHtml } = require_text();
+      function addAction(container, title, open) {
+        if (container.querySelector(":scope > [data-paste-create]")) return;
+        const button = container.ownerDocument.createElement("button");
+        button.type = "button";
+        button.className = "icon fa-solid fa-paste";
+        button.dataset.pasteCreate = "";
+        button.title = title;
+        button.setAttribute("aria-label", title);
+        button.addEventListener("click", (event) => {
+          event.stopPropagation();
+          open(button);
+        });
+        container.append(button);
+      }
+      function openDraft(button, { title, destination, action, name, current, kinds, save }) {
+        if (!current()) return ui.notifications.warn("This destination is no longer editable.");
+        const doc = button.ownerDocument;
+        const dialog = doc.createElement("dialog");
+        dialog.className = "foundry-paste-eater-draft document-draft";
+        dialog.setAttribute("aria-label", title);
+        dialog.innerHTML = '<h2></h2><p></p><label>Name<input type="text" maxlength="160" required></label><label class="excerpt">Paste here<textarea rows="4" autofocus></textarea></label><div role="status"></div><footer><button type="button">Cancel</button><button type="button" disabled></button></footer>';
+        const input = dialog.querySelector("textarea");
+        const field = dialog.querySelector("input");
+        const status = dialog.querySelector('[role="status"]');
+        const [cancel, create] = dialog.querySelectorAll("button");
+        dialog.querySelector("h2").textContent = title;
+        dialog.querySelector("p").textContent = destination;
+        field.value = name;
+        create.textContent = action;
+        input.placeholder = kinds.includes("text") ? "Paste text, a link or one local file" : "Paste one local file";
+        let file;
+        const declineSvgChoice = () => {
+          if (!file || _clipboardGetFileExtension(file.blob) !== "svg" || svgMode() !== "ask") return false;
+          file = null;
+          create.disabled = true;
+          status.textContent = "Export a PNG or ask the GM to set SVG upload format to Keep SVG or Transparent PNG, then paste again.";
+          return true;
+        };
+        const update = () => {
+          const text = kinds.includes("text") && input.value.trim();
+          status.textContent = file ? file.kind + " \xB7 " + file.blob.name : text ? "Text page" : "";
+          create.disabled = !field.value.trim() || !(file || text);
+        };
+        input.addEventListener("input", () => {
+          file = null;
+          update();
+        });
+        field.addEventListener("input", update);
+        input.addEventListener("paste", (event) => {
+          if (event.defaultPrevented || event.isComposing || require_paste_events().bypassPaste(doc, event)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const data = event.clipboardData;
+          file = null;
+          input.value = "";
+          update();
+          if (!data || !allowTransfer(data)) return;
+          const plain = _clipboardReadDataTransferText(data, "text/plain") || _clipboardReadDataTransferText(data, "text/uri-list");
+          if (/https?:\/\//i.test(plain)) {
+            if (kinds.includes("text")) input.value = plain;
+            else status.textContent = "Copy the original file instead of a web link.";
+          } else if (data.files?.length || Array.from(data.types || []).includes("Files")) {
+            const candidate = data.files?.length === 1 && documentFile(data.files[0]);
+            if (!candidate || !kinds.includes(candidate.kind) || !canUpload()) {
+              status.textContent = "Choose one compatible file and check your upload rights.";
+              return;
+            }
+            file = candidate;
+            if (declineSvgChoice()) return;
+          } else if (kinds.includes("text")) {
+            input.value = plain || _clipboardExtractTextFromHtml(_clipboardReadDataTransferText(data, "text/html"));
+          }
+          update();
+        });
+        dialog.addEventListener("close", () => dialog.remove(), { once: true });
+        cancel.addEventListener("click", () => dialog.close());
+        create.addEventListener("click", async () => {
+          if (create.disabled || declineSvgChoice() || _clipboardHasPasteConflict({ respectCopiedObjects: false })) return;
+          const valid = () => dialog.open && button.isConnected && current();
+          const draft = { name: field.value.trim(), text: input.value, file };
+          create.disabled = cancel.disabled = input.disabled = field.disabled = true;
+          dialog.addEventListener("cancel", (event) => event.preventDefault());
+          try {
+            if (!valid() || !await save(draft, valid)) {
+              ui.notifications.warn("Creation stopped. Check the destination and uploads before retrying.");
+            }
+          } catch {
+            ui.notifications.warn("Could not finish creation. Check file support, permissions and uploads before retrying.");
+          } finally {
+            dialog.close();
+          }
+        });
+        doc.body.append(dialog);
+        dialog.showModal();
+      }
+      module.exports = { addAction, openDraft };
+    }
+  });
+
+  // src/ui/directory.js
+  var require_directory = __commonJS({
+    "src/ui/directory.js"(exports, module) {
+      var { addAction } = require_document_draft();
+      function addDirectoryActions(app, root, title, open) {
+        if (!root?.querySelectorAll || !app.collection || !app.documentClass) return;
+        const { collection, documentName, documentClass } = app;
+        const pack = collection.collection || null;
+        const writable = () => app.collection === collection && app.documentName === documentName && app.documentClass === documentClass && (pack ? game.packs.get(pack) === collection && !collection.locked && collection.testUserPermission(game.user, "OWNER") : game.collections.get(documentName) === collection && documentClass.canUserCreate(game.user));
+        if (!writable()) return;
+        for (const create of root.querySelectorAll('button[data-action="createEntry"]')) {
+          const row = create.closest("[data-folder-id]");
+          if (!row && !create.closest(".directory-header")) continue;
+          const id = row?.dataset.folderId;
+          const folder = row && collection.folders.get(id);
+          if (row && (!folder || folder.type !== documentName || (folder.pack || null) !== pack)) continue;
+          const current = () => writable() && root.contains(create) && !create.disabled && (!row || row.dataset.folderId === id && row.contains(create) && collection.folders.get(id) === folder && folder.type === documentName);
+          const location = [pack ? collection.title : "World", folder?.name || documentName].join(" / ");
+          addAction(create.parentElement, title, (button) => open(button, {
+            location,
+            current,
+            documentClass,
+            documentName,
+            pack,
+            folder: folder?.id || null
+          }));
+        }
+      }
+      module.exports = { addDirectoryActions };
+    }
+  });
+
+  // src/ui/journal-create.js
+  var require_journal_create = __commonJS({
+    "src/ui/journal-create.js"(exports, module) {
+      var { addAction, openDraft } = require_document_draft();
+      var { addDirectoryActions } = require_directory();
+      var { uploadDocumentFile } = require_document_files();
+      var { _clipboardCreateTextPageData, _clipboardEscapeHtml } = require_text();
+      var title = "Add from clipboard";
+      var kinds = ["text", "image", "video", "pdf", "audio"];
+      async function buildPage({ name, text, file }, current) {
+        if (!file) {
+          const page2 = _clipboardCreateTextPageData(text, name);
+          if (/^https?:\/\/[^\s<>"']+$/i.test(text.trim())) {
+            const link = _clipboardEscapeHtml(text.trim());
+            page2.text.content = '<p><a href="' + link + '">' + link + "</a></p>";
+          }
+          return page2;
+        }
+        const src = await uploadDocumentFile(file, current);
+        if (!src || !current()) return null;
+        if (file.kind === "audio") {
+          const page2 = _clipboardCreateTextPageData("", name);
+          page2.text.content = '<p><a href="' + _clipboardEscapeHtml(src) + '">Open audio</a></p>';
+          return page2;
+        }
+        const page = { name, type: file.kind, src };
+        if (file.kind === "video") page.video = { autoplay: false, loop: false, controls: true };
+        return page;
+      }
+      function journalDirectory(app, root) {
+        if (app.documentName !== "JournalEntry") return;
+        addDirectoryActions(app, root, title, (button, { location, current, folder, pack, documentClass }) => {
+          openDraft(button, {
+            title,
+            name: "Handout",
+            kinds,
+            action: "Create Journal",
+            current,
+            destination: "New Journal and first page in " + location + ". " + (pack ? "Uses existing pack access." : "Only you and GMs have access by default.") + " Storage permissions are separate.",
+            async save(draft, valid) {
+              const page = await buildPage(draft, valid);
+              if (!page || !valid()) return false;
+              return documentClass.create({ name: draft.name, folder, pages: [page] }, { pack, renderSheet: false });
+            }
+          });
+        });
+      }
+      function journalActions(app, root) {
+        const entry = app.document;
+        const create = root?.querySelector?.('.journal-sidebar [data-action="createPage"]');
+        if (!create || entry?.documentName !== "JournalEntry") return;
+        const editable = () => root.contains(create) && !create.disabled && app.document === entry && app.isEditable && !app.locked && entry.canUserModify(game.user, "update") && entry.testUserPermission(game.user, "OWNER") && (entry.pack ? entry.compendium && !entry.compendium.locked && entry.compendium.testUserPermission(game.user, "OWNER") : game.journal.get(entry.id) === entry);
+        if (!editable()) return;
+        const containers = [create.parentElement, ...root.querySelectorAll(".journal-sidebar .category[data-category-id]")];
+        for (const container of containers) {
+          const id = container.dataset.categoryId;
+          const category = id && entry.categories.get(id);
+          if (id && !category) continue;
+          addAction(container, title, (button) => {
+            const sharing = JSON.stringify(entry.ownership);
+            const current = () => editable() && JSON.stringify(entry.ownership) === sharing && (!id || container.dataset.categoryId === id && entry.categories.get(id) === category);
+            openDraft(button, {
+              title,
+              kinds,
+              name: "Handout",
+              action: "Add page",
+              current,
+              destination: "New page in " + entry.name + " / " + (category?.name || "Uncategorized") + ". Inherits this Journal\u2019s readers. Storage permissions are separate.",
+              async save(draft, valid) {
+                const page = await buildPage(draft, valid);
+                if (!page || !valid()) return false;
+                page.category = id || null;
+                const last = entry.pages.contents.reduce((max, p) => Math.max(max, p.sort || 0), 0);
+                page.sort = last + (CONST.SORT_INTEGER_DENSITY || 1e5);
+                const pages = await entry.createEmbeddedDocuments("JournalEntryPage", [page]);
+                return pages.length === 1;
+              }
+            });
+          });
+        }
+      }
+      module.exports = { journalActions, journalDirectory };
+    }
+  });
+
   // src/index.js
   var require_index = __commonJS({
     "src/index.js"(exports, module) {
@@ -13266,6 +13493,8 @@ var FoundryPasteEaterRuntime = (() => {
         Hooks.on("renderFilePicker", require_file_picker().bindFilePicker);
         require_document_references().registerDocumentSelectors();
         Hooks.on("createProseMirrorEditor", require_editor().configureEditor);
+        Hooks.on("renderJournalEntrySheet", require_journal_create().journalActions);
+        Hooks.on("renderDocumentDirectory", require_journal_create().journalDirectory);
         Hooks.on("getSceneControlButtons", uiHandlers._clipboardAddSceneControlButtons);
         Hooks.on("renderDrawingPalette", fieldTargets._clipboardOnRenderDrawingPalette);
         Hooks.on("renderDocumentSheetV2", fieldTargets._clipboardOnRenderPortrait);

@@ -27,7 +27,7 @@ async function uploadDocumentFile({blob, kind}, current) {
     return canUpload() && current() && ["source", "target", "bucket"].every(key => destination[key] === now[key]);
   };
   if (!valid()) return null;
-  const file = uploadContext === "document-art" ? await prepareVisualFile(blob)
+  const file = uploadContext === "document-art" ? await prepareVisualFile(blob, {allowPrompt: false})
     : await verifyLocalFile(blob, kind === "pdf" ? "PDF" : "audio");
   if (!file || !valid()) return null;
   checkOutput(file);

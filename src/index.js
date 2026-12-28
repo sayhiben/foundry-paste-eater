@@ -22,6 +22,8 @@ Hooks.once("init", function() {
   Hooks.on("renderFilePicker", require("./ui/file-picker").bindFilePicker);
   require("./ui/document-references").registerDocumentSelectors();
   Hooks.on("createProseMirrorEditor", require("./paste/editor").configureEditor);
+  Hooks.on("renderJournalEntrySheet", require("./ui/journal-create").journalActions);
+  Hooks.on("renderDocumentDirectory", require("./ui/journal-create").journalDirectory);
   Hooks.on("getSceneControlButtons", uiHandlers._clipboardAddSceneControlButtons);
   Hooks.on("renderDrawingPalette", fieldTargets._clipboardOnRenderDrawingPalette);
   Hooks.on("renderDocumentSheetV2", fieldTargets._clipboardOnRenderPortrait);

@@ -1,0 +1,111 @@
+const {allowTransfer} = require("../storage/budgets");
+const {svgMode} = require("../storage/svg");
+const {_clipboardGetFileExtension} = require("../media");
+const {documentFile, canUpload} = require("../paste/document-files");
+const {_clipboardHasPasteConflict} = require("../paste/workflow-runner");
+const {_clipboardReadDataTransferText} = require("../transfer-text");
+const {_clipboardExtractTextFromHtml} = require("../text");
+
+function addAction(container, title, open) {
+  if (container.querySelector(":scope > [data-paste-create]")) return;
+  const button = container.ownerDocument.createElement("button");
+  button.type = "button";
+  button.className = "icon fa-solid fa-paste";
+  button.dataset.pasteCreate = "";
+  button.title = title;
+  button.setAttribute("aria-label", title);
+  button.addEventListener("click", event => {
+    event.stopPropagation();
+    open(button);
+  });
+  container.append(button);
+}
+
+// A paste only stages a local draft. Resolve the document destination again
+// before creating anything. Use the receiving window, including detached sheets.
+function openDraft(button, {title, destination, action, name, current, kinds, save}) {
+  if (!current()) return ui.notifications.warn("This destination is no longer editable.");
+  const doc = button.ownerDocument;
+  const dialog = doc.createElement("dialog");
+  dialog.className = "foundry-paste-eater-draft document-draft";
+  dialog.setAttribute("aria-label", title);
+  dialog.innerHTML = '<h2></h2><p></p><label>Name<input type="text" maxlength="160" required></label>' +
+    '<label class="excerpt">Paste here<textarea rows="4" autofocus></textarea></label>' +
+    '<div role="status"></div><footer><button type="button">Cancel</button><button type="button" disabled></button></footer>';
+  const input = dialog.querySelector("textarea");
+  const field = dialog.querySelector("input");
+  const status = dialog.querySelector('[role="status"]');
+  const [cancel, create] = dialog.querySelectorAll("button");
+  dialog.querySelector("h2").textContent = title;
+  dialog.querySelector("p").textContent = destination;
+  field.value = name;
+  create.textContent = action;
+  input.placeholder = kinds.includes("text") ? "Paste text, a link or one local file" : "Paste one local file";
+  let file;
+  // A legacy format dialog cannot take focus above this native modal.
+  const declineSvgChoice = () => {
+    if (!file || _clipboardGetFileExtension(file.blob) !== "svg" || svgMode() !== "ask") return false;
+    file = null;
+    create.disabled = true;
+    status.textContent = "Export a PNG or ask the GM to set SVG upload format to Keep SVG or Transparent PNG, then paste again.";
+    return true;
+  };
+  const update = () => {
+    const text = kinds.includes("text") && input.value.trim();
+    status.textContent = file ? file.kind + " · " + file.blob.name : text ? "Text page" : "";
+    create.disabled = !field.value.trim() || !(file || text);
+  };
+  input.addEventListener("input", () => {
+    file = null;
+    update();
+  });
+  field.addEventListener("input", update);
+  input.addEventListener("paste", event => {
+    if (event.defaultPrevented || event.isComposing || require("./paste-events").bypassPaste(doc, event)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const data = event.clipboardData;
+    file = null;
+    input.value = "";
+    update();
+    if (!data || !allowTransfer(data)) return;
+    const plain = _clipboardReadDataTransferText(data, "text/plain") || _clipboardReadDataTransferText(data, "text/uri-list");
+    if (/https?:\/\//i.test(plain)) {
+      if (kinds.includes("text")) input.value = plain;
+      else status.textContent = "Copy the original file instead of a web link.";
+    } else if (data.files?.length || Array.from(data.types || []).includes("Files")) {
+      const candidate = data.files?.length === 1 && documentFile(data.files[0]);
+      if (!candidate || !kinds.includes(candidate.kind) || !canUpload()) {
+        status.textContent = "Choose one compatible file and check your upload rights.";
+        return;
+      }
+      file = candidate;
+      if (declineSvgChoice()) return;
+    } else if (kinds.includes("text")) {
+      input.value = plain || _clipboardExtractTextFromHtml(_clipboardReadDataTransferText(data, "text/html"));
+    }
+    update();
+  });
+  dialog.addEventListener("close", () => dialog.remove(), {once: true});
+  cancel.addEventListener("click", () => dialog.close());
+  create.addEventListener("click", async () => {
+    if (create.disabled || declineSvgChoice() || _clipboardHasPasteConflict({respectCopiedObjects: false})) return;
+    const valid = () => dialog.open && button.isConnected && current();
+    const draft = {name: field.value.trim(), text: input.value, file};
+    create.disabled = cancel.disabled = input.disabled = field.disabled = true;
+    dialog.addEventListener("cancel", event => event.preventDefault());
+    try {
+      if (!valid() || !await save(draft, valid)) {
+        ui.notifications.warn("Creation stopped. Check the destination and uploads before retrying.");
+      }
+    } catch {
+      ui.notifications.warn("Could not finish creation. Check file support, permissions and uploads before retrying.");
+    } finally {
+      dialog.close();
+    }
+  });
+  doc.body.append(dialog);
+  dialog.showModal();
+}
+
+module.exports = {addAction, openDraft};
