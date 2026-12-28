@@ -7168,6 +7168,58 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/paste/turn-markers.js
+  var require_turn_markers = __commonJS({
+    "src/paste/turn-markers.js"(exports, module) {
+      function turnMarkerTarget(field, picker, app, appRoot) {
+        const { apps, sheets, settings } = foundry.applications;
+        const fieldName = picker.getAttribute("name");
+        const pickerType = picker.getAttribute("type");
+        if (!app?.form || app.form !== field.form || picker.querySelector("input") !== field || !["imagevideo", "image"].includes(pickerType) || app.isVisible === false || app.isEditable === false || field.closest(".tab:not(.active)") || app.options?.form?.submitOnChange) return null;
+        const tracker = apps?.CombatTrackerConfig;
+        const overrides = settings?.menus?.PrototypeOverridesConfig;
+        const mode = (name) => {
+          const input = app.form.elements.namedItem(name);
+          return input?.matches?.("select:enabled") && input.value === String(CONST.TOKEN_TURN_MARKER_MODES?.CUSTOM ?? 2);
+        };
+        let doc = null;
+        let worldSetting;
+        if (tracker && app instanceof tracker) {
+          const enabled = app.form.elements.namedItem("core.combatTrackerConfig.turnMarker.enabled");
+          if (fieldName !== "core.combatTrackerConfig.turnMarker.src" || !enabled?.matches?.("input[type=checkbox]:enabled:checked")) return null;
+          worldSetting = "combatTrackerConfig";
+        } else if (overrides && app instanceof overrides) {
+          const type = app.tabGroups?.main;
+          const marker = picker.closest(".subtab[data-tab=marker]");
+          if (!type || app.tabGroups[type] !== "marker" || marker?.dataset.group !== type || marker.closest("section[data-group=main]")?.dataset.tab !== type || fieldName !== type + ".turnMarker.src" || !mode(type + ".turnMarker.mode")) return null;
+          worldSetting = "prototypeTokenOverrides";
+        } else {
+          if (fieldName !== "turnMarker.src" || !mode("turnMarker.mode") || !picker.closest(".tab[data-tab=resources]")) return null;
+          if (sheets?.PrototypeTokenConfig && app instanceof sheets.PrototypeTokenConfig) doc = app.actor;
+          else if (sheets?.TokenConfig && app instanceof sheets.TokenConfig) doc = app.document;
+          if (!doc?.id || doc.locked || doc.pack && doc.compendium?.locked !== false || doc.collection?.get && !doc.isToken && doc.collection.get(doc.id) !== doc || game.user.can?.("TOKEN_CONFIGURE") === false) return null;
+        }
+        if (worldSetting && (!game.user.isGM || game.user.can?.("SETTINGS_MODIFY") === false)) return null;
+        return {
+          field,
+          picker,
+          fieldName,
+          pickerType,
+          app,
+          appRoot,
+          worldSetting,
+          document: doc,
+          documentName: doc?.documentName || "Setting",
+          marker: true,
+          initialValue: field.value,
+          ownerDocument: field.ownerDocument,
+          mediaKinds: pickerType === "image" ? ["image"] : ["image", "video"]
+        };
+      }
+      module.exports = { turnMarkerTarget };
+    }
+  });
+
   // src/field-targets.js
   var require_field_targets = __commonJS({
     "src/field-targets.js"(exports, module) {
@@ -7301,7 +7353,7 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function _clipboardIsCurrentFieldTarget(targetInfo, resolve) {
         const current = resolve(targetInfo.field);
-        return current && current.app === targetInfo.app && current.appRoot === targetInfo.appRoot && current.document === targetInfo.document && current.fieldName === targetInfo.fieldName && current.ownerDocument === targetInfo.ownerDocument && current.picker === targetInfo.picker && current.initialValue === targetInfo.initialValue && current.level === targetInfo.level && current.prototypeActor === targetInfo.prototypeActor && current.wildcard === targetInfo.wildcard && current.pickerType === targetInfo.pickerType && current.editor === targetInfo.editor && current.immediate === targetInfo.immediate && current.originalPortrait === targetInfo.originalPortrait && current.dialog === targetInfo.dialog;
+        return current && current.app === targetInfo.app && current.appRoot === targetInfo.appRoot && current.document === targetInfo.document && current.fieldName === targetInfo.fieldName && current.ownerDocument === targetInfo.ownerDocument && current.picker === targetInfo.picker && current.initialValue === targetInfo.initialValue && current.level === targetInfo.level && current.prototypeActor === targetInfo.prototypeActor && current.wildcard === targetInfo.wildcard && current.pickerType === targetInfo.pickerType && current.editor === targetInfo.editor && current.worldSetting === targetInfo.worldSetting && current.marker === targetInfo.marker && current.immediate === targetInfo.immediate && current.originalPortrait === targetInfo.originalPortrait && current.dialog === targetInfo.dialog;
       }
       function _clipboardIsSceneArtPicker(app, doc, picker, fieldName) {
         const config = foundry.applications.sheets?.[`${doc.documentName}Config`];
@@ -7403,6 +7455,11 @@ var FoundryPasteEaterRuntime = (() => {
           return portraitTarget(target, app2, appRoot2);
         }
         if (!_clipboardIsWritableField(target)) return null;
+        const marker = target.closest('file-picker[name$="turnMarker.src"]');
+        if (marker) {
+          const { app: app2, appRoot: appRoot2 } = _clipboardGetAppFromElement(target);
+          return require_turn_markers().turnMarkerTarget(target, marker, app2, appRoot2);
+        }
         const source = target.closest('file-picker[name="src"]');
         if (source) return journalMediaSource(target, source);
         const fieldName = _clipboardGetArtFieldName(target);
@@ -7627,7 +7684,7 @@ var FoundryPasteEaterRuntime = (() => {
         const source = targetInfo.fieldName === "src";
         const updated = _clipboardSetFormFieldValue(targetInfo.field, value, source ? { submitOnChange: true } : targetInfo.app.options?.form);
         if (!updated) return false;
-        if (!source) _clipboardUpdateArtFieldPreview(targetInfo, value);
+        if (!source && !targetInfo.marker) _clipboardUpdateArtFieldPreview(targetInfo, value);
         _clipboardLog("info", "Populated a focused document art field from pasted media", {
           documentName: targetInfo.documentName,
           fieldName: targetInfo.fieldName,
@@ -10819,7 +10876,7 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function _clipboardCheckArtField(target, mediaKind, blob, url) {
         const { fieldName, mediaKinds, document: doc, level, prototypeActor } = target;
-        if (!_clipboardIsCurrentFieldTarget(target, _clipboardGetFocusedArtFieldTarget) || !_clipboardCanUseCanvasMedia() || !_clipboardCanUserModifyDocument(doc) || prototypeActor && prototypeActor !== doc && !_clipboardCanUserModifyDocument(prototypeActor) || level && !_clipboardCanUserModifyDocument(level)) {
+        if (!_clipboardIsCurrentFieldTarget(target, _clipboardGetFocusedArtFieldTarget) || !_clipboardCanUseCanvasMedia() || (target.worldSetting ? !game.user.isGM : !_clipboardCanUserModifyDocument(doc)) || prototypeActor && prototypeActor !== doc && !_clipboardCanUserModifyDocument(prototypeActor) || level && !_clipboardCanUserModifyDocument(level)) {
           throw new Error(`The focused ${fieldName} field is no longer editable.`);
         }
         if (target.wildcard) {
