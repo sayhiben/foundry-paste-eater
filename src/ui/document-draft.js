@@ -21,7 +21,7 @@ function addAction(container, title, open) {
 
 // A paste only stages a local draft. Resolve the document destination again
 // before creating anything. Use the receiving window, including detached sheets.
-function openDraft(button, {title, destination, action, name, current, kinds, save}) {
+function openDraft(button, {title, destination, action, name, current, kinds, save, types, defaultType, measure}) {
   if (!current()) return ui.notifications.warn("This destination is no longer editable.");
   const doc = button.ownerDocument;
   const dialog = doc.createElement("dialog");
@@ -39,18 +39,35 @@ function openDraft(button, {title, destination, action, name, current, kinds, sa
   field.value = name;
   create.textContent = action;
   input.placeholder = kinds.includes("text") ? "Paste text, a link or one local file" : "Paste one local file";
+  const select = doc.createElement("select");
+  if (types) {
+    const label = doc.createElement("label");
+    label.textContent = "Type ";
+    for (const type of ["", ...types]) {
+      const option = doc.createElement("option");
+      option.textContent = type || "Choose a type";
+      option.value = type;
+      select.append(option);
+    }
+    select.value = defaultType || "";
+    label.append(select);
+    field.parentElement.after(label);
+  }
   let file;
   const update = () => {
     const text = kinds.includes("text") && input.value.trim();
     status.textContent = file ? file.kind + " · " + file.blob.name : text ? "Text page" : "";
-    create.disabled = !field.value.trim() || !(file || text);
+    if (measure && file) status.textContent += file.size
+      ? " · " + file.size.width + " × " + file.size.height + " px" : " · Checking dimensions…";
+    create.disabled = !field.value.trim() || !(file || text) || (types && !select.value) || (measure && !file?.size);
   };
+  select.addEventListener("change", update);
   input.addEventListener("input", () => {
     file = null;
     update();
   });
   field.addEventListener("input", update);
-  input.addEventListener("paste", event => {
+  input.addEventListener("paste", async event => {
     if (event.defaultPrevented || event.isComposing || require("./paste-events").bypassPaste(doc, event)) return;
     event.preventDefault();
     event.stopPropagation();
@@ -70,6 +87,19 @@ function openDraft(button, {title, destination, action, name, current, kinds, sa
         return;
       }
       file = candidate;
+      if (measure) {
+        update();
+        try {
+          candidate.size = await measure(candidate);
+        } catch {
+          if (candidate === file) {
+            file = null;
+            status.textContent = "Cannot verify this artwork. Try another file.";
+          }
+          return;
+        }
+        if (candidate !== file || !dialog.open) return;
+      }
     } else if (kinds.includes("text")) {
       input.value = plain || _clipboardExtractTextFromHtml(_clipboardReadDataTransferText(data, "text/html"));
     }
@@ -80,8 +110,8 @@ function openDraft(button, {title, destination, action, name, current, kinds, sa
   create.addEventListener("click", async () => {
     if (create.disabled || _clipboardHasPasteConflict({respectCopiedObjects: false})) return;
     const valid = () => dialog.open && button.isConnected && current();
-    const draft = {name: field.value.trim(), text: input.value, file};
-    create.disabled = cancel.disabled = input.disabled = field.disabled = true;
+    const draft = {name: field.value.trim(), text: input.value, file, type: select.value};
+    create.disabled = cancel.disabled = input.disabled = field.disabled = select.disabled = true;
     dialog.addEventListener("cancel", event => event.preventDefault());
     try {
       if (!valid() || !await save(draft, valid)) {
