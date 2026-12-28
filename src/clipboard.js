@@ -750,15 +750,14 @@ function _clipboardGetChatRootFromTarget(target) {
 
 function _clipboardIsEditableTarget(target) {
   return Boolean(
-    target instanceof HTMLInputElement ||
-    target instanceof HTMLTextAreaElement ||
+    target?.matches?.("input, textarea, select") ||
     target?.isContentEditable ||
     target?.closest?.('[contenteditable="true"]')
   );
 }
 
 function _clipboardResolveInsertionTarget(target) {
-  if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) {
+  if (target?.matches?.("input, textarea")) {
     return target;
   }
 
@@ -787,7 +786,7 @@ function _clipboardSelectionBelongsToTarget(selection, target) {
 }
 
 function _clipboardCreateCollapsedRangeAtTargetEnd(target) {
-  const range = document.createRange();
+  const range = target.ownerDocument.createRange();
   range.setStart(target, target.childNodes.length);
   range.collapse(true);
   return range;
@@ -798,18 +797,19 @@ function _clipboardInsertTextAtTarget(target, text) {
 
   const insertionTarget = _clipboardResolveInsertionTarget(target);
 
-  if (insertionTarget instanceof HTMLTextAreaElement || insertionTarget instanceof HTMLInputElement) {
+  const ownerWindow = insertionTarget?.ownerDocument?.defaultView || window;
+  if (insertionTarget?.matches?.("input, textarea")) {
     const start = Number.isInteger(insertionTarget.selectionStart) ? insertionTarget.selectionStart : insertionTarget.value.length;
     const end = Number.isInteger(insertionTarget.selectionEnd) ? insertionTarget.selectionEnd : start;
     insertionTarget.focus();
     insertionTarget.setRangeText(text, start, end, "end");
-    insertionTarget.dispatchEvent(new Event("input", {bubbles: true}));
+    insertionTarget.dispatchEvent(new ownerWindow.Event("input", {bubbles: true}));
     return true;
   }
 
   if (insertionTarget?.isContentEditable) {
     insertionTarget.focus();
-    const selection = window.getSelection();
+    const selection = ownerWindow.getSelection();
     if (!selection) return false;
 
     if (!_clipboardSelectionBelongsToTarget(selection, insertionTarget)) {
@@ -821,14 +821,14 @@ function _clipboardInsertTextAtTarget(target, text) {
     const range = selection.getRangeAt(0);
     range.deleteContents();
 
-    const textNode = document.createTextNode(text);
+    const textNode = insertionTarget.ownerDocument.createTextNode(text);
     range.insertNode(textNode);
     range.setStartAfter(textNode);
     range.collapse(true);
 
     selection.removeAllRanges();
     selection.addRange(range);
-    insertionTarget.dispatchEvent(new Event("input", {bubbles: true}));
+    insertionTarget.dispatchEvent(new ownerWindow.Event("input", {bubbles: true}));
     return true;
   }
 

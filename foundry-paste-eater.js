@@ -3781,20 +3781,15 @@ var FoundryPasteEaterRuntime = (() => {
       var CLIPBOARD_IMAGE_BOUND_EVENT_DOCUMENTS = /* @__PURE__ */ new WeakSet();
       var CLIPBOARD_IMAGE_LOCKED = false;
       var CLIPBOARD_HIDDEN_MODE = false;
-      var CLIPBOARD_IMAGE_LAST_POINTER_TARGET = null;
       function _clipboardGetRuntimeState() {
         return {
           locked: CLIPBOARD_IMAGE_LOCKED,
-          hiddenMode: CLIPBOARD_HIDDEN_MODE,
-          lastPointerTarget: CLIPBOARD_IMAGE_LAST_POINTER_TARGET
+          hiddenMode: CLIPBOARD_HIDDEN_MODE
         };
       }
-      function _clipboardSetRuntimeState({ locked, hiddenMode, lastPointerTarget } = {}) {
+      function _clipboardSetRuntimeState({ locked, hiddenMode } = {}) {
         if (typeof locked === "boolean") CLIPBOARD_IMAGE_LOCKED = locked;
         if (typeof hiddenMode === "boolean") CLIPBOARD_HIDDEN_MODE = hiddenMode;
-        if (Object.hasOwn(arguments[0] || {}, "lastPointerTarget")) {
-          CLIPBOARD_IMAGE_LAST_POINTER_TARGET = lastPointerTarget || null;
-        }
       }
       function _clipboardGetLocked() {
         return CLIPBOARD_IMAGE_LOCKED;
@@ -3808,12 +3803,6 @@ var FoundryPasteEaterRuntime = (() => {
       function _clipboardSetHiddenMode(hiddenMode) {
         if (typeof hiddenMode === "boolean") CLIPBOARD_HIDDEN_MODE = hiddenMode;
       }
-      function _clipboardGetLastPointerTarget() {
-        return CLIPBOARD_IMAGE_LAST_POINTER_TARGET;
-      }
-      function _clipboardSetLastPointerTarget(target) {
-        CLIPBOARD_IMAGE_LAST_POINTER_TARGET = target || null;
-      }
       module.exports = {
         CLIPBOARD_IMAGE_BOUND_CHAT_ROOTS,
         CLIPBOARD_IMAGE_BOUND_EVENT_DOCUMENTS,
@@ -3822,9 +3811,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardGetLocked,
         _clipboardSetLocked,
         _clipboardGetHiddenMode,
-        _clipboardSetHiddenMode,
-        _clipboardGetLastPointerTarget,
-        _clipboardSetLastPointerTarget
+        _clipboardSetHiddenMode
       };
     }
   });
@@ -5455,11 +5442,11 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function _clipboardIsEditableTarget(target) {
         return Boolean(
-          target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target?.isContentEditable || target?.closest?.('[contenteditable="true"]')
+          target?.matches?.("input, textarea, select") || target?.isContentEditable || target?.closest?.('[contenteditable="true"]')
         );
       }
       function _clipboardResolveInsertionTarget(target) {
-        if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement) {
+        if (target?.matches?.("input, textarea")) {
           return target;
         }
         if (target?.isContentEditable) {
@@ -5481,7 +5468,7 @@ var FoundryPasteEaterRuntime = (() => {
         return container === target || target?.contains?.(container);
       }
       function _clipboardCreateCollapsedRangeAtTargetEnd(target) {
-        const range = document.createRange();
+        const range = target.ownerDocument.createRange();
         range.setStart(target, target.childNodes.length);
         range.collapse(true);
         return range;
@@ -5489,17 +5476,18 @@ var FoundryPasteEaterRuntime = (() => {
       function _clipboardInsertTextAtTarget(target, text) {
         if (!text) return false;
         const insertionTarget = _clipboardResolveInsertionTarget(target);
-        if (insertionTarget instanceof HTMLTextAreaElement || insertionTarget instanceof HTMLInputElement) {
+        const ownerWindow = insertionTarget?.ownerDocument?.defaultView || window;
+        if (insertionTarget?.matches?.("input, textarea")) {
           const start = Number.isInteger(insertionTarget.selectionStart) ? insertionTarget.selectionStart : insertionTarget.value.length;
           const end = Number.isInteger(insertionTarget.selectionEnd) ? insertionTarget.selectionEnd : start;
           insertionTarget.focus();
           insertionTarget.setRangeText(text, start, end, "end");
-          insertionTarget.dispatchEvent(new Event("input", { bubbles: true }));
+          insertionTarget.dispatchEvent(new ownerWindow.Event("input", { bubbles: true }));
           return true;
         }
         if (insertionTarget?.isContentEditable) {
           insertionTarget.focus();
-          const selection = window.getSelection();
+          const selection = ownerWindow.getSelection();
           if (!selection) return false;
           if (!_clipboardSelectionBelongsToTarget(selection, insertionTarget)) {
             const range2 = _clipboardCreateCollapsedRangeAtTargetEnd(insertionTarget);
@@ -5508,13 +5496,13 @@ var FoundryPasteEaterRuntime = (() => {
           }
           const range = selection.getRangeAt(0);
           range.deleteContents();
-          const textNode = document.createTextNode(text);
+          const textNode = insertionTarget.ownerDocument.createTextNode(text);
           range.insertNode(textNode);
           range.setStartAfter(textNode);
           range.collapse(true);
           selection.removeAllRanges();
           selection.addRange(range);
-          insertionTarget.dispatchEvent(new Event("input", { bubbles: true }));
+          insertionTarget.dispatchEvent(new ownerWindow.Event("input", { bubbles: true }));
           return true;
         }
         return false;
@@ -5625,10 +5613,10 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function _clipboardGetAppFromElement(target) {
         const appRoot = _clipboardGetApplicationRoot(target);
-        return {
-          app: _clipboardResolveApplicationForRoot(appRoot),
-          appRoot
-        };
+        const app = _clipboardResolveApplicationForRoot(appRoot);
+        const element = app?.element?.nodeType === 1 ? app.element : app?.element?.[0];
+        if (element?.nodeType === 1 && !element.contains(target)) return { app: null, appRoot };
+        return { app, appRoot };
       }
       function _clipboardGetArtFieldName(target) {
         const picker = target?.closest?.("file-picker[name]") || null;
@@ -5692,15 +5680,25 @@ var FoundryPasteEaterRuntime = (() => {
         if (!allowedDocuments) return false;
         return allowedDocuments.has(documentName);
       }
+      function _clipboardIsWritableField(field) {
+        return field?.isConnected && field.matches?.("textarea, input") && ["textarea", "text", "url"].includes(field.type) && !field.closest("[hidden], [inert], :disabled, [disabled], [readonly], [aria-disabled='true'], [aria-readonly='true']") && field.checkVisibility?.({ visibilityProperty: true }) !== false;
+      }
+      function _clipboardIsCurrentFieldTarget(targetInfo, resolve) {
+        const current = resolve(targetInfo.field);
+        return current && current.app === targetInfo.app && current.appRoot === targetInfo.appRoot && current.document === targetInfo.document && current.fieldName === targetInfo.fieldName && current.ownerDocument === targetInfo.ownerDocument;
+      }
       function _clipboardGetFocusedArtFieldTarget(target = document.activeElement) {
-        if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return null;
+        if (!_clipboardIsWritableField(target)) return null;
         const fieldName = _clipboardGetArtFieldName(target);
         if (!fieldName) return null;
         const { app, appRoot } = _clipboardGetAppFromElement(target);
+        if (app?.isEditable === false) return null;
         const documentName = app?.document?.documentName || app?.object?.documentName || null;
         if (!_clipboardCanPopulateArtField(documentName, fieldName)) return null;
         return {
           field: target,
+          ownerDocument: target.ownerDocument,
+          document: app.document || app.object,
           fieldName,
           mediaKinds: _clipboardGetArtFieldMediaKinds(fieldName),
           picker: target.closest?.("file-picker[name]") || null,
@@ -5710,16 +5708,18 @@ var FoundryPasteEaterRuntime = (() => {
         };
       }
       function _clipboardGetFocusedPdfFieldTarget(target = document.activeElement) {
-        const field = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement ? target : target?.closest?.("file-picker[name]")?.querySelector?.("input, textarea") || null;
-        if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return null;
+        const field = target?.matches?.("input, textarea") ? target : target?.closest?.("file-picker[name]")?.querySelector?.("input, textarea") || null;
+        if (!_clipboardIsWritableField(field)) return null;
         const fieldName = _clipboardGetPdfFieldName(field) || _clipboardGetPdfFieldName(target);
         if (!fieldName) return null;
         const { app, appRoot } = _clipboardGetAppFromElement(field);
+        if (app?.isEditable === false) return null;
         const pageDocument = app?.document || app?.object || null;
         const documentName = pageDocument?.documentName || null;
         if (documentName !== "JournalEntryPage" || pageDocument?.type !== "pdf") return null;
         return {
           field,
+          ownerDocument: field.ownerDocument,
           fieldName,
           picker: field.closest?.("file-picker[name]") || null,
           app,
@@ -5729,16 +5729,18 @@ var FoundryPasteEaterRuntime = (() => {
         };
       }
       function _clipboardGetFocusedAudioFieldTarget(target = document.activeElement) {
-        const field = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement ? target : target?.closest?.("file-picker[name]")?.querySelector?.("input, textarea") || null;
-        if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return null;
+        const field = target?.matches?.("input, textarea") ? target : target?.closest?.("file-picker[name]")?.querySelector?.("input, textarea") || null;
+        if (!_clipboardIsWritableField(field)) return null;
         const fieldName = _clipboardGetAudioFieldName(field) || _clipboardGetAudioFieldName(target);
         if (!fieldName) return null;
         const { app, appRoot } = _clipboardGetAppFromElement(field);
+        if (app?.isEditable === false) return null;
         const audioDocument = _clipboardGetAudioDocumentFromApp(app);
         const documentName = audioDocument?.documentName || audioDocument?.constructor?.documentName || null;
         if (!_clipboardCanPopulateAudioField(documentName, fieldName)) return null;
         return {
           field,
+          ownerDocument: field.ownerDocument,
           fieldName,
           picker: field.closest?.("file-picker[name]") || null,
           app,
@@ -5763,7 +5765,7 @@ var FoundryPasteEaterRuntime = (() => {
         }
         return null;
       }
-      function _clipboardGetPlaylistTargetFromElement(target = document.activeElement) {
+      function _clipboardGetPlaylistTargetFromElement(target = document.activeElement, { sheetOnly = false } = {}) {
         const { app, appRoot } = _clipboardGetAppFromElement(target);
         const appDocument = _clipboardGetAudioDocumentFromApp(app);
         const playlistFromApp = _clipboardResolvePlaylistFromDocument(appDocument);
@@ -5776,6 +5778,7 @@ var FoundryPasteEaterRuntime = (() => {
             appRoot
           };
         }
+        if (sheetOnly) return null;
         const playlistElement = target?.closest?.("[data-playlist-id], [data-document-id], [data-entry-id], [data-id]") || null;
         const candidateIds = [
           playlistElement?.dataset?.playlistId,
@@ -5820,33 +5823,34 @@ var FoundryPasteEaterRuntime = (() => {
         const previewSelector = `[data-edit="${targetInfo.fieldName}"]`;
         for (const element of targetInfo.appRoot?.querySelectorAll?.(previewSelector) || []) {
           if (element === targetInfo.field) continue;
-          if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+          if (element.matches("input, textarea")) {
             element.value = value;
             continue;
           }
-          if (element instanceof HTMLAudioElement || element instanceof HTMLSourceElement) {
+          if (element.matches("audio, source")) {
             element.src = value;
-            if (element instanceof HTMLAudioElement) {
+            if (element.matches("audio")) {
               _clipboardReloadMediaPreview(element);
               continue;
             }
-            if (element instanceof HTMLSourceElement) {
+            if (element.matches("source")) {
               _clipboardReloadMediaPreview(element.parentElement);
             }
           }
         }
       }
       function _clipboardSetFormFieldValue(field, value) {
-        if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return false;
+        if (!_clipboardIsWritableField(field)) return false;
+        const FieldEvent = field.ownerDocument.defaultView.Event;
         const picker = field.closest?.("file-picker[name]") || null;
         field.focus({ preventScroll: true });
         field.value = value;
-        field.dispatchEvent(new Event("input", { bubbles: true }));
-        field.dispatchEvent(new Event("change", { bubbles: true }));
+        field.dispatchEvent(new FieldEvent("input", { bubbles: true }));
+        field.dispatchEvent(new FieldEvent("change", { bubbles: true }));
         if (picker) {
           picker.value = value;
-          picker.dispatchEvent(new Event("input", { bubbles: true }));
-          picker.dispatchEvent(new Event("change", { bubbles: true }));
+          picker.dispatchEvent(new FieldEvent("input", { bubbles: true }));
+          picker.dispatchEvent(new FieldEvent("change", { bubbles: true }));
         }
         return true;
       }
@@ -5854,17 +5858,17 @@ var FoundryPasteEaterRuntime = (() => {
         const previewSelector = `[data-edit="${targetInfo.fieldName}"]`;
         for (const element of targetInfo.appRoot?.querySelectorAll?.(previewSelector) || []) {
           if (element === targetInfo.field) continue;
-          if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+          if (element.matches("input, textarea")) {
             element.value = value;
             continue;
           }
-          if (element instanceof HTMLImageElement || element instanceof HTMLVideoElement || element instanceof HTMLSourceElement) {
+          if (element.matches("img, video, source")) {
             element.src = value;
-            if (element instanceof HTMLVideoElement) {
+            if (element.matches("video")) {
               _clipboardReloadMediaPreview(element);
               continue;
             }
-            if (element instanceof HTMLSourceElement) {
+            if (element.matches("source")) {
               _clipboardReloadMediaPreview(element.parentElement);
             }
           }
@@ -5872,6 +5876,7 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function _clipboardPopulateArtFieldTarget(targetInfo, value, imageInput = null) {
         if (!targetInfo || !value) return false;
+        if (!_clipboardIsCurrentFieldTarget(targetInfo, _clipboardGetFocusedArtFieldTarget)) return false;
         const updated = _clipboardSetFormFieldValue(targetInfo.field, value);
         if (!updated) return false;
         _clipboardUpdateArtFieldPreview(targetInfo, value);
@@ -5885,6 +5890,7 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function _clipboardPopulatePdfFieldTarget(targetInfo, value, pdfInput = null) {
         if (!targetInfo || !value) return false;
+        if (!_clipboardIsCurrentFieldTarget(targetInfo, _clipboardGetFocusedPdfFieldTarget)) return false;
         const updated = _clipboardSetFormFieldValue(targetInfo.field, value);
         if (!updated) return false;
         _clipboardLog("info", "Populated a focused PDF journal page source field", {
@@ -5903,6 +5909,7 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function _clipboardPopulateAudioFieldTarget(targetInfo, value, audioInput = null) {
         if (!targetInfo || !value) return false;
+        if (!_clipboardIsCurrentFieldTarget(targetInfo, _clipboardGetFocusedAudioFieldTarget)) return false;
         const updated = _clipboardSetFormFieldValue(targetInfo.field, value);
         if (!updated) return false;
         _clipboardUpdateAudioFieldPreview(targetInfo, value);
@@ -6368,11 +6375,24 @@ var FoundryPasteEaterRuntime = (() => {
   var require_chat_audience = __commonJS({
     "src/paste/chat-audience.js"(exports, module) {
       var { _clipboardEscapeHtml, _clipboardLog } = require_diagnostics();
+      var { _clipboardGetChatRootFromTarget } = require_clipboard();
       var { _clipboardExecutePasteWorkflow } = require_workflow_runner();
+      function _clipboardResolveChatComposer(target) {
+        const form = target?.closest?.("form, .chat-form, #chat-form");
+        const container = target?.closest?.("#chat-message") || form?.querySelector("#chat-message") || form?.querySelector("prose-mirror") || (target?.ownerDocument || document).getElementById("chat-message");
+        if (container) {
+          const editable = '[contenteditable="true"], [contenteditable="plaintext-only"]';
+          const editor = container.matches(`textarea, ${editable}`) ? container : container.querySelector('.ProseMirror[contenteditable="true"]') || container.querySelector(editable);
+          return { container, editor };
+        }
+        const root = _clipboardGetChatRootFromTarget(target);
+        const fields = root?.querySelectorAll("textarea");
+        if (root?.matches("textarea")) return { container: root, editor: root };
+        return { container: root, editor: fields?.length === 1 ? fields[0] : null };
+      }
       function _clipboardGetChatDraft(target) {
-        const container = target?.closest?.("#chat-message") || (target?.ownerDocument || document).getElementById("chat-message") || target;
-        const editor = container?.querySelector?.('[contenteditable="true"], textarea') || container?.closest?.('textarea, input, [contenteditable="true"]');
-        if (!editor) return container?.id === "chat-message" ? null : "";
+        const { container, editor } = _clipboardResolveChatComposer(target);
+        if (!editor) return container?.matches?.("#chat-message, prose-mirror") ? null : "";
         const text = editor.value ?? editor.innerText ?? editor.textContent;
         const draft = text.replaceAll("\xA0", " ").trim();
         if (draft) return draft;
@@ -6479,6 +6499,7 @@ var FoundryPasteEaterRuntime = (() => {
         });
       }
       module.exports = {
+        _clipboardResolveChatComposer,
         _clipboardGetChatDraft,
         _clipboardGetChatAudience,
         _clipboardIsPrivateChatAudience,
@@ -8717,17 +8738,17 @@ var FoundryPasteEaterRuntime = (() => {
         return root?.querySelector?.("#chat-controls") || root?.closest?.("#chat-controls") || ownerDocument.getElementById?.("chat-controls") || null;
       }
       function _clipboardGetChatRoots(element) {
-        if (!(element instanceof HTMLElement)) return [];
+        if (element?.nodeType !== 1) return [];
         const ownerDocument = _clipboardGetChatOwnerDocument(element);
         const roots = /* @__PURE__ */ new Set([element]);
         const form = element.matches("form") ? element : element.querySelector("form") || element.closest("form");
         const chatControls = _clipboardGetChatControls(element, ownerDocument);
         const chatMessage = ownerDocument.getElementById?.("chat-message");
         const messageModes = ownerDocument.getElementById?.("message-modes");
-        if (form instanceof HTMLElement) roots.add(form);
-        if (chatControls instanceof HTMLElement) roots.add(chatControls);
-        if (chatMessage instanceof HTMLElement) roots.add(chatMessage);
-        if (messageModes instanceof HTMLElement) roots.add(messageModes);
+        if (form?.nodeType === 1) roots.add(form);
+        if (chatControls?.nodeType === 1) roots.add(chatControls);
+        if (chatMessage?.nodeType === 1) roots.add(chatMessage);
+        if (messageModes?.nodeType === 1) roots.add(messageModes);
         return Array.from(roots);
       }
       function _clipboardOnChatDragOver(event) {
@@ -8815,7 +8836,9 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function _clipboardBindChatRoot(root) {
         if (!root) return;
-        require_paste_events()._clipboardBindEventDocument(_clipboardGetChatOwnerDocument(root));
+        const owner = _clipboardGetChatOwnerDocument(root);
+        if (owner !== document && owner.defaultView?.frameElement) return;
+        require_paste_events()._clipboardBindEventDocument(owner);
         _clipboardSyncChatUploadButton(root);
         if (CLIPBOARD_IMAGE_BOUND_CHAT_ROOTS.has(root)) return;
         root.setAttribute(CLIPBOARD_IMAGE_CHAT_ROOT_ATTRIBUTE, "true");
@@ -8863,9 +8886,7 @@ var FoundryPasteEaterRuntime = (() => {
     "src/ui/paste-events.js"(exports, module) {
       var {
         CLIPBOARD_IMAGE_BOUND_EVENT_DOCUMENTS,
-        _clipboardGetLastPointerTarget,
-        _clipboardSetHiddenMode,
-        _clipboardSetLastPointerTarget
+        _clipboardSetHiddenMode
       } = require_state();
       var {
         _clipboardDescribeDataTransfer,
@@ -8895,6 +8916,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardHandleImageInputWithTextFallback,
         _clipboardHandleArtFieldImageInput,
         _clipboardHandleCanvasPdfInput,
+        _clipboardResolveChatComposer,
         _clipboardRunChatWorkflow,
         _clipboardHandleChatPdfInput,
         _clipboardHandlePdfFieldInput,
@@ -8928,58 +8950,88 @@ var FoundryPasteEaterRuntime = (() => {
       function _clipboardGetGameRoot() {
         return document.querySelector(".game");
       }
-      function _clipboardGetElementTarget(target) {
-        if (target instanceof Element) return target;
-        if (target?.nodeType === Node.TEXT_NODE) return target.parentElement || null;
-        return null;
-      }
-      function _clipboardIsPageRootTarget(target) {
-        return target === document.body || target === document.documentElement;
-      }
-      function _clipboardGetActivePlaylistUiRoot() {
-        return document.querySelector(
-          "#playlists.sidebar-tab.active, #playlists.active, .directory.playlists.active, [data-tab='playlists'].active, [data-application-part='playlists'].active"
-        ) || document.querySelector(
-          "#playlists, .directory.playlists, [data-tab='playlists'], [data-application-part='playlists']"
-        );
-      }
-      function _clipboardElementContainsTarget(container, target) {
-        const normalizedContainer = _clipboardGetElementTarget(container);
-        const normalizedTarget = _clipboardGetElementTarget(target);
-        if (!normalizedContainer || !normalizedTarget) return false;
-        return normalizedContainer === normalizedTarget || normalizedContainer.contains(normalizedTarget);
-      }
-      function _clipboardGetPlaylistPasteTarget(target) {
-        const normalizedTarget = _clipboardGetElementTarget(target);
-        const activeElement = _clipboardGetElementTarget(document.activeElement);
-        const activePlaylistUiRoot = _clipboardGetActivePlaylistUiRoot();
-        const shouldUseFallbackTarget = (!normalizedTarget || _clipboardIsPageRootTarget(normalizedTarget)) && !_clipboardIsEditableTarget(activeElement);
-        const lastPointerTarget = shouldUseFallbackTarget ? _clipboardGetLastPointerTarget() : null;
-        const candidateTargets = [
-          normalizedTarget,
-          lastPointerTarget,
-          activeElement
-        ];
-        const seenTargets = /* @__PURE__ */ new Set();
-        let fallbackTarget = null;
-        for (const candidate of candidateTargets) {
-          const normalizedCandidate = _clipboardGetElementTarget(candidate);
-          if (!normalizedCandidate || seenTargets.has(normalizedCandidate)) continue;
-          seenTargets.add(normalizedCandidate);
-          const playlistTarget = _clipboardGetPlaylistTargetFromElement(normalizedCandidate);
-          if (!playlistTarget) continue;
-          if (playlistTarget.playlist || playlistTarget.playlistSound) return playlistTarget;
-          fallbackTarget ||= playlistTarget;
+      var DETACHED_DOCUMENTS = /* @__PURE__ */ new WeakMap();
+      var COMPOSING_CONTROLS = /* @__PURE__ */ new WeakSet();
+      var PLAYLIST_ROOT = "#playlists, .directory.playlists, [data-tab='playlists'], [data-application-part='playlists']";
+      var NATIVE_CONTROLS = [
+        "a",
+        "button",
+        "select",
+        "input[type]:not([type='text']):not([type='url'])",
+        "[role='button']",
+        "[role='toolbar']",
+        "[role='search']",
+        "[role='searchbox']",
+        "[contenteditable='false']",
+        "[data-keybinding]",
+        ".keybinding-input",
+        ".source-editor",
+        ".cm-editor",
+        ".CodeMirror",
+        ".editor-menu",
+        ".window-header",
+        ".window-controls",
+        "#hotbar",
+        "#camera-views",
+        "#av-controls",
+        "#players",
+        "#scene-controls"
+      ].join(", ");
+      var CHAT_PASTE_FOCUS = /* @__PURE__ */ new WeakMap();
+      function rememberChatFocus(event) {
+        const editor = event.currentTarget.activeElement;
+        if (editor?.matches?.('.ProseMirror[contenteditable="true"]') && editor.contains(event.target) && _clipboardGetChatRootFromTarget(editor)) {
+          CHAT_PASTE_FOCUS.set(event, editor);
         }
-        if (fallbackTarget) return fallbackTarget;
-        if (!shouldUseFallbackTarget || !activePlaylistUiRoot) return null;
-        const hasPlaylistInteraction = [
-          normalizedTarget,
-          lastPointerTarget,
-          activeElement
-        ].some((candidate) => _clipboardElementContainsTarget(activePlaylistUiRoot, candidate));
-        if (!hasPlaylistInteraction) return null;
-        return _clipboardGetPlaylistTargetFromElement(activePlaylistUiRoot);
+      }
+      function _clipboardOnComposition(event) {
+        if (event.type === "compositionstart") COMPOSING_CONTROLS.add(event.target);
+        else COMPOSING_CONTROLS.delete(event.target);
+      }
+      function _clipboardIsAvailableTarget(target) {
+        return target?.isConnected && !target.closest(
+          "[hidden], [inert], [disabled], :disabled, [readonly], [aria-disabled='true'], [aria-readonly='true'], [aria-hidden='true']"
+        ) && target.checkVisibility?.({ visibilityProperty: true }) !== false;
+      }
+      function _clipboardResolvePasteTarget(event) {
+        if (event.defaultPrevented || event.isComposing || globalThis.game?.ready === false || !globalThis.game?.user || game.view && game.view !== "game") return null;
+        const path = event.composedPath?.() || [];
+        let target = path.find((node) => node?.nodeType === 1) || event.target;
+        if (target?.nodeType === 3) target = target.parentElement;
+        const owner = target?.ownerDocument;
+        if (!owner || !CLIPBOARD_IMAGE_BOUND_EVENT_DOCUMENTS.has(owner) || owner.defaultView?.closed || event.currentTarget && event.currentTarget !== owner) return null;
+        let active = owner.activeElement;
+        const editor = CHAT_PASTE_FOCUS.get(event);
+        if (editor?.isConnected && editor.parentElement === active?.parentElement && active?.matches('[contenteditable="true"]') && editor.contains(target)) active = editor;
+        while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
+        if (target === owner.body || target === owner.documentElement || target.contains(active)) {
+          target = active;
+        } else if (active === owner.body || active === owner.documentElement || !active?.contains(target)) return null;
+        if (!_clipboardIsAvailableTarget(target) || COMPOSING_CONTROLS.has(target) || target.closest(NATIVE_CONTROLS) || path.some((node) => node?.matches?.(NATIVE_CONTROLS))) return null;
+        const modals = Array.from(owner.querySelectorAll('dialog[open], [aria-modal="true"]:not(dialog)')).filter(_clipboardIsAvailableTarget);
+        const hasModalSelector = owner.defaultView?.CSS?.supports?.("selector(:modal)");
+        const top = hasModalSelector && modals.findLast((dialog) => dialog.matches(":modal")) || modals.findLast((dialog) => dialog.getAttribute("aria-modal") === "true");
+        if (top && !top.contains(target) && !path.includes(top)) return null;
+        const artFieldTarget = _clipboardGetFocusedArtFieldTarget(target);
+        const pdfFieldTarget = _clipboardGetFocusedPdfFieldTarget(target);
+        const audioFieldTarget = _clipboardGetFocusedAudioFieldTarget(target);
+        if (artFieldTarget || pdfFieldTarget || audioFieldTarget) return { target, artFieldTarget, pdfFieldTarget, audioFieldTarget };
+        if (_clipboardGetChatRootFromTarget(target)) {
+          const { editor: editor2 } = _clipboardResolveChatComposer(target);
+          if (target.matches("prose-mirror#chat-message") && !editor2) {
+            return { target, isChatTarget: true };
+          }
+          if (editor2 && target.closest("textarea, input, [contenteditable]") === editor2) {
+            return { target: editor2, isChatTarget: true };
+          }
+          return null;
+        }
+        if (_clipboardIsEditableTarget(target)) return null;
+        if (owner === document && target === _clipboardGetGameRoot()) return { target, isCanvasTarget: true };
+        const panel = target.closest(PLAYLIST_ROOT);
+        const playlistAudioTarget = _clipboardGetPlaylistTargetFromElement(target, { sheetOnly: !panel });
+        if (playlistAudioTarget?.playlist || target === panel) return { target, playlistAudioTarget };
+        return null;
       }
       function _clipboardFocusGameRoot() {
         const root = _clipboardGetGameRoot();
@@ -8992,17 +9044,26 @@ var FoundryPasteEaterRuntime = (() => {
         return document.activeElement === root;
       }
       function _clipboardShouldRestoreGameFocus(target) {
-        if (!(target instanceof HTMLElement)) return false;
+        if (target?.ownerDocument !== document || !target.closest || target.closest(NATIVE_CONTROLS)) return false;
         if (_clipboardGetChatRootFromTarget(target)) return false;
         if (_clipboardGetFocusedPdfFieldTarget(target)) return false;
         if (_clipboardGetFocusedAudioFieldTarget(target)) return false;
         if (_clipboardIsEditableTarget(target)) return false;
         if (_clipboardGetFocusedArtFieldTarget(target)) return false;
-        return Boolean(target.closest("#board, #scene-controls"));
+        return Boolean(target.closest("#board"));
       }
       function _clipboardOnMouseDown(event) {
-        const target = _clipboardGetElementTarget(event.target);
-        if (target) _clipboardSetLastPointerTarget(target);
+        const target = event.target;
+        if (event.defaultPrevented || event.button > 0) return;
+        if (!target?.closest || !target.isConnected || target.closest(NATIVE_CONTROLS) || _clipboardIsEditableTarget(target)) return;
+        const panel = target.closest(PLAYLIST_ROOT);
+        if (panel) {
+          const row = target.closest("[data-playlist-id], [data-document-id], [data-entry-id], [data-id]") || panel;
+          if (row === panel && target !== panel) return;
+          if (!row.hasAttribute("tabindex")) row.tabIndex = -1;
+          row.focus({ preventScroll: true });
+          return;
+        }
         if (!_clipboardShouldRestoreGameFocus(target)) return;
         _clipboardFocusGameRoot();
       }
@@ -9013,15 +9074,40 @@ var FoundryPasteEaterRuntime = (() => {
         if (shiftKey || altKey) pasteModifiers.set(owner, { shiftKey, altKey });
         else pasteModifiers.delete(owner);
       }
+      function clearPasteModifiers(event) {
+        pasteModifiers.delete(event.currentTarget.document);
+      }
       function _clipboardBindEventDocument(eventDocument = document) {
         if (!eventDocument?.addEventListener) return;
         if (CLIPBOARD_IMAGE_BOUND_EVENT_DOCUMENTS.has(eventDocument)) return;
         eventDocument.addEventListener("keydown", _clipboardOnKeydown, true);
         eventDocument.addEventListener("keyup", _clipboardTrackPasteModifiers, true);
-        eventDocument.defaultView?.addEventListener("blur", () => pasteModifiers.delete(eventDocument));
+        eventDocument.defaultView?.addEventListener("blur", clearPasteModifiers);
         eventDocument.addEventListener("mousedown", _clipboardOnMouseDown, true);
+        eventDocument.addEventListener("paste", rememberChatFocus, true);
         eventDocument.addEventListener("paste", _clipboardOnPaste);
+        eventDocument.addEventListener("compositionstart", _clipboardOnComposition, true);
+        eventDocument.addEventListener("compositionend", _clipboardOnComposition, true);
         CLIPBOARD_IMAGE_BOUND_EVENT_DOCUMENTS.add(eventDocument);
+      }
+      function _clipboardOnOpenDetachedWindow(_id, win) {
+        if (!win?.document) return;
+        DETACHED_DOCUMENTS.set(win, win.document);
+        _clipboardBindEventDocument(win.document);
+      }
+      function _clipboardOnCloseDetachedWindow(_id, win) {
+        const owner = DETACHED_DOCUMENTS.get(win);
+        DETACHED_DOCUMENTS.delete(win);
+        if (!owner || owner === document || !CLIPBOARD_IMAGE_BOUND_EVENT_DOCUMENTS.delete(owner)) return;
+        owner.removeEventListener("keydown", _clipboardOnKeydown, true);
+        owner.removeEventListener("keyup", _clipboardTrackPasteModifiers, true);
+        owner.defaultView?.removeEventListener("blur", clearPasteModifiers);
+        pasteModifiers.delete(owner);
+        owner.removeEventListener("mousedown", _clipboardOnMouseDown, true);
+        owner.removeEventListener("paste", rememberChatFocus, true);
+        owner.removeEventListener("paste", _clipboardOnPaste);
+        owner.removeEventListener("compositionstart", _clipboardOnComposition, true);
+        owner.removeEventListener("compositionend", _clipboardOnComposition, true);
       }
       function _clipboardResolveNativePasteRoute({
         hasPdfInput = false,
@@ -9076,25 +9162,35 @@ var FoundryPasteEaterRuntime = (() => {
           _clipboardLog("debug", "Leaving paste to Foundry or the browser while the native paste modifier is held.");
           return;
         }
+        const owner = _clipboardResolvePasteTarget(event);
+        if (!owner) return;
+        const {
+          target,
+          isChatTarget = false,
+          isCanvasTarget = false,
+          artFieldTarget,
+          audioFieldTarget,
+          pdfFieldTarget,
+          playlistAudioTarget
+        } = owner;
+        const isEditableTarget = _clipboardIsEditableTarget(target);
         _clipboardLog("debug", "Received paste event.", {
-          targetTagName: event.target?.tagName || null,
-          isChatTarget: Boolean(_clipboardGetChatRootFromTarget(event.target)),
-          isEditableTarget: _clipboardIsEditableTarget(event.target),
+          targetTagName: target.tagName,
+          isChatTarget,
+          isEditableTarget,
           dataTransfer: _clipboardDescribeDataTransfer(event.clipboardData)
         });
         const pdfInput = _clipboardExtractPdfInputFromDataTransfer(event.clipboardData);
-        const context = _clipboardResolvePasteContext();
-        const isChatTarget = Boolean(_clipboardGetChatRootFromTarget(event.target));
-        const isEditableTarget = _clipboardIsEditableTarget(event.target);
+        const context = isCanvasTarget ? _clipboardResolvePasteContext() : null;
         if (pdfInput) {
-          const pdfFieldTarget = _clipboardGetFocusedPdfFieldTarget(event.target);
+          if (!isCanvasTarget && !isChatTarget && !pdfFieldTarget) return;
           const route2 = _clipboardResolveNativePasteRoute({
             hasPdfInput: true,
             hasPdfFieldTarget: Boolean(pdfFieldTarget),
             isChatTarget,
             isEditableTarget,
             canUseChatMedia: _clipboardCanUseChatMedia(),
-            canvasContextEligible: _clipboardCanPastePdfToCanvasContext(context, _clipboardGetControlledSceneNoteDocuments())
+            canvasContextEligible: isCanvasTarget && _clipboardCanPastePdfToCanvasContext(context, _clipboardGetControlledSceneNoteDocuments())
           });
           if (route2.route === "pdf-field") {
             if (_clipboardHasPasteConflict({ respectCopiedObjects: false })) return;
@@ -9106,17 +9202,11 @@ var FoundryPasteEaterRuntime = (() => {
           }
           if (route2.route === "chat-pdf") {
             if (_clipboardHasPasteConflict({ respectCopiedObjects: false })) return;
-            void _clipboardRunChatWorkflow(event.target, (audience) => _clipboardHandleChatPdfInput(pdfInput, audience), event);
+            void _clipboardRunChatWorkflow(target, (audience) => _clipboardHandleChatPdfInput(pdfInput, audience), event);
             return;
           }
           if (route2.route === "ignore-chat-media-disabled") return;
-          if (route2.route === "ignore-editable-pdf") {
-            _clipboardLog("info", "Ignoring pasted PDF in an unsupported editable target.", {
-              targetTagName: event.target?.tagName || null,
-              targetName: event.target?.name || event.target?.dataset?.edit || null
-            });
-            return;
-          }
+          if (route2.route === "ignore-editable-pdf") return;
           if (route2.route === "ignore-pdf-ineligible") {
             if (!_clipboardCanHandleCanvasPasteContext(context, "Ignoring pasted PDF because the canvas context is not eligible.")) return;
           }
@@ -9127,13 +9217,12 @@ var FoundryPasteEaterRuntime = (() => {
           });
           return;
         }
-        const audioFieldTarget = _clipboardGetFocusedAudioFieldTarget(event.target);
-        const playlistAudioTarget = _clipboardGetPlaylistPasteTarget(event.target);
-        const explicitAudioContext = Boolean(audioFieldTarget || playlistAudioTarget || canvas?.activeLayer === canvas?.sounds);
+        const explicitAudioContext = Boolean(audioFieldTarget || playlistAudioTarget || isCanvasTarget && canvas?.activeLayer === canvas?.sounds);
         const audioInput = _clipboardExtractAudioInputFromDataTransfer(event.clipboardData, {
           explicitAudioContext
         });
         if (audioInput) {
+          if (!isCanvasTarget && !isChatTarget && !audioFieldTarget && !playlistAudioTarget) return;
           const route2 = _clipboardResolveNativePasteRoute({
             hasAudioInput: true,
             hasAudioFieldTarget: Boolean(audioFieldTarget),
@@ -9141,7 +9230,7 @@ var FoundryPasteEaterRuntime = (() => {
             isChatTarget,
             isEditableTarget,
             canUseChatMedia: _clipboardCanUseChatMedia(),
-            canvasAudioEligible: _clipboardCanPasteAudioToCanvasContext(context)
+            canvasAudioEligible: isCanvasTarget && _clipboardCanPasteAudioToCanvasContext(context)
           });
           if (route2.route === "audio-field") {
             if (_clipboardHasPasteConflict({ respectCopiedObjects: false })) return;
@@ -9153,17 +9242,11 @@ var FoundryPasteEaterRuntime = (() => {
           }
           if (route2.route === "chat-audio") {
             if (_clipboardHasPasteConflict({ respectCopiedObjects: false })) return;
-            void _clipboardRunChatWorkflow(event.target, (audience) => _clipboardHandleChatAudioInput(audioInput, audience), event);
+            void _clipboardRunChatWorkflow(target, (audience) => _clipboardHandleChatAudioInput(audioInput, audience), event);
             return;
           }
           if (route2.route === "ignore-chat-media-disabled") return;
-          if (route2.route === "ignore-editable-audio") {
-            _clipboardLog("info", "Ignoring pasted audio in an unsupported editable target.", {
-              targetTagName: event.target?.tagName || null,
-              targetName: event.target?.name || event.target?.dataset?.edit || null
-            });
-            return;
-          }
+          if (route2.route === "ignore-editable-audio") return;
           if (route2.route === "playlist-audio") {
             if (_clipboardHasPasteConflict({ respectCopiedObjects: false })) return;
             _clipboardConsumePasteEvent(event);
@@ -9186,16 +9269,16 @@ var FoundryPasteEaterRuntime = (() => {
           return;
         }
         const imageInput = _clipboardExtractImageInputFromDataTransfer(event.clipboardData);
-        const plainLink = !isChatTarget && !isEditableTarget && imageInput?.url && /^https?:/i.test(imageInput.url) && !imageInput.explicitMedia && !imageInput.fallbackBlob && !_clipboardGetMediaKind({ src: imageInput.url }) && !_clipboardHasCoreFileUploadPermissions();
+        const plainLink = isCanvasTarget && imageInput?.url && /^https?:/i.test(imageInput.url) && !imageInput.explicitMedia && !imageInput.fallbackBlob && !_clipboardGetMediaKind({ src: imageInput.url }) && !_clipboardHasCoreFileUploadPermissions();
         if (imageInput && !plainLink) {
-          const artFieldTarget = _clipboardGetFocusedArtFieldTarget(event.target);
+          if (!isCanvasTarget && !isChatTarget && !artFieldTarget) return;
           const route2 = _clipboardResolveNativePasteRoute({
             hasMediaInput: true,
             hasArtFieldTarget: Boolean(artFieldTarget),
             isChatTarget,
             isEditableTarget,
             canUseChatMedia: _clipboardCanUseChatMedia(),
-            canvasContextEligible: _clipboardCanPasteToContext(context)
+            canvasContextEligible: isCanvasTarget && _clipboardCanPasteToContext(context)
           });
           if (route2.route === "art-field-media") {
             if (_clipboardHasPasteConflict({ respectCopiedObjects: false })) return;
@@ -9207,17 +9290,11 @@ var FoundryPasteEaterRuntime = (() => {
           }
           if (route2.route === "chat-media") {
             if (_clipboardHasPasteConflict({ respectCopiedObjects: false })) return;
-            void _clipboardRunChatWorkflow(event.target, (audience) => _clipboardHandleChatImageInputWithTextFallback(imageInput, event.target, audience), event);
+            void _clipboardRunChatWorkflow(target, (audience) => _clipboardHandleChatImageInputWithTextFallback(imageInput, target, audience), event);
             return;
           }
           if (route2.route === "ignore-chat-media-disabled") return;
-          if (route2.route === "ignore-editable-media") {
-            _clipboardLog("info", "Ignoring pasted media in an unsupported editable target.", {
-              targetTagName: event.target?.tagName || null,
-              targetName: event.target?.name || event.target?.dataset?.edit || null
-            });
-            return;
-          }
+          if (route2.route === "ignore-editable-media") return;
           if (route2.route === "ignore-media-ineligible") {
             if (!_clipboardCanHandleCanvasPasteContext(context, "Ignoring pasted media because the canvas context is not eligible.")) return;
           }
@@ -9228,6 +9305,7 @@ var FoundryPasteEaterRuntime = (() => {
           });
           return;
         }
+        if (!isCanvasTarget) return;
         const textInput = plainLink ? { text: imageInput.text || imageInput.url } : _clipboardExtractTextInputFromDataTransfer(event.clipboardData);
         if (!textInput) return;
         const textContext = _clipboardResolveTextPasteContext(context);
@@ -9264,6 +9342,9 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardFocusGameRoot,
         _clipboardShouldRestoreGameFocus,
         _clipboardBindEventDocument,
+        _clipboardOnOpenDetachedWindow,
+        _clipboardOnCloseDetachedWindow,
+        _clipboardResolvePasteTarget,
         _clipboardOnMouseDown,
         _clipboardResolveNativePasteRoute,
         _clipboardOnPaste,
@@ -9656,6 +9737,11 @@ var FoundryPasteEaterRuntime = (() => {
         settings._clipboardRegisterSettings();
         Hooks.on("getSceneControlButtons", uiHandlers._clipboardAddSceneControlButtons);
         Hooks.on("renderChatInput", uiHandlers._clipboardOnRenderChatInput);
+        Hooks.on("openDetachedWindow", uiHandlers._clipboardOnOpenDetachedWindow);
+        Hooks.on("closeDetachedWindow", uiHandlers._clipboardOnCloseDetachedWindow);
+        for (const { window: win } of foundry.applications?.detached?.windows?.values?.() || []) {
+          uiHandlers._clipboardOnOpenDetachedWindow(win.id, win);
+        }
         Hooks.on("renderChatMessageHTML", chat._clipboardOnRenderChatMessageHTML);
         diagnostics._clipboardLog("info", "Initializing foundry-paste-eater module.", {
           clipboardReadAvailable: Boolean(navigator.clipboard?.read),

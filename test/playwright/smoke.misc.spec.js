@@ -177,6 +177,44 @@ test.afterEach(async ({foundryPage: page}) => {
 });
 
 
+test("leaves focused search and toolbar controls native over a selected Tile", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  try {
+    const mouse = await getSafeCanvasPoint(page, 3);
+    const tile = await createTile(page, {textureSrc: getFixtureUrl("test-token.png"), ...mouse});
+    await controlPlaceable(page, "Tile", tile.id);
+    const before = await getStateSnapshot(page);
+    const consumed = await page.evaluate(() => {
+      const host = document.createElement("form");
+      host.setAttribute("data-foundry-paste-eater-chat-root", "true");
+      host.innerHTML = '<input type="search"><button type="button">Search</button>';
+      document.body.append(host);
+      try {
+        const results = [];
+        for (const control of host.children) {
+          control.focus();
+          for (const type of ["image/png", "video/webm", "application/pdf", "audio/wav", "text/plain"]) {
+            const data = new DataTransfer();
+            if (type === "text/plain") data.setData(type, "Search terms");
+            else data.items.add(new File(["fixture"], "sample", {type}));
+            const event = new ClipboardEvent("paste", {clipboardData: data, bubbles: true, cancelable: true});
+            control.dispatchEvent(event);
+            if (event.defaultPrevented) results.push(type);
+          }
+        }
+        return results;
+      } finally {
+        host.remove();
+      }
+    });
+    expect(consumed).toEqual([]);
+    const after = await getStateSnapshot(page);
+    for (const key of ["tiles", "notes", "journals", "messages", "sounds"]) expect(after[key]).toEqual(before[key]);
+  } finally {
+    await cleanupClipboardRun(page, run);
+  }
+});
+
 test("prefers media files over accompanying text in a mixed paste payload", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
   try {

@@ -128,7 +128,9 @@ test("audio keeps the original self-only audience if the mode changes during the
     ? {messageMode: "self"}
     : {rollMode: "selfroll"});
   const previous = await setModuleSettings(page, selfMode, {moduleId: "core"});
-  await focusChatInput(page);
+  // Changing the mode rerenders the composer. Focus the live editor before dispatch.
+  await page.locator(targetSelector).focus();
+  await expect(page.locator(targetSelector)).toBeFocused();
   await dispatchFilePaste(page, {targetSelector, filename: "test-audio.wav", mimeType: "audio/wav"});
   const post = page.getByRole("button", {name: "Audio card only"});
   await expect(post).toBeVisible();

@@ -62,10 +62,10 @@ function _clipboardResolveApplicationForRoot(appRoot) {
 
 function _clipboardGetAppFromElement(target) {
   const appRoot = _clipboardGetApplicationRoot(target);
-  return {
-    app: _clipboardResolveApplicationForRoot(appRoot),
-    appRoot,
-  };
+  const app = _clipboardResolveApplicationForRoot(appRoot);
+  const element = app?.element?.nodeType === 1 ? app.element : app?.element?.[0];
+  if (element?.nodeType === 1 && !element.contains(target)) return {app: null, appRoot};
+  return {app, appRoot};
 }
 
 function _clipboardGetArtFieldName(target) {
@@ -143,19 +143,36 @@ function _clipboardCanPopulateAudioField(documentName, fieldName) {
   return allowedDocuments.has(documentName);
 }
 
+function _clipboardIsWritableField(field) {
+  return field?.isConnected && field.matches?.("textarea, input") &&
+    ["textarea", "text", "url"].includes(field.type) &&
+    !field.closest("[hidden], [inert], :disabled, [disabled], [readonly], [aria-disabled='true'], [aria-readonly='true']") &&
+    field.checkVisibility?.({visibilityProperty: true}) !== false;
+}
+
+function _clipboardIsCurrentFieldTarget(targetInfo, resolve) {
+  const current = resolve(targetInfo.field);
+  return current && current.app === targetInfo.app && current.appRoot === targetInfo.appRoot &&
+    current.document === targetInfo.document && current.fieldName === targetInfo.fieldName &&
+    current.ownerDocument === targetInfo.ownerDocument;
+}
+
 function _clipboardGetFocusedArtFieldTarget(target = document.activeElement) {
-  if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return null;
+  if (!_clipboardIsWritableField(target)) return null;
 
   const fieldName = _clipboardGetArtFieldName(target);
   if (!fieldName) return null;
 
   const {app, appRoot} = _clipboardGetAppFromElement(target);
+  if (app?.isEditable === false) return null;
   const documentName = app?.document?.documentName || app?.object?.documentName || null;
 
   if (!_clipboardCanPopulateArtField(documentName, fieldName)) return null;
 
   return {
     field: target,
+    ownerDocument: target.ownerDocument,
+    document: app.document || app.object,
     fieldName,
     mediaKinds: _clipboardGetArtFieldMediaKinds(fieldName),
     picker: target.closest?.("file-picker[name]") || null,
@@ -166,21 +183,23 @@ function _clipboardGetFocusedArtFieldTarget(target = document.activeElement) {
 }
 
 function _clipboardGetFocusedPdfFieldTarget(target = document.activeElement) {
-  const field = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement
+  const field = target?.matches?.("input, textarea")
     ? target
     : target?.closest?.("file-picker[name]")?.querySelector?.("input, textarea") || null;
-  if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return null;
+  if (!_clipboardIsWritableField(field)) return null;
 
   const fieldName = _clipboardGetPdfFieldName(field) || _clipboardGetPdfFieldName(target);
   if (!fieldName) return null;
 
   const {app, appRoot} = _clipboardGetAppFromElement(field);
+  if (app?.isEditable === false) return null;
   const pageDocument = app?.document || app?.object || null;
   const documentName = pageDocument?.documentName || null;
   if (documentName !== "JournalEntryPage" || pageDocument?.type !== "pdf") return null;
 
   return {
     field,
+    ownerDocument: field.ownerDocument,
     fieldName,
     picker: field.closest?.("file-picker[name]") || null,
     app,
@@ -191,21 +210,23 @@ function _clipboardGetFocusedPdfFieldTarget(target = document.activeElement) {
 }
 
 function _clipboardGetFocusedAudioFieldTarget(target = document.activeElement) {
-  const field = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement
+  const field = target?.matches?.("input, textarea")
     ? target
     : target?.closest?.("file-picker[name]")?.querySelector?.("input, textarea") || null;
-  if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return null;
+  if (!_clipboardIsWritableField(field)) return null;
 
   const fieldName = _clipboardGetAudioFieldName(field) || _clipboardGetAudioFieldName(target);
   if (!fieldName) return null;
 
   const {app, appRoot} = _clipboardGetAppFromElement(field);
+  if (app?.isEditable === false) return null;
   const audioDocument = _clipboardGetAudioDocumentFromApp(app);
   const documentName = audioDocument?.documentName || audioDocument?.constructor?.documentName || null;
   if (!_clipboardCanPopulateAudioField(documentName, fieldName)) return null;
 
   return {
     field,
+    ownerDocument: field.ownerDocument,
     fieldName,
     picker: field.closest?.("file-picker[name]") || null,
     app,
@@ -238,7 +259,7 @@ function _clipboardResolvePlaylistFromDocument(document) {
   return null;
 }
 
-function _clipboardGetPlaylistTargetFromElement(target = document.activeElement) {
+function _clipboardGetPlaylistTargetFromElement(target = document.activeElement, {sheetOnly = false} = {}) {
   const {app, appRoot} = _clipboardGetAppFromElement(target);
   const appDocument = _clipboardGetAudioDocumentFromApp(app);
   const playlistFromApp = _clipboardResolvePlaylistFromDocument(appDocument);
@@ -252,6 +273,7 @@ function _clipboardGetPlaylistTargetFromElement(target = document.activeElement)
     };
   }
 
+  if (sheetOnly) return null;
   const playlistElement = target?.closest?.("[data-playlist-id], [data-document-id], [data-entry-id], [data-id]") || null;
   const candidateIds = [
     playlistElement?.dataset?.playlistId,
@@ -306,18 +328,18 @@ function _clipboardUpdateAudioFieldPreview(targetInfo, value) {
   for (const element of targetInfo.appRoot?.querySelectorAll?.(previewSelector) || []) {
     if (element === targetInfo.field) continue;
 
-    if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+    if (element.matches("input, textarea")) {
       element.value = value;
       continue;
     }
 
-    if (element instanceof HTMLAudioElement || element instanceof HTMLSourceElement) {
+    if (element.matches("audio, source")) {
       element.src = value;
-      if (element instanceof HTMLAudioElement) {
+      if (element.matches("audio")) {
         _clipboardReloadMediaPreview(element);
         continue;
       }
-      if (element instanceof HTMLSourceElement) {
+      if (element.matches("source")) {
         _clipboardReloadMediaPreview(element.parentElement);
       }
     }
@@ -325,18 +347,19 @@ function _clipboardUpdateAudioFieldPreview(targetInfo, value) {
 }
 
 function _clipboardSetFormFieldValue(field, value) {
-  if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return false;
+  if (!_clipboardIsWritableField(field)) return false;
+  const FieldEvent = field.ownerDocument.defaultView.Event;
 
   const picker = field.closest?.("file-picker[name]") || null;
   field.focus({preventScroll: true});
   field.value = value;
-  field.dispatchEvent(new Event("input", {bubbles: true}));
-  field.dispatchEvent(new Event("change", {bubbles: true}));
+  field.dispatchEvent(new FieldEvent("input", {bubbles: true}));
+  field.dispatchEvent(new FieldEvent("change", {bubbles: true}));
 
   if (picker) {
     picker.value = value;
-    picker.dispatchEvent(new Event("input", {bubbles: true}));
-    picker.dispatchEvent(new Event("change", {bubbles: true}));
+    picker.dispatchEvent(new FieldEvent("input", {bubbles: true}));
+    picker.dispatchEvent(new FieldEvent("change", {bubbles: true}));
   }
   return true;
 }
@@ -346,18 +369,18 @@ function _clipboardUpdateArtFieldPreview(targetInfo, value) {
   for (const element of targetInfo.appRoot?.querySelectorAll?.(previewSelector) || []) {
     if (element === targetInfo.field) continue;
 
-    if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+    if (element.matches("input, textarea")) {
       element.value = value;
       continue;
     }
 
-    if (element instanceof HTMLImageElement || element instanceof HTMLVideoElement || element instanceof HTMLSourceElement) {
+    if (element.matches("img, video, source")) {
       element.src = value;
-      if (element instanceof HTMLVideoElement) {
+      if (element.matches("video")) {
         _clipboardReloadMediaPreview(element);
         continue;
       }
-      if (element instanceof HTMLSourceElement) {
+      if (element.matches("source")) {
         _clipboardReloadMediaPreview(element.parentElement);
       }
     }
@@ -366,6 +389,7 @@ function _clipboardUpdateArtFieldPreview(targetInfo, value) {
 
 function _clipboardPopulateArtFieldTarget(targetInfo, value, imageInput = null) {
   if (!targetInfo || !value) return false;
+  if (!_clipboardIsCurrentFieldTarget(targetInfo, _clipboardGetFocusedArtFieldTarget)) return false;
 
   const updated = _clipboardSetFormFieldValue(targetInfo.field, value);
   if (!updated) return false;
@@ -382,6 +406,7 @@ function _clipboardPopulateArtFieldTarget(targetInfo, value, imageInput = null) 
 
 function _clipboardPopulatePdfFieldTarget(targetInfo, value, pdfInput = null) {
   if (!targetInfo || !value) return false;
+  if (!_clipboardIsCurrentFieldTarget(targetInfo, _clipboardGetFocusedPdfFieldTarget)) return false;
 
   const updated = _clipboardSetFormFieldValue(targetInfo.field, value);
   if (!updated) return false;
@@ -405,6 +430,7 @@ function _clipboardPopulatePdfFieldTarget(targetInfo, value, pdfInput = null) {
 
 function _clipboardPopulateAudioFieldTarget(targetInfo, value, audioInput = null) {
   if (!targetInfo || !value) return false;
+  if (!_clipboardIsCurrentFieldTarget(targetInfo, _clipboardGetFocusedAudioFieldTarget)) return false;
 
   const updated = _clipboardSetFormFieldValue(targetInfo.field, value);
   if (!updated) return false;
