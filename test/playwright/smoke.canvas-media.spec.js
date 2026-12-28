@@ -1166,3 +1166,88 @@ test("replaces a selected note icon in place", async ({foundryPage: page}, testI
     await cleanupClipboardRun(page, run);
   }
 });
+
+test("rejects external SVGs and converts a self-contained SVG once with alpha intact", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  const previous = await setModuleSettings(page, {"svg-upload-mode": "ask"});
+  let externalRequests = 0;
+  const externalPath = "**/svg-dependency-test.png";
+  await page.route(externalPath, route => {
+    externalRequests++;
+    return route.abort();
+  });
+  const paste = (markup, selector = ".game") => page.evaluate(({markup, selector}) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([markup], "art.svg", {type: "image/svg+xml"}));
+    const target = document.querySelector(selector);
+    target.focus();
+    const event = new Event("paste", {bubbles: true, cancelable: true, composed: true});
+    Object.defineProperty(event, "clipboardData", {value: transfer});
+    target.dispatchEvent(event);
+  }, {markup, selector});
+  try {
+    const mouse = await getSafeCanvasPoint(page, 3);
+    await page.evaluate(() => canvas.tiles.activate());
+    const tile = await createTile(page, {textureSrc: getFixtureUrl("test-token.png"), ...mouse});
+    await controlPlaceable(page, "Tile", tile.id);
+    await focusCanvas(page);
+    await setCanvasMousePosition(page, mouse);
+    const before = await getStateSnapshot(page);
+    const original = before.tiles.find(entry => entry.id === tile.id);
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 100">';
+    const portrait = svg + '<rect width="25" height="100" fill="red"/></svg>';
+    await paste(svg + '<image href="/svg-dependency-test.png"/></svg>');
+    await expect(page.getByText(/Use a self-contained SVG with simple paths/).first()).toBeVisible();
+    await paste(portrait);
+    const dialog = page.locator(".foundry-paste-eater-svg-dialog");
+    await expect(dialog).toBeVisible();
+    await testInfo.attach("SVG format choice", {body: await dialog.screenshot(), contentType: "image/png"});
+    await dialog.getByRole("button", {name: "Cancel", exact: true}).click();
+    await expect(dialog).toHaveCount(0);
+    expect((await getStateSnapshot(page)).tiles).toEqual(before.tiles);
+    await paste(portrait);
+    await dialog.getByRole("button", {name: "Transparent PNG"}).click();
+    await expect.poll(async () => (await getTileDocument(page, tile.id)).textureSrc).toContain(run.uploadFolder);
+    const after = await getStateSnapshot(page);
+    const changed = after.tiles.find(entry => entry.id === tile.id);
+    expect(changed).toEqual({...original, textureSrc: changed.textureSrc});
+    expect(changed.textureSrc).toMatch(/\.png(?:\?|$)/);
+    const pixels = await page.evaluate(async src => {
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      const buffer = document.createElement("canvas");
+      buffer.width = image.naturalWidth;
+      buffer.height = image.naturalHeight;
+      const context = buffer.getContext("2d");
+      context.drawImage(image, 0, 0);
+      return [buffer.width, buffer.height, context.getImageData(5, 5, 1, 1).data[3], context.getImageData(45, 5, 1, 1).data[3]];
+    }, changed.textureSrc);
+    expect(pixels).toEqual([50, 100, 255, 0]);
+    // Synthetic Actor app with the same image-only field as the art fixture.
+    const selector = await page.evaluate(() => {
+      const app = document.createElement("form");
+      app.dataset.appid = "svg-image-field";
+      app.style.cssText = "position:fixed;left:120px;top:120px";
+      app.innerHTML = '<input type="text" name="img" value="old.png">';
+      ui.windows["svg-image-field"] = {document: {documentName: "Actor", canUserModify: () => true}};
+      document.body.append(app);
+      return '[data-appid="svg-image-field"] input';
+    });
+    await paste(portrait, selector);
+    await dialog.getByRole("button", {name: "Keep SVG"}).click();
+    await expect(page.locator(selector)).toHaveValue(/\.svg(?:\?|$)/);
+    const final = await getStateSnapshot(page);
+    expect(final.tiles).toEqual(after.tiles);
+    for (const key of ["tokens", "notes", "journals", "messages", "sounds"]) expect(final[key]).toEqual(before[key]);
+    expect(externalRequests).toBe(0);
+  } finally {
+    await page.evaluate(() => {
+      document.querySelector('[data-appid="svg-image-field"]')?.remove();
+      delete ui.windows["svg-image-field"];
+    });
+    await page.unroute(externalPath);
+    await restoreModuleSettings(page, previous);
+    await cleanupClipboardRun(page, run);
+  }
+});

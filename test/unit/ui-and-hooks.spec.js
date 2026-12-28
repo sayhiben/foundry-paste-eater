@@ -2913,6 +2913,10 @@ describe("ui and hook integration helpers", () => {
         "lock-pasted-token-rotation": {scope: "world", config: true, default: true, type: Boolean},
         "public-link-checks": {scope: "world", config: true, default: "link", type: String},
         "public-link-hosts": {scope: "world", config: true, default: "", type: String},
+        "svg-upload-mode": {
+          scope: "world", config: true, default: "svg", type: String,
+          choices: {svg: "Keep SVG", png: "Transparent PNG", ask: "Ask each time", disabled: "Disable SVG paste"},
+        },
         "chat-media-display": {scope: "world", config: true, default: "thumbnail", type: String},
         "canvas-text-paste-mode": {scope: "world", config: true, default: "scene-notes", type: String},
         "scene-paste-prompt-mode": {scope: "world", config: true, default: "auto", type: String},

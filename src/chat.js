@@ -1,4 +1,4 @@
-const {verifyLocalFile} = require("./storage/media-response");
+const {prepareVisualFile} = require("./paste/svg");
 const {_clipboardEscapeHtml, _clipboardLog} = require("./diagnostics");
 const {_clipboardGetMediaKind} = require("./media");
 const {
@@ -307,7 +307,8 @@ async function _clipboardPostChatImage(blob, audience, check) {
   const destination = _clipboardGetUploadDestination({
     uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CHAT,
   });
-  blob = await verifyLocalFile(blob);
+  blob = await prepareVisualFile(blob);
+  if (!blob) return false;
   check?.();
   await _clipboardCreateFolderIfMissing(destination);
   check?.();

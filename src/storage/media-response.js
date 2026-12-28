@@ -1,3 +1,4 @@
+const {inspectSvg} = require("./svg");
 const {_clipboardHasCoreFileUploadPermissions} = require("./permissions");
 const {
   _clipboardNormalizeMimeType,
@@ -137,6 +138,7 @@ async function validateDownload(blob, declared, expected) {
     }
     return type;
   }
+  if (type === "image/svg+xml") await inspectSvg(blob, readBytes);
   const url = URL.createObjectURL(blob.slice(0, blob.size, type));
   try {
     if (type.startsWith("image/")) {
@@ -176,6 +178,7 @@ async function verifyLocalFile(file, expected = "media") {
   try {
     type = verifiedFiles.has(file) ? hint : await validateDownload(file, hint, expected);
   } catch (error) {
+    if (error?.clipboardFileRejected) throw error;
     // Do not expose filenames, paths, parser errors or device-specific details.
     throw rejectedAttachment();
   }

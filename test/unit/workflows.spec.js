@@ -891,10 +891,10 @@ describe("paste and handler workflows", () => {
       const field = appRoot.querySelector('input[name="img"]');
 
       await expect(api._clipboardHandleArtFieldImageInput({
-        url: "https://example.com/file.svg",
+        url: "https://example.com/file.png",
       }, field)).resolves.toBe(true);
 
-      expect(field.value).toBe("https://example.com/file.svg");
+      expect(field.value).toBe("https://example.com/file.png");
       expect(globalThis.canvas.scene.createEmbeddedDocuments).not.toHaveBeenCalled();
     });
 

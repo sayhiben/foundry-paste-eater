@@ -478,6 +478,10 @@ function _clipboardScaleTokenDimensions(imgWidth, imgHeight) {
   };
 }
 
+function _clipboardWithinSvgLimits(width, height) {
+  return width >= 1 && height >= 1 && width <= 8192 && height <= 8192 && width * height <= 24e6;
+}
+
 function _clipboardParseSvgLength(value) {
   const normalized = String(value || "").trim();
   if (!normalized || normalized.endsWith("%")) return null;
@@ -609,6 +613,7 @@ async function _clipboardNormalizeSvgBlobForUpload(blob, svgDimensions = null) {
 async function _clipboardRasterizeImageBlob(blob, {
   mimeType = "image/png",
   filename = "",
+  boundedSvg = false,
 } = {}) {
   if (!blob) return null;
 
@@ -635,6 +640,9 @@ async function _clipboardRasterizeImageBlob(blob, {
       throw new Error("Failed to rasterize pasted media");
     }
 
+    if (boundedSvg && !_clipboardWithinSvgLimits(width, height)) {
+      throw new Error("The SVG exceeds the raster size limit. Export a smaller PNG.");
+    }
     const canvasElement = document.createElement("canvas");
     canvasElement.width = width;
     canvasElement.height = height;
@@ -782,6 +790,7 @@ module.exports = {
   _clipboardScaleTileDimensions,
   _clipboardRoundDimension,
   _clipboardScaleTokenDimensions,
+  _clipboardWithinSvgLimits,
   _clipboardParseSvgLength,
   _clipboardGetSvgViewBoxDimensions,
   _clipboardGetSvgElementFromText,
