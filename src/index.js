@@ -23,7 +23,10 @@ Hooks.once("init", function() {
   require("./ui/document-references").registerDocumentSelectors();
   Hooks.on("createProseMirrorEditor", require("./paste/editor").configureEditor);
   Hooks.on("renderJournalEntrySheet", require("./ui/journal-create").journalActions);
-  Hooks.on("renderDocumentDirectory", require("./ui/journal-create").journalDirectory);
+  Hooks.on("renderDocumentDirectory", (app, root) => {
+    require("./ui/journal-create").journalDirectory(app, root);
+    require("./ui/directory-art").artDirectory(app, root);
+  });
   Hooks.on("getSceneControlButtons", uiHandlers._clipboardAddSceneControlButtons);
   Hooks.on("renderDrawingPalette", fieldTargets._clipboardOnRenderDrawingPalette);
   Hooks.on("renderDocumentSheetV2", fieldTargets._clipboardOnRenderPortrait);

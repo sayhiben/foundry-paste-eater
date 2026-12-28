@@ -13266,7 +13266,7 @@ var FoundryPasteEaterRuntime = (() => {
         });
         container.append(button);
       }
-      function openDraft(button, { title, destination, action, name, current, kinds, save }) {
+      function openDraft(button, { title, destination, action, name, current, kinds, save, types, defaultType, measure }) {
         if (!current()) return ui.notifications.warn("This destination is no longer editable.");
         const doc = button.ownerDocument;
         const dialog = doc.createElement("dialog");
@@ -13282,6 +13282,20 @@ var FoundryPasteEaterRuntime = (() => {
         field.value = name;
         create.textContent = action;
         input.placeholder = kinds.includes("text") ? "Paste text, a link or one local file" : "Paste one local file";
+        const select = doc.createElement("select");
+        if (types) {
+          const label = doc.createElement("label");
+          label.textContent = "Type ";
+          for (const type of ["", ...types]) {
+            const option = doc.createElement("option");
+            option.textContent = type || "Choose a type";
+            option.value = type;
+            select.append(option);
+          }
+          select.value = defaultType || "";
+          label.append(select);
+          field.parentElement.after(label);
+        }
         let file;
         const declineSvgChoice = () => {
           if (!file || _clipboardGetFileExtension(file.blob) !== "svg" || svgMode() !== "ask") return false;
@@ -13293,14 +13307,16 @@ var FoundryPasteEaterRuntime = (() => {
         const update = () => {
           const text = kinds.includes("text") && input.value.trim();
           status.textContent = file ? file.kind + " \xB7 " + file.blob.name : text ? "Text page" : "";
-          create.disabled = !field.value.trim() || !(file || text);
+          if (measure && file) status.textContent += file.size ? " \xB7 " + file.size.width + " \xD7 " + file.size.height + " px" : " \xB7 Checking dimensions\u2026";
+          create.disabled = !field.value.trim() || !(file || text) || types && !select.value || measure && !file?.size;
         };
+        select.addEventListener("change", update);
         input.addEventListener("input", () => {
           file = null;
           update();
         });
         field.addEventListener("input", update);
-        input.addEventListener("paste", (event) => {
+        input.addEventListener("paste", async (event) => {
           if (event.defaultPrevented || event.isComposing || require_paste_events().bypassPaste(doc, event)) return;
           event.preventDefault();
           event.stopPropagation();
@@ -13321,6 +13337,19 @@ var FoundryPasteEaterRuntime = (() => {
             }
             file = candidate;
             if (declineSvgChoice()) return;
+            if (measure) {
+              update();
+              try {
+                candidate.size = await measure(candidate);
+              } catch {
+                if (candidate === file) {
+                  file = null;
+                  status.textContent = "Cannot verify this artwork. Try another file.";
+                }
+                return;
+              }
+              if (candidate !== file || !dialog.open) return;
+            }
           } else if (kinds.includes("text")) {
             input.value = plain || _clipboardExtractTextFromHtml(_clipboardReadDataTransferText(data, "text/html"));
           }
@@ -13331,8 +13360,8 @@ var FoundryPasteEaterRuntime = (() => {
         create.addEventListener("click", async () => {
           if (create.disabled || declineSvgChoice() || _clipboardHasPasteConflict({ respectCopiedObjects: false })) return;
           const valid = () => dialog.open && button.isConnected && current();
-          const draft = { name: field.value.trim(), text: input.value, file };
-          create.disabled = cancel.disabled = input.disabled = field.disabled = true;
+          const draft = { name: field.value.trim(), text: input.value, file, type: select.value };
+          create.disabled = cancel.disabled = input.disabled = field.disabled = select.disabled = true;
           dialog.addEventListener("cancel", (event) => event.preventDefault());
           try {
             if (!valid() || !await save(draft, valid)) {
@@ -13468,6 +13497,75 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/ui/directory-art.js
+  var require_directory_art = __commonJS({
+    "src/ui/directory-art.js"(exports, module) {
+      var { addDirectoryActions } = require_directory();
+      var { openDraft } = require_document_draft();
+      var { canUpload, uploadDocumentFile } = require_document_files();
+      var { verifyLocalFile } = require_media_response();
+      var { checkFormat } = require_media_capabilities();
+      var { bounded, checkDimensions } = require_budgets();
+      var { _clipboardGetPreferredMediaDimensions, _clipboardLoadImageDimensions, _clipboardLoadVideoDimensions } = require_media();
+      function availableTypes(cls) {
+        const types = cls.TYPES || [];
+        return types.filter((type) => type && (types.length === 1 || type !== CONST.BASE_DOCUMENT_TYPE || cls.metadata?.baseTypeAllowed));
+      }
+      async function sceneSize({ blob, kind }) {
+        checkFormat({ blob }, "media", { pickerType: "texture", mediaKinds: ["video", "image"] });
+        const file = await verifyLocalFile(blob);
+        const size = await _clipboardGetPreferredMediaDimensions(file);
+        if (size) return size;
+        const url = URL.createObjectURL(file);
+        try {
+          const load = kind === "video" ? _clipboardLoadVideoDimensions : _clipboardLoadImageDimensions;
+          const dimensions = await bounded(() => load(url));
+          checkDimensions(dimensions.width, dimensions.height);
+          return dimensions;
+        } finally {
+          URL.revokeObjectURL(url);
+        }
+      }
+      function artDirectory(app, root) {
+        if (!["Actor", "Item", "Scene"].includes(app.documentName) || !canUpload()) return;
+        const title = "Paste to create " + app.documentName;
+        addDirectoryActions(app, root, title, (button, target) => {
+          const { documentName, documentClass: cls, folder, pack, location, current } = target;
+          const scene = documentName === "Scene";
+          const types = scene ? null : availableTypes(cls);
+          if (types && !types.length) return ui.notifications.warn("No supported document types are available.");
+          const preferred = CONFIG[documentName]?.defaultType;
+          const defaultType = types?.includes(preferred) ? preferred : types?.length === 1 ? types[0] : "";
+          openDraft(button, {
+            title,
+            current,
+            types,
+            defaultType,
+            action: "Create " + documentName,
+            name: "New " + documentName,
+            destination: location + (scene ? ". Creates an inactive Scene outside navigation." : ". Creates a new document with this image.") + (pack ? " Uses existing pack access." : ""),
+            kinds: scene ? ["image", "video"] : ["image"],
+            measure: scene ? sceneSize : null,
+            async save({ name, type, file }, valid) {
+              const allowed = () => valid() && canUpload() && (scene || availableTypes(cls).includes(type));
+              const src = await uploadDocumentFile(file, allowed);
+              if (!src || !allowed()) return false;
+              const initialLevel = cls.metadata?.defaultLevelId;
+              const data = scene ? {
+                active: false,
+                navigation: false,
+                ...file.size,
+                ...initialLevel ? { initialLevel, levels: [{ _id: initialLevel, name: "Map", background: { src } }] } : { background: { src } }
+              } : { type, img: src };
+              return cls.create({ name, folder, ...data }, { pack, renderSheet: false });
+            }
+          });
+        });
+      }
+      module.exports = { artDirectory };
+    }
+  });
+
   // src/index.js
   var require_index = __commonJS({
     "src/index.js"(exports, module) {
@@ -13494,7 +13592,10 @@ var FoundryPasteEaterRuntime = (() => {
         require_document_references().registerDocumentSelectors();
         Hooks.on("createProseMirrorEditor", require_editor().configureEditor);
         Hooks.on("renderJournalEntrySheet", require_journal_create().journalActions);
-        Hooks.on("renderDocumentDirectory", require_journal_create().journalDirectory);
+        Hooks.on("renderDocumentDirectory", (app, root) => {
+          require_journal_create().journalDirectory(app, root);
+          require_directory_art().artDirectory(app, root);
+        });
         Hooks.on("getSceneControlButtons", uiHandlers._clipboardAddSceneControlButtons);
         Hooks.on("renderDrawingPalette", fieldTargets._clipboardOnRenderDrawingPalette);
         Hooks.on("renderDocumentSheetV2", fieldTargets._clipboardOnRenderPortrait);

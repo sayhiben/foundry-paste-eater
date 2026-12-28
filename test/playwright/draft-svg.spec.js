@@ -8,6 +8,7 @@ const test = buildSharedFoundryTest(base);
 
 for (const [tab, type] of [
   ["journal", "JournalEntry"],
+  ["scenes", "Scene"], ["actors", "Actor"], ["items", "Item"],
 ]) {
   test("FILE06 cancel and retry an SVG draft in " + tab, async ({foundryPage: page}, testInfo) => {
     const run = await beginClipboardRun(page, testInfo, {cleanScenePlaceables: false});
