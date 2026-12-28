@@ -15,7 +15,25 @@ function _clipboardGetDefaultTokenReplacementBehavior() {
   };
 }
 
-function _clipboardPromptSelectedTokenPasteMode() {
+function _clipboardDescribeTokenArtScope(eligibility) {
+  if (!eligibility?.eligible) return "";
+  const selected = eligibility.documents.length;
+  const count = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+  const here = eligibility.byScene.get(eligibility.currentScene).size - selected;
+  let elsewhere = 0;
+  for (const [scene, tokens] of eligibility.byScene) {
+    if (scene !== eligibility.currentScene) elsewhere += tokens.size;
+  }
+  const otherScenes = elsewhere ? ` and <strong>${count(elsewhere, "linked Token")}</strong> on other scenes` : "";
+  return `
+    <p><strong>Scene token only</strong> changes ${count(selected, "selected Token")} on this scene.</p>
+    <p><strong>Actor portrait + linked token art</strong> also changes the portrait and prototype for
+      ${count(eligibility.actors.length, "Actor")}.</p>
+    <p>The Actor choice updates <strong>${count(here, "additional linked Token")}</strong> on this scene${otherScenes}.</p>
+  `;
+}
+
+function _clipboardPromptSelectedTokenPasteMode(eligibility) {
   return new Promise(resolve => {
     let settled = false;
     const settle = mode => {
@@ -27,10 +45,7 @@ function _clipboardPromptSelectedTokenPasteMode() {
 
     const dialog = new globalThis.Dialog({
       title: "Replace Selected Token Art",
-      content: `
-        <p>The selected tokens can either update only this scene token, or update the Actor portrait and linked token art.</p>
-        <p>Choose how this pasted image should be applied.</p>
-      `,
+      content: _clipboardDescribeTokenArtScope(eligibility),
       buttons: {
         sceneOnly: {
           label: "Scene token only",
@@ -86,7 +101,7 @@ async function _clipboardResolveTokenReplacementBehavior(context, mediaKind) {
     };
   }
 
-  const selectedMode = await _clipboardPromptSelectedTokenPasteMode();
+  const selectedMode = await _clipboardPromptSelectedTokenPasteMode(eligibility);
   if (!selectedMode) return null;
   if (selectedMode === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART) {
     return {

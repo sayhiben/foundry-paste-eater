@@ -46,12 +46,12 @@ Use **Ctrl+V** on Windows or Linux and **Cmd+V** on macOS. Click the field or ch
 
 To put the Ember Warden on the map, switch to **Tokens**, clear the selection and paste an image. Choose **Scene token only** for a one-off encounter, or pick **System default** or a system Actor type to create a linked world Actor. New Tokens start with rotation locked.
 
-Select the Warden and paste another portrait. If every selected Token is linked to an Actor you can update, the default **Ask each time** mode offers two choices.
+Select the Warden and paste another portrait. If every selected Token is linked to an Actor you can update, the default **Ask each time** mode shows how many Actors and selected Tokens would change, plus additional linked Tokens here and on other scenes. If access or scope changes, start again.
 
 ![The selected Ember Warden beside the Replace Selected Token Art dialog offering Scene token only or Actor portrait plus linked token art](docs/screenshots/token-art.png)
 
 - **Scene token only** changes the selected scene art. Token and Tile replacements preserve position and dimensions.
-- **Actor portrait + linked token art** changes the Actor portrait, prototype texture and linked Tokens across scenes. If the GM requires this mode, an ineligible selection stops the image change. Video stays scene-only.
+- **Actor portrait + linked token art** changes the Actor portrait, prototype texture and linked Tokens across scenes. Each scene checks the approved Tokens again before writing. If a Token was relinked or access changed, the paste stops and reports how many Actors and Tokens already changed. Newly linked Tokens stay untouched. If the GM requires this mode, an ineligible selection stops the image change. Video stays scene-only.
 
 For scenery, switch to **Tiles** and paste with nothing selected. Video Tiles autoplay muted and loop. Use **Caps Lock** with Ctrl+V or Cmd+V to create a hidden Token or Tile. Replacements retain their visibility.
 

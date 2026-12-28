@@ -3527,6 +3527,54 @@ var FoundryPasteEaterRuntime = (() => {
         }
         return false;
       }
+      function _clipboardGetAllScenesForLinkedTokenUpdates() {
+        if (Array.isArray(game?.scenes?.contents) && game.scenes.contents.length) {
+          return game.scenes.contents.filter(Boolean);
+        }
+        return canvas?.scene ? [canvas.scene] : [];
+      }
+      function _clipboardCanIncludeLinkedToken(scene, token) {
+        if (!scene?.updateEmbeddedDocuments || !token?.id || !_clipboardCanReplaceDocument("Token", token)) return false;
+        if (game.user?.isGM) return true;
+        if (token.hidden || token.object?.visible === false || scene.visible === false) return false;
+        if (scene !== canvas.scene && !scene.testUserPermission?.(game.user, "OBSERVER")) return false;
+        return _clipboardCanUserModifyDocument(token);
+      }
+      function _clipboardCanUpdateArtActor(actor) {
+        return actor?.id && game.actors.get(actor.id) === actor && (game.user?.isGM || actor.visible !== false) && _clipboardCanUserModifyDocument(actor);
+      }
+      function _clipboardCanUpdateLinkedBatch(eligibility, scene, tokens) {
+        if (canvas.scene !== eligibility.currentScene || !_clipboardGetAllScenesForLinkedTokenUpdates().includes(scene)) return false;
+        for (const [id, { token, actorId }] of tokens) {
+          const current = scene.getEmbeddedDocument ? scene.getEmbeddedDocument("Token", id) : scene.tokens?.contents?.find((doc) => doc.id === id);
+          if (current !== token || !token.actorLink || token.actorId !== actorId || !_clipboardCanIncludeLinkedToken(scene, token) || !_clipboardCanUpdateArtActor(eligibility.actors.find((actor) => actor.id === actorId))) return false;
+        }
+        return true;
+      }
+      function _clipboardPlanLinkedTokens(selected, actorIds) {
+        const byScene = /* @__PURE__ */ new Map();
+        const include = (scene, token) => {
+          if (!_clipboardCanIncludeLinkedToken(scene, token)) return false;
+          let tokens = byScene.get(scene);
+          if (!tokens) {
+            tokens = /* @__PURE__ */ new Map();
+            byScene.set(scene, tokens);
+          }
+          tokens.set(token.id, { token, actorId: token.actorId });
+          return true;
+        };
+        for (const scene of _clipboardGetAllScenesForLinkedTokenUpdates()) {
+          for (const token of scene.tokens?.contents || []) {
+            if (!token.actorLink || !actorIds.has(token.actorId)) continue;
+            if (!include(scene, token)) return null;
+          }
+        }
+        for (const token of selected) {
+          if (canvas.scene.getEmbeddedDocument && canvas.scene.getEmbeddedDocument("Token", token.id) !== token) return null;
+          if (!include(canvas.scene, token)) return null;
+        }
+        return byScene;
+      }
       function _clipboardGetTokenActorArtEligibility(replacementTarget, { mediaKind = "image" } = {}) {
         if (!replacementTarget?.documents?.length || replacementTarget.documentName !== "Token") {
           return {
@@ -3556,8 +3604,8 @@ var FoundryPasteEaterRuntime = (() => {
         const seenActorIds = /* @__PURE__ */ new Set();
         for (const document2 of replacementTarget.documents) {
           const actor = document2?.actor || null;
-          const actorId = actor?.id || document2?.actorId || null;
-          if (!document2?.actorLink || !actor || !_clipboardCanUserModifyDocument(actor, "update")) {
+          const actorId = actor?.id;
+          if (!document2?.actorLink || document2.actorId !== actorId || !_clipboardCanUpdateArtActor(actor)) {
             return {
               eligible: false,
               reason: "Actor portrait + linked token art requires every selected token to be linked to a base Actor you can update.",
@@ -3565,17 +3613,46 @@ var FoundryPasteEaterRuntime = (() => {
               documents: replacementTarget.documents
             };
           }
-          if (actorId && !seenActorIds.has(actorId)) {
+          if (!seenActorIds.has(actorId)) {
             seenActorIds.add(actorId);
             actors.push(actor);
           }
         }
+        const byScene = _clipboardPlanLinkedTokens(replacementTarget.documents, seenActorIds);
+        if (!byScene) {
+          return {
+            eligible: false,
+            reason: "Actor art requires access to all affected documents. Choose a scene-only replacement or ask a GM.",
+            actors: [],
+            documents: replacementTarget.documents
+          };
+        }
         return {
           eligible: true,
+          byScene,
+          currentScene: canvas.scene,
           reason: "",
           actors,
           documents: replacementTarget.documents
         };
+      }
+      function _clipboardRecheckTokenActorArtScope(target, previous) {
+        const current = _clipboardGetTokenActorArtEligibility(target);
+        if (!current.eligible) throw new Error(current.reason);
+        if (!previous) return current;
+        const changed = () => new Error("The linked Actor or Token scope changed. Review the selection and paste again.");
+        if (previous.currentScene !== current.currentScene || previous.actors.length !== current.actors.length || previous.actors.some((actor) => !current.actors.includes(actor)) || previous.byScene.size !== current.byScene.size) {
+          throw changed();
+        }
+        for (const [scene, tokens] of current.byScene) {
+          const before = previous.byScene.get(scene);
+          if (before?.size !== tokens.size) throw changed();
+          for (const [id, { token, actorId }] of tokens) {
+            const saved = before.get(id);
+            if (saved?.token !== token || saved.actorId !== actorId) throw changed();
+          }
+        }
+        return current;
       }
       function _clipboardCanCreateDocument(documentName) {
         if (documentName === "Token") return _clipboardCanCreateTokens();
@@ -3584,7 +3661,11 @@ var FoundryPasteEaterRuntime = (() => {
       module.exports = {
         _clipboardCanUserModifyDocument,
         _clipboardCanReplaceDocument,
+        _clipboardCanUpdateArtActor,
+        _clipboardCanUpdateLinkedBatch,
+        _clipboardGetAllScenesForLinkedTokenUpdates,
         _clipboardGetTokenActorArtEligibility,
+        _clipboardRecheckTokenActorArtScope,
         _clipboardCanCreateDocument
       };
     }
@@ -4061,53 +4142,40 @@ var FoundryPasteEaterRuntime = (() => {
     "src/canvas/actor-art.js"(exports, module) {
       var { _clipboardDescribeReplacementTarget, _clipboardLog } = require_diagnostics();
       var { _clipboardGetTileVideoData } = require_media();
-      var { _clipboardGetTokenActorArtEligibility } = require_eligibility();
-      function _clipboardGetAllScenesForLinkedTokenUpdates() {
-        if (Array.isArray(game?.scenes?.contents) && game.scenes.contents.length) {
-          return game.scenes.contents.filter(Boolean);
-        }
-        return canvas?.scene ? [canvas.scene] : [];
-      }
+      var {
+        _clipboardCanUpdateArtActor,
+        _clipboardCanUpdateLinkedBatch,
+        _clipboardRecheckTokenActorArtScope
+      } = require_eligibility();
       async function _clipboardReplaceControlledTokenActorArt(path, replacementTarget, options = {}) {
-        const eligibility = options.eligibility || _clipboardGetTokenActorArtEligibility(replacementTarget, { mediaKind: "image" });
-        if (!eligibility.eligible) {
-          throw new Error(eligibility.reason || "Actor portrait + linked token art is unavailable for the current token selection.");
-        }
+        const eligibility = _clipboardRecheckTokenActorArtScope(replacementTarget, options.eligibility);
         _clipboardLog("info", "Replacing actor portrait and linked token art", {
           actorIds: eligibility.actors.map((actor) => actor.id || null),
           replacementTarget: _clipboardDescribeReplacementTarget(replacementTarget),
           path
         });
-        for (const actor of eligibility.actors) {
-          await actor.update({
-            img: path,
-            "prototypeToken.texture.src": path
-          });
-        }
-        const updatesByScene = /* @__PURE__ */ new Map();
-        const trackSceneUpdate = (scene, tokenDocument) => {
-          if (!scene?.updateEmbeddedDocuments || !tokenDocument?.id) return;
-          const existing = updatesByScene.get(scene) || /* @__PURE__ */ new Map();
-          existing.set(tokenDocument.id, {
-            _id: tokenDocument.id,
-            "texture.src": path
-          });
-          updatesByScene.set(scene, existing);
-        };
-        for (const scene of _clipboardGetAllScenesForLinkedTokenUpdates()) {
-          const tokenDocuments = scene?.tokens?.contents || [];
-          for (const tokenDocument of tokenDocuments) {
-            if (!tokenDocument?.actorLink || !tokenDocument?.actorId) continue;
-            if (!eligibility.actors.some((actor) => actor.id === tokenDocument.actorId)) continue;
-            trackSceneUpdate(scene, tokenDocument);
+        let actorsUpdated = 0;
+        let tokensUpdated = 0;
+        const changed = () => new Error("The linked Actor or Token scope changed. Check the selection before trying again.");
+        try {
+          for (const actor of eligibility.actors) {
+            if (!_clipboardCanUpdateArtActor(actor)) throw changed();
+            await actor.update({
+              img: path,
+              "prototypeToken.texture.src": path
+            });
+            actorsUpdated++;
           }
-        }
-        for (const document2 of replacementTarget.documents) {
-          trackSceneUpdate(canvas?.scene, document2);
-        }
-        for (const [scene, sceneUpdates] of updatesByScene.entries()) {
-          if (!sceneUpdates.size) continue;
-          await scene.updateEmbeddedDocuments("Token", Array.from(sceneUpdates.values()));
+          for (const [scene, tokens] of eligibility.byScene) {
+            if (!_clipboardCanUpdateLinkedBatch(eligibility, scene, tokens)) throw changed();
+            const updates = Array.from(tokens.keys(), (id) => ({ _id: id, "texture.src": path }));
+            await scene.updateEmbeddedDocuments("Token", updates);
+            tokensUpdated += updates.length;
+          }
+        } catch (error) {
+          if (!actorsUpdated && !tokensUpdated) throw error;
+          const count = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+          throw new Error(`${error.message} Already updated ${count(actorsUpdated, "Actor")} and ${count(tokensUpdated, "Token")}.`, { cause: error });
         }
         return true;
       }
@@ -4135,7 +4203,6 @@ var FoundryPasteEaterRuntime = (() => {
         return true;
       }
       module.exports = {
-        _clipboardGetAllScenesForLinkedTokenUpdates,
         _clipboardReplaceControlledTokenActorArt,
         _clipboardReplaceControlledMedia
       };
@@ -6773,7 +6840,24 @@ var FoundryPasteEaterRuntime = (() => {
           eligibility: null
         };
       }
-      function _clipboardPromptSelectedTokenPasteMode() {
+      function _clipboardDescribeTokenArtScope(eligibility) {
+        if (!eligibility?.eligible) return "";
+        const selected = eligibility.documents.length;
+        const count = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+        const here = eligibility.byScene.get(eligibility.currentScene).size - selected;
+        let elsewhere = 0;
+        for (const [scene, tokens] of eligibility.byScene) {
+          if (scene !== eligibility.currentScene) elsewhere += tokens.size;
+        }
+        const otherScenes = elsewhere ? ` and <strong>${count(elsewhere, "linked Token")}</strong> on other scenes` : "";
+        return `
+    <p><strong>Scene token only</strong> changes ${count(selected, "selected Token")} on this scene.</p>
+    <p><strong>Actor portrait + linked token art</strong> also changes the portrait and prototype for
+      ${count(eligibility.actors.length, "Actor")}.</p>
+    <p>The Actor choice updates <strong>${count(here, "additional linked Token")}</strong> on this scene${otherScenes}.</p>
+  `;
+      }
+      function _clipboardPromptSelectedTokenPasteMode(eligibility) {
         return new Promise((resolve) => {
           let settled = false;
           const settle = (mode) => {
@@ -6784,10 +6868,7 @@ var FoundryPasteEaterRuntime = (() => {
           };
           const dialog = new globalThis.Dialog({
             title: "Replace Selected Token Art",
-            content: `
-        <p>The selected tokens can either update only this scene token, or update the Actor portrait and linked token art.</p>
-        <p>Choose how this pasted image should be applied.</p>
-      `,
+            content: _clipboardDescribeTokenArtScope(eligibility),
             buttons: {
               sceneOnly: {
                 label: "Scene token only",
@@ -6836,7 +6917,7 @@ var FoundryPasteEaterRuntime = (() => {
             eligibility
           };
         }
-        const selectedMode = await _clipboardPromptSelectedTokenPasteMode();
+        const selectedMode = await _clipboardPromptSelectedTokenPasteMode(eligibility);
         if (!selectedMode) return null;
         if (selectedMode === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART) {
           return {
@@ -7032,6 +7113,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardGetActorDocumentClass,
         _clipboardGetReplacementTarget,
         _clipboardGetTokenActorArtEligibility,
+        _clipboardRecheckTokenActorArtScope,
         _clipboardPrepareCreateLayer,
         _clipboardResolvePastedTokenCreationChoice,
         _clipboardReplaceControlledMedia
@@ -7051,7 +7133,7 @@ var FoundryPasteEaterRuntime = (() => {
           throw new Error("Selected note targets do not support pasted video media. Paste an image for the icon instead.");
         }
       }
-      function _clipboardCanStartCanvasMedia(context, mediaKind) {
+      function _clipboardCanStartCanvasMedia(context, mediaKind, { beforeDecision = true } = {}) {
         if (!canvas?.ready || !canvas.scene || !_clipboardCanUseCanvasMedia() || !_clipboardCanPasteToContext(context)) return false;
         const target = context.replacementTarget;
         _clipboardAssertCompatibleMedia(target, mediaKind);
@@ -7063,7 +7145,7 @@ var FoundryPasteEaterRuntime = (() => {
           )) {
             throw new Error(`A selected ${documentName} is missing, locked or no longer editable. Check the selection and try again.`);
           }
-          if (documentName === "Token" && mediaKind === "image" && _clipboardGetSelectedTokenPasteMode() === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART) {
+          if (beforeDecision && documentName === "Token" && mediaKind === "image" && _clipboardGetSelectedTokenPasteMode() === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART) {
             const eligibility = _clipboardGetTokenActorArtEligibility(target, { mediaKind });
             if (!eligibility.eligible) throw new Error(eligibility.reason);
           }
@@ -7077,7 +7159,7 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function _clipboardCheckCanvasDecision(context, mediaKind, creationChoice, replacementBehavior) {
         const target = context.replacementTarget;
-        if (!_clipboardCanStartCanvasMedia(context, mediaKind)) {
+        if (!_clipboardCanStartCanvasMedia(context, mediaKind, { beforeDecision: false })) {
           throw new Error("The canvas target or your access changed. Check the selection and try again.");
         }
         if (creationChoice?.createBackingActor && _clipboardGetActorDocumentClass()?.canUserCreate?.(game.user) === false) {
@@ -7088,6 +7170,9 @@ var FoundryPasteEaterRuntime = (() => {
           if (current?.documentName !== target?.documentName || current?.requestedCount !== target?.requestedCount || current?.documents.length !== target?.documents.length || current?.documents.some((doc) => !target.documents.includes(doc))) {
             throw new Error("The Token selection changed. Check the selection and paste again.");
           }
+        }
+        if (replacementBehavior.eligibility?.eligible) {
+          _clipboardRecheckTokenActorArtScope(target, replacementBehavior.eligibility);
         }
       }
       async function _clipboardNormalizeCanvasBlob(blob) {
