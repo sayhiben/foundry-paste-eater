@@ -5267,12 +5267,20 @@ var FoundryPasteEaterRuntime = (() => {
         if (!html?.trim()) return urls.size > 1;
         const fragment = _clipboardParseClipboardHtml(html);
         const visible = fragment.textContent.trim();
+        if (visible && fragment.querySelector("li, figcaption")) return true;
         if (visible && !_clipboardExtractImageUrlFromText(visible)) return true;
         if (visible) urls.add(visible);
         const assets = fragment.querySelectorAll("img[src], video, audio, object[data], embed[src], iframe[src]");
         if (assets.length > 1) return true;
+        const asset = assets[0];
+        if (asset) {
+          const wrapper = asset.closest("a[href]");
+          if (wrapper && !visible) urls.delete(wrapper.getAttribute("href").trim());
+          const source = asset.getAttribute("src") || asset.getAttribute("data") || asset.querySelector("source[src]")?.getAttribute("src");
+          if (source?.trim()) urls.add(source.trim());
+        }
         for (const link of fragment.querySelectorAll("a[href]")) {
-          if (!link.contains(assets[0] || null)) urls.add(link.getAttribute("href").trim());
+          if (!link.contains(asset || null)) urls.add(link.getAttribute("href").trim());
         }
         return urls.size > 1;
       }
@@ -5283,7 +5291,10 @@ var FoundryPasteEaterRuntime = (() => {
         const normalizedPlainText = _clipboardNormalizePastedText(plainText);
         if (normalizedPlainText && !_clipboardExtractImageUrlFromText(normalizedPlainText)) return { text: normalizedPlainText };
         const lines = [...new Set(_clipboardUriLines(uriList))];
-        const extractedText = _clipboardExtractTextFromHtml(html) || (lines.length > 1 ? lines.join("\n") : normalizedPlainText);
+        const extractedText = _clipboardExtractTextFromHtml(html) || normalizedPlainText;
+        if (lines.length > 1 && (!extractedText || lines.includes(extractedText.trim()))) {
+          return { text: lines.join("\n") };
+        }
         return extractedText ? { text: extractedText } : null;
       }
       function _clipboardExtractImageInputFromValues({ blob = null, uriList = "", html = "", plainText = "" } = {}, {

@@ -532,7 +532,7 @@ test("chat feature toggles disable media posting and the upload button", async (
   }
 });
 
-test("CH02 URL01 leaves a paragraph with a PDF link in the editor", async ({foundryPage: page}, testInfo) => {
+test("CH02 URL01 pasting a linked paragraph makes no PDF request or new documents", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
   try {
     const targetSelector = await focusChatInput(page);
