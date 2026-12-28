@@ -1,3 +1,4 @@
+const {placeableArtTarget, samePalette, _clipboardOnRenderDrawingPalette} = require("./paste/placeable-art");
 const {_clipboardOnRenderPortrait, portraitTarget, portraitPicker} = require("./paste/portraits");
 const {
   _clipboardDescribeImageInput,
@@ -162,6 +163,7 @@ function _clipboardIsCurrentFieldTarget(targetInfo, resolve) {
     current.initialValue === targetInfo.initialValue && current.level === targetInfo.level &&
     current.prototypeActor === targetInfo.prototypeActor && current.wildcard === targetInfo.wildcard &&
     current.pickerType === targetInfo.pickerType && current.editor === targetInfo.editor &&
+    current.placeableArt === targetInfo.placeableArt && samePalette(current.palette, targetInfo.palette) &&
     current.worldSetting === targetInfo.worldSetting && current.marker === targetInfo.marker &&
     current.immediate === targetInfo.immediate && current.originalPortrait === targetInfo.originalPortrait &&
     current.dialog === targetInfo.dialog;
@@ -279,6 +281,11 @@ function _clipboardGetFocusedArtFieldTarget(target = document.activeElement) {
     return portraitTarget(target, app, appRoot);
   }
   if (!_clipboardIsWritableField(target)) return null;
+  const placeable = target.closest('file-picker[name="icon.custom"], file-picker[name="texture"], file-picker[name="animation.texture"]');
+  if (placeable) {
+    const {app, appRoot} = _clipboardGetAppFromElement(target);
+    return placeableArtTarget(target, placeable, app, appRoot);
+  }
   const marker = target.closest('file-picker[name$="turnMarker.src"]');
   if (marker) {
     const {app, appRoot} = _clipboardGetAppFromElement(target);
@@ -554,6 +561,13 @@ function _clipboardPopulateArtFieldTarget(targetInfo, value, imageInput = null) 
   if (!targetInfo || !value) return false;
   if (!_clipboardIsCurrentFieldTarget(targetInfo, _clipboardGetFocusedArtFieldTarget)) return false;
 
+  if (targetInfo.placeableArt) {
+    // The native picker dispatches exactly one change, including the dirty
+    // field tracking used by the palette's Apply button.
+    targetInfo.picker.value = value;
+    return true;
+  }
+
   if (targetInfo.imageAction) {
     // Never submit another field (especially Macro.command) on the user's behalf.
     if (targetInfo.immediate) return targetInfo.document.update({img: value}).then(() => true);
@@ -625,6 +639,7 @@ function _clipboardPopulateAudioFieldTarget(targetInfo, value, audioInput = null
 }
 
 module.exports = {
+  _clipboardOnRenderDrawingPalette,
   _clipboardOnRenderPortrait,
   CLIPBOARD_IMAGE_SUPPORTED_ART_FIELD_NAMES,
   CLIPBOARD_IMAGE_SUPPORTED_ART_FIELD_DOCUMENTS,

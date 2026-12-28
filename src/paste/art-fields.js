@@ -45,7 +45,7 @@ function _clipboardFieldRequiresStaticTexture(fieldName = "") {
 function _clipboardCheckArtField(target, mediaKind, blob, url) {
   const {fieldName, mediaKinds, document: doc, level, prototypeActor} = target;
   if (!_clipboardIsCurrentFieldTarget(target, _clipboardGetFocusedArtFieldTarget) ||
-      !_clipboardCanUseCanvasMedia() || (target.worldSetting ? !game.user.isGM : !_clipboardCanUserModifyDocument(doc)) ||
+      !_clipboardCanUseCanvasMedia() || (target.worldSetting ? !game.user.isGM : !target.palette && !_clipboardCanUserModifyDocument(doc)) ||
       (prototypeActor && prototypeActor !== doc && !_clipboardCanUserModifyDocument(prototypeActor)) ||
       (level && !_clipboardCanUserModifyDocument(level))) {
     throw new Error(`The focused ${fieldName} field is no longer editable.`);
@@ -77,6 +77,10 @@ async function _clipboardHandleArtFieldImageInput(imageInput, target) {
     _clipboardCheckArtField(artFieldTarget, mediaKind, imageInput?.blob, imageInput?.url);
     if (!_clipboardHasCoreFileUploadPermissions()) {
       throw _clipboardWrapStoragePermissionError(new Error("Upload permission denied"), destination, "upload media");
+    }
+    if (artFieldTarget.palette) {
+      if (!await require("./placeable-art").confirmPalette(artFieldTarget)) return false;
+      _clipboardCheckArtField(artFieldTarget, mediaKind, imageInput?.blob, imageInput?.url);
     }
     if (artFieldTarget.immediate) {
       if (!await require("./portraits").confirmPortrait(artFieldTarget)) return false;
