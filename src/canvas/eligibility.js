@@ -26,6 +26,7 @@ function _clipboardCanUserModifyDocument(document, action = "update") {
 }
 
 function _clipboardCanReplaceDocument(documentName, document) {
+  if (!document || document.locked) return false;
   if (documentName === "Token") {
     if (!_clipboardCanReplaceTokens()) return false;
     if (game.user?.isGM) return true;

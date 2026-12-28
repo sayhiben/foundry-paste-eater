@@ -1,7 +1,7 @@
 import {beforeEach, describe, expect, it, vi} from "vitest";
 
 import {loadRuntime} from "./runtime-env.js";
-import {createClipboardItem, withMockImage, withMockVideo, withRejectingImage} from "./spec-helpers.js";
+import {createClipboardItem, createDataTransfer, flush, withMockImage, withMockVideo, withRejectingImage} from "./spec-helpers.js";
 
 describe("paste and handler workflows", () => {
   let env;
@@ -18,7 +18,7 @@ describe("paste and handler workflows", () => {
     env.settingsValues.set("foundry-paste-eater.upload-path-organization", "flat");
   });
 
-  describe("cancelable decisions (CA09, AU03 and CH01)", () => {
+  describe("cancelable decisions (CA03, CA07, AU01, CH01 and FILE08)", () => {
     it.each([
       ["create", "systemDefault"],
       ["replace", "sceneOnly"],
@@ -1055,15 +1055,110 @@ describe("paste and handler workflows", () => {
       })).rejects.toThrow("cannot download and re-upload");
     });
 
-    it("rejects video media for selected note replacements", async () => {
+    it("rejects local and linked video before writing a selected Note icon, then accepts PNG (CA12, FILE07)", async () => {
       globalThis.canvas.activeLayer = globalThis.canvas.notes;
-      globalThis.canvas.notes.controlled = [env.createControlledPlaceable("Note", {id: "note-video"})];
+      const note = env.createControlledPlaceable("Note", {id: "note-video", x: 11, y: 15});
+      globalThis.canvas.notes.controlled = [note];
+      globalThis.canvas.scene.notes.contents = [note.document];
 
-      await expect(api._clipboardHandleImageBlob(new File(["x"], "clip.webm", {type: "video/webm"}), {
-        contextOptions: {fallbackToCenter: true, requireCanvasFocus: false},
-      })).rejects.toThrow("Selected note targets do not support pasted video media");
-
+      const video = new File(["x"], "clip.webm", {type: "video/webm"});
+      for (const input of [{blob: video}, {url: "https://example.com/clip.webm"}]) {
+        await expect(api._clipboardHandleImageInputWithTextFallback(input)).rejects.toThrow("Selected note targets do not support pasted video media");
+      }
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      expect(env.MockFilePicker.browse).not.toHaveBeenCalled();
+      expect(env.MockFilePicker.createDirectory).not.toHaveBeenCalled();
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+      expect(globalThis.canvas.scene.updateEmbeddedDocuments).not.toHaveBeenCalled();
       expect(globalThis.canvas.scene.createEmbeddedDocuments).not.toHaveBeenCalled();
+
+      const restore = withMockImage();
+      try {
+        await expect(api._clipboardHandleImageInput({blob: new File(["x"], "icon.png", {type: "image/png"})})).resolves.toBe(true);
+      } finally {
+        restore();
+      }
+      expect(env.MockFilePicker.upload).toHaveBeenCalledTimes(1);
+      expect(note.document).toMatchObject({x: 11, y: 15, texture: {src: expect.stringContaining("icon-")}});
+      expect(globalThis.canvas.scene.createEmbeddedDocuments).not.toHaveBeenCalled();
+    });
+
+    it.each(["text/plain", "text/uri-list"])("keeps a %s page link on the map without file access (CA05, URL01)", async format => {
+      Object.assign(game.user, {isGM: false, role: 1, hasPermission: vi.fn(() => true)});
+      env.settingsValues.set("core.permissions", {FILES_BROWSE: [1], FILES_UPLOAD: []});
+      const target = document.querySelector(".game");
+      for (const data of [
+        {[format]: "https://example.org/file.txt"},
+        {[format]: "https://example.org/image.png"},
+        {"text/html": '<img src="https://example.org/download?id=123">'},
+      ]) {
+        api._clipboardOnPaste({target, clipboardData: createDataTransfer({data}), preventDefault: vi.fn(), stopPropagation: vi.fn()});
+        await flush();
+      }
+      expect(foundry.documents.JournalEntry.create).toHaveBeenCalledOnce();
+      expect(game.journal.contents[0].pages.contents[0].text.content).toContain("example.org/file.txt");
+      expect(canvas.scene.createEmbeddedDocuments).toHaveBeenCalledExactlyOnceWith("Note", expect.any(Array));
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+    });
+
+    it("stops a denied role, a locked Tile and a read-only Token before downloading", async () => {
+      globalThis.game.user.isGM = false;
+      globalThis.game.user.role = globalThis.CONST.USER_ROLES.PLAYER;
+      const paste = () => api._clipboardHandleImageInputWithTextFallback({url: "https://example.com/picture.png"});
+      env.settingsValues.set("foundry-paste-eater.minimum-role-canvas-media", "ASSISTANT");
+      await expect(paste()).resolves.toBe(false);
+      env.settingsValues.set("foundry-paste-eater.minimum-role-canvas-media", "PLAYER");
+      const tile = env.createControlledPlaceable("Tile");
+      tile.document.locked = true;
+      globalThis.canvas.tiles.controlled = [tile];
+      await expect(paste()).resolves.toBe(false);
+      globalThis.canvas.tiles.controlled = [];
+      globalThis.canvas.tokens.controlled = [env.createControlledPlaceable("Token", {isOwner: false})];
+      await expect(paste()).resolves.toBe(false);
+      globalThis.canvas.tokens.controlled = [];
+      env.settingsValues.set("core.permissions", {FILES_BROWSE: [1], FILES_UPLOAD: [4]});
+      await expect(paste()).rejects.toMatchObject({clipboardStoragePermission: true});
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      expect(env.MockFilePicker.browse).not.toHaveBeenCalled();
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+      expect(globalThis.canvas.scene.createEmbeddedDocuments).not.toHaveBeenCalled();
+    });
+
+    it.each(["deleted", "deselected", "revoked"])("stops before storage when a Token is %s during the dialog", async change => {
+      env.settingsValues.set("foundry-paste-eater.selected-token-paste-mode", "prompt");
+      globalThis.game.user.isGM = false;
+      globalThis.game.user.role = globalThis.CONST.USER_ROLES.PLAYER;
+      const actor = env.createActor({id: "actor"});
+      actor.canUserModify = () => true;
+      const token = env.createControlledPlaceable("Token", {actor, actorLink: true});
+      globalThis.canvas.tokens.controlled = [token];
+      globalThis.canvas.scene.getEmbeddedDocument = () => token.document;
+      const paste = api._clipboardHandleImageBlob(new File(["x"], "portrait.png", {type: "image/png"}));
+      if (change === "revoked") {
+        token.document.canUserModify = actor.canUserModify = () => false;
+      } else if (change === "deleted") {
+        globalThis.canvas.scene.getEmbeddedDocument = () => null;
+      } else {
+        globalThis.canvas.tokens.controlled = [];
+      }
+      env.dialogInstances.at(-1).data.buttons.sceneOnly.callback();
+      await expect(paste).rejects.toThrow(/missing|selection changed/);
+      expect(env.MockFilePicker.browse).not.toHaveBeenCalled();
+      expect(env.MockFilePicker.createDirectory).not.toHaveBeenCalled();
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+      expect(globalThis.canvas.scene.createEmbeddedDocuments).not.toHaveBeenCalled();
+      expect(globalThis.canvas.scene.updateEmbeddedDocuments).not.toHaveBeenCalled();
+    });
+
+    it("stops a read-only art field before requesting a remote image", async () => {
+      const field = document.createElement("input");
+      field.readOnly = true;
+      document.body.append(field);
+      const target = {field, app: {object: {documentName: "Actor"}}, fieldName: "img", mediaKinds: ["image"]};
+      await expect(api._clipboardHandleArtFieldImageInput({url: "https://example.com/a.png"}, target)).rejects.toThrow("no longer editable");
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
     });
   });
 

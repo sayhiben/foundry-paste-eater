@@ -1081,6 +1081,17 @@ test("replaces a selected note icon in place", async ({foundryPage: page}, testI
 
     await dispatchFilePaste(page, {
       targetSelector: ".game",
+      filename: "test-video.webm",
+      mimeType: "video/webm",
+    });
+    const error = page.locator(".foundry-paste-eater-error-dialog");
+    await expect(error).toContainText("Selected note targets do not support pasted video");
+    await page.keyboard.press("Escape");
+    await expect(error).toHaveCount(0);
+    expect((await getStateSnapshot(page)).notes).toEqual(before.notes);
+    await focusCanvas(page);
+    await dispatchFilePaste(page, {
+      targetSelector: ".game",
       filename: "test-token.svg",
       mimeType: "image/svg+xml",
     });
@@ -1090,6 +1101,11 @@ test("replaces a selected note icon in place", async ({foundryPage: page}, testI
     const updatedNote = await getNoteDocument(page, seededNote.id);
 
     expect(updatedNote.textureSrc).toContain(run.uploadFolder);
+    const files = await page.evaluate(async folder => {
+      const listing = await foundry.applications.apps.FilePicker.implementation.browse("data", folder);
+      return listing.files.length;
+    }, run.uploadFolder);
+    expect(files).toBe(1);
     expect(after.notes.length).toBe(before.notes.length);
     expect(after.tiles.length).toBe(before.tiles.length);
     expect(after.tokens.length).toBe(before.tokens.length);
