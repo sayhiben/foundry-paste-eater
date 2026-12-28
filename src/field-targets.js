@@ -159,7 +159,8 @@ function _clipboardIsCurrentFieldTarget(targetInfo, resolve) {
     current.ownerDocument === targetInfo.ownerDocument && current.picker === targetInfo.picker &&
     current.initialValue === targetInfo.initialValue && current.level === targetInfo.level &&
     current.prototypeActor === targetInfo.prototypeActor && current.wildcard === targetInfo.wildcard &&
-    current.pickerType === targetInfo.pickerType;
+    current.pickerType === targetInfo.pickerType && current.editor === targetInfo.editor &&
+    current.dialog === targetInfo.dialog;
 }
 
 // SceneConfig delegates the displayed paths to its current or initial Level.
@@ -196,8 +197,82 @@ function _clipboardGetTokenArtOptions(appRoot, doc, fieldName, standalone) {
   };
 }
 
+// Core creates its Insert Image dialog under the owning window's body,
+// outside the document sheet. Associate only the dialog opened by this
+// editor action. Never infer the owner from a nearby or last active sheet.
+const imageDialogs = new WeakMap();
+const pendingImageDialogs = new WeakMap();
+
+function _clipboardTrackImageDialog(event) {
+  const action = event.target?.closest?.(".editor-menu button[data-action='image'], #prosemirror-dropdown [data-action='image']");
+  if (!action || action.disabled || event.defaultPrevented) return;
+  const owner = action.ownerDocument;
+  const pending = pendingImageDialogs.get(owner);
+  if (pending) {
+    pending(); // Two simultaneous actions cannot be attributed reliably.
+    return;
+  }
+  const source = action.closest("prose-mirror");
+  const observer = new owner.defaultView.MutationObserver(records => {
+    const added = records.flatMap(record => Array.from(record.addedNodes))
+      .filter(node => node.matches?.("dialog.menu-dialog.prosemirror[open]"));
+    if (!added.length) return;
+    finish();
+    // Foundry refocuses the initiating view synchronously on both the
+    // toolbar and overflow menu paths before rendering the async dialog.
+    const editor = owner.activeElement?.closest("prose-mirror");
+    if (!editor || (source && source !== editor) || added.length !== 1) return;
+    const {app, appRoot} = _clipboardGetAppFromElement(editor);
+    if (app?.document) imageDialogs.set(added[0], {app, appRoot, editor, doc: app.document});
+  });
+  function finish() {
+    observer.disconnect();
+    clearTimeout(timeout);
+    pendingImageDialogs.delete(owner);
+  }
+  const timeout = setTimeout(finish, 5000);
+  pendingImageDialogs.set(owner, finish);
+  observer.observe(owner.body, {childList: true});
+}
+
+function currentJournalPage(page) {
+  const entry = page.parent;
+  return Boolean(page.id && entry?.pages?.get?.(page.id) === page &&
+    (entry.pack ? entry.compendium?.locked === false : game.journal?.get?.(entry.id) === entry));
+}
+
+function journalMediaSource(field, picker) {
+  const pickerType = picker.getAttribute("type");
+  if (!["image", "video"].includes(pickerType) || picker.querySelector("input") !== field) return null;
+  const dialog = field.closest("dialog");
+  const link = imageDialogs.get(dialog);
+  const editor = link?.editor;
+  const {app, appRoot} = _clipboardGetAppFromElement(editor || field);
+  const doc = app?.document;
+  if (!doc || app.isEditable === false || app.isVisible === false || app.isView) return null;
+  if (doc.documentName === "JournalEntryPage" && !currentJournalPage(doc)) return null;
+  if (dialog) {
+    if (!link || !dialog.open || link.doc !== doc || link.app !== app || link.appRoot !== appRoot ||
+        pickerType !== "image" || !doc.uuid || editor.dataset.documentUuid !== doc.uuid ||
+        editor.ownerDocument !== field.ownerDocument || !editor.isConnected ||
+        editor.matches("[disabled], .editing-source, #chat-message") ||
+        !editor.querySelector('.ProseMirror[contenteditable="true"]') ||
+        !field.form?.querySelector('button[name="save"]') || !field.form.querySelector('input[name="alt"]')) return null;
+  } else {
+    const sheets = foundry.applications.sheets?.journal;
+    const Sheet = pickerType === "image" ? sheets?.JournalEntryPageImageSheet : sheets?.JournalEntryPageVideoSheet;
+    if (!Sheet || !(app instanceof Sheet) || doc.documentName !== "JournalEntryPage" || doc.type !== pickerType) return null;
+  }
+  return {
+    app, appRoot, document: doc, documentName: doc.documentName, field, picker, pickerType, dialog, editor,
+    fieldName: "src", mediaKinds: [pickerType], initialValue: field.value, ownerDocument: field.ownerDocument,
+  };
+}
+
 function _clipboardGetFocusedArtFieldTarget(target = document.activeElement) {
   if (!_clipboardIsWritableField(target)) return null;
+  const source = target.closest('file-picker[name="src"]');
+  if (source) return journalMediaSource(target, source);
 
   const fieldName = _clipboardGetArtFieldName(target);
   if (!fieldName) return null;
@@ -464,10 +539,11 @@ function _clipboardPopulateArtFieldTarget(targetInfo, value, imageInput = null) 
   if (!targetInfo || !value) return false;
   if (!_clipboardIsCurrentFieldTarget(targetInfo, _clipboardGetFocusedArtFieldTarget)) return false;
 
-  const updated = _clipboardSetFormFieldValue(targetInfo.field, value, targetInfo.app.options?.form);
+  const source = targetInfo.fieldName === "src";
+  const updated = _clipboardSetFormFieldValue(targetInfo.field, value, source ? {submitOnChange: true} : targetInfo.app.options?.form);
   if (!updated) return false;
 
-  _clipboardUpdateArtFieldPreview(targetInfo, value);
+  if (!source) _clipboardUpdateArtFieldPreview(targetInfo, value);
   _clipboardLog("info", "Populated a focused document art field from pasted media", {
     documentName: targetInfo.documentName,
     fieldName: targetInfo.fieldName,
@@ -544,6 +620,7 @@ module.exports = {
   _clipboardCanPopulateArtField,
   _clipboardCanPopulateAudioField,
   _clipboardIsCurrentFieldTarget,
+  _clipboardTrackImageDialog,
   _clipboardGetFocusedArtFieldTarget,
   _clipboardGetFocusedPdfFieldTarget,
   _clipboardGetFocusedAudioFieldTarget,
