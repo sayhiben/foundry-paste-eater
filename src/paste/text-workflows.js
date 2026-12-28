@@ -64,10 +64,10 @@ async function _clipboardHandleTextInput(textInput, options = {}) {
       const {documents} = context.replacementTarget;
       const guard = _clipboardJournalSelectionGuard(documents, _clipboardCheckTextDestination);
       guard();
-      return await _clipboardApplyJournalSelection(documents, guard, (document, writtenPages) => {
+      return await _clipboardApplyJournalSelection(documents, guard, (document, writtenPages, beforePin) => {
         return document.documentName === "Note"
-          ? _clipboardAppendTextToSceneNote(document, text, writtenPages)
-          : _clipboardEnsurePlaceableTextNote(document, text, context.mousePos, writtenPages);
+          ? _clipboardAppendTextToSceneNote(document, text, writtenPages, beforePin)
+          : _clipboardEnsurePlaceableTextNote(document, text, context.mousePos, writtenPages, beforePin);
       });
     }
 

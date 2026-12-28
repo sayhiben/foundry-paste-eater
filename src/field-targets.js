@@ -259,7 +259,7 @@ function _clipboardResolvePlaylistFromDocument(document) {
   return null;
 }
 
-function _clipboardGetPlaylistTargetFromElement(target = document.activeElement) {
+function _clipboardGetPlaylistTargetFromElement(target = document.activeElement, {sheetOnly = false} = {}) {
   const {app, appRoot} = _clipboardGetAppFromElement(target);
   const appDocument = _clipboardGetAudioDocumentFromApp(app);
   const playlistFromApp = _clipboardResolvePlaylistFromDocument(appDocument);
@@ -273,6 +273,7 @@ function _clipboardGetPlaylistTargetFromElement(target = document.activeElement)
     };
   }
 
+  if (sheetOnly) return null;
   const playlistElement = target?.closest?.("[data-playlist-id], [data-document-id], [data-entry-id], [data-id]") || null;
   const candidateIds = [
     playlistElement?.dataset?.playlistId,
