@@ -352,6 +352,23 @@ describe("focused art field helpers", () => {
     expect(api._clipboardGetFocusedAudioFieldTarget(unsupportedRoot.querySelector("input"))).toBeNull();
   });
 
+  it("separates track and parent identities in nested and playing rows (AU06, AU07)", () => {
+    const playlist = env.createPlaylist({id: "a", sounds: [{id: "b"}]});
+    env.createPlaylist({id: "b"});
+    const panel = document.createElement("div");
+    panel.id = "playlists";
+    panel.innerHTML = '<div data-entry-id="a"><div class="sound" data-document-id="b"><span></span></div></div>' +
+      '<div data-sound-uuid="Playlist.a.PlaylistSound.b"><span></span></div>';
+    const [nested, playing] = panel.querySelectorAll("span");
+    for (const target of [nested, playing]) {
+      expect(api._clipboardGetPlaylistTargetFromElement(target)).toMatchObject({playlist, playlistSound: playlist.sounds.get("b")});
+    }
+    playing.parentElement.dataset.playlistId = "b";
+    expect(api._clipboardGetPlaylistTargetFromElement(playing)).toBeNull();
+    playlist.sounds.contents.length = 0;
+    expect(api._clipboardGetPlaylistTargetFromElement(nested)).toBeNull();
+  });
+
   it("resolves playlist targets from playlist documents and playlist UI elements", () => {
     const playlist = env.createPlaylist({id: "playlist-audio", name: "Audio"});
     const root = document.createElement("section");

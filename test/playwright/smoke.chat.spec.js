@@ -274,6 +274,43 @@ test("posts chat audio cards without creating canvas content", async ({foundryPa
   }
 });
 
+test("chooses a recording on the real Playlist track row (AU07)", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  try {
+    const {pid, sid} = await page.evaluate(async () => {
+      const playlist = await foundry.documents.Playlist.create({name: "Travel music"});
+      const [sound] = await playlist.createEmbeddedDocuments("PlaylistSound", [{
+        name: "On the road", path: "sounds/notify.wav", repeat: true, volume: 0.25,
+      }]);
+      ui.sidebar.expand();
+      ui.sidebar.activateTab("playlists");
+      return {pid: playlist.id, sid: sound.id};
+    });
+    try {
+      const parent = page.locator(`#playlists [data-entry-id="${pid}"]`);
+      const track = parent.locator(`[data-sound-id="${sid}"] label`);
+      await expect(parent).toBeVisible();
+      if (!await track.isVisible()) await parent.locator(".entry-name").click();
+      await track.click();
+      await dispatchFilePaste(page, {targetSelector: "body", filename: "test-audio.wav", mimeType: "audio/wav"});
+      const replace = page.getByRole("button", {name: "Replace recording", exact: true});
+      await expect(replace).toBeVisible();
+      await replace.click();
+      await expect.poll(() => page.evaluate(({pid, sid}) => game.playlists.get(pid).sounds.get(sid).path,
+        {pid, sid})).toContain(run.uploadFolder);
+      expect(await page.evaluate(({pid, sid}) => {
+        const sounds = game.playlists.get(pid).sounds;
+        const {name, playing, repeat, volume} = sounds.get(sid);
+        return {size: sounds.size, name, playing, repeat, volume};
+      }, {pid, sid})).toEqual({size: 1, name: "On the road", playing: false, repeat: true, volume: 0.25});
+    } finally {
+      await page.evaluate(id => game.playlists.get(id)?.delete(), pid);
+    }
+  } finally {
+    await cleanupClipboardRun(page, run);
+  }
+});
+
 test("adds pasted audio to a targeted playlist UI row", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
   try {

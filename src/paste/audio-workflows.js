@@ -1,5 +1,6 @@
 const {CLIPBOARD_IMAGE_UPLOAD_CONTEXT_AUDIO} = require("../constants");
 const {
+  _clipboardEscapeHtml,
   _clipboardDescribeDestinationForLog,
   _clipboardLog,
   _clipboardSerializeError,
@@ -36,6 +37,7 @@ const {_clipboardGetHiddenMode} = require("../state");
 const {_clipboardCreateAudioChatMessage} = require("../chat");
 const {
   _clipboardGetFocusedAudioFieldTarget,
+  _clipboardGetPlaylistById,
   _clipboardGetPlaylistTargetFromElement,
   _clipboardPopulateAudioFieldTarget,
 } = require("../field-targets");
@@ -403,8 +405,8 @@ async function _clipboardGetOrCreateDefaultAudioPlaylist() {
 }
 
 function _clipboardCanUpdatePlaylistSound(playlistSound) {
-  return _clipboardCanUserModifyDocument(playlistSound, "update") ||
-    _clipboardCanUserModifyDocument(playlistSound?.parent, "update");
+  return _clipboardCanUserModifyDocument(playlistSound, "update") &&
+    (!playlistSound?.parent || _clipboardCanUserModifyDocument(playlistSound.parent, "update"));
 }
 
 async function _clipboardPopulatePlaylistSound(playlistSound, audioData) {
@@ -453,36 +455,59 @@ async function _clipboardResolvePlaylistAudioTarget(target) {
   return playlistTarget;
 }
 
+function chooseTrackAction(playlist, sound) {
+  if (typeof globalThis.Dialog !== "function") return null;
+  return new Promise(resolve => {
+    new globalThis.Dialog({
+      title: "Paste audio into Playlist",
+      content: `<p>Replace the recording for <strong>${_clipboardEscapeHtml(sound.name)}</strong>
+        or add a new track to <strong>${_clipboardEscapeHtml(playlist.name)}</strong>?</p>`,
+      buttons: {
+        replace: {label: "Replace recording", callback: () => resolve("replace")},
+        add: {label: "Add track", callback: () => resolve("add")},
+        cancel: {label: "Cancel", callback: () => resolve(null)},
+      },
+      default: "cancel",
+      close: () => resolve(null),
+    }).render(true);
+  });
+}
+
 async function _clipboardHandlePlaylistAudioInput(audioInput, target) {
   const playlistTarget = await _clipboardResolvePlaylistAudioTarget(target);
   if (!playlistTarget) return false;
 
   try {
-    if (playlistTarget.playlistSound && !_clipboardCanUpdatePlaylistSound(playlistTarget.playlistSound)) {
-      throw new Error("You do not have permission to update that playlist sound.");
-    }
-    if (playlistTarget.playlist && !_clipboardCanUserModifyDocument(playlistTarget.playlist, "update")) {
-      throw new Error("You do not have permission to add sounds to that playlist.");
-    }
-    if (!playlistTarget.playlist && !playlistTarget.playlistSound) {
-      const existingPlaylist = _clipboardFindDefaultAudioPlaylist();
-      if (existingPlaylist && !_clipboardCanUserModifyDocument(existingPlaylist, "update")) {
-        throw new Error(`You do not have permission to add sounds to the ${CLIPBOARD_IMAGE_DEFAULT_AUDIO_PLAYLIST_NAME} playlist.`);
+    const sound = playlistTarget.playlistSound;
+    const parent = playlistTarget.playlist || sound?.parent;
+    const playlist = parent || _clipboardFindDefaultAudioPlaylist();
+    function checkTarget() {
+      if ((playlist && _clipboardGetPlaylistById(playlist.id) !== playlist) ||
+          (sound && (!parent || parent.sounds?.get?.(sound.id) !== sound)) ||
+          (!parent && playlist !== _clipboardFindDefaultAudioPlaylist())) {
+        throw new Error("The Playlist or track changed. Select it again before pasting.");
       }
-      if (!existingPlaylist && !_clipboardCanCreatePlaylist()) {
+      if (sound && !_clipboardCanUpdatePlaylistSound(sound)) {
+        throw new Error("You do not have permission to update that playlist sound.");
+      }
+      if (playlist && !_clipboardCanUserModifyDocument(playlist, "update")) {
+        throw new Error(parent ? "You do not have permission to add sounds to that playlist."
+          : "You do not have permission to add sounds to the Pasted Audio playlist.");
+      }
+      if (!playlist && !_clipboardCanCreatePlaylist()) {
         throw new Error("You do not have permission to create a playlist for pasted audio.");
       }
     }
 
-    const audioData = await _clipboardResolveAudioResource(audioInput);
+    checkTarget();
+    const action = sound ? await chooseTrackAction(playlist, sound) : "add";
+    if (!action) return false;
+    checkTarget();
+    const audioData = await _clipboardResolveAudioResource(audioInput, {beforeUpload: checkTarget});
     if (!audioData?.src) return false;
-
-    if (playlistTarget.playlistSound) {
-      return _clipboardPopulatePlaylistSound(playlistTarget.playlistSound, audioData);
-    }
-
-    const playlist = playlistTarget.playlist || await _clipboardGetOrCreateDefaultAudioPlaylist();
-    return _clipboardAddAudioToPlaylist(playlist, audioData);
+    checkTarget();
+    if (action === "replace") return _clipboardPopulatePlaylistSound(sound, audioData);
+    return _clipboardAddAudioToPlaylist(playlist || await _clipboardGetOrCreateDefaultAudioPlaylist(), audioData);
   } catch (error) {
     throw _clipboardAnnotateWorkflowError(error, {
       clipboardContentSummary: _clipboardDescribeAttemptedAudioContent({audioInput}),
@@ -499,7 +524,9 @@ function _clipboardCanPopulateAudioFieldTarget(target) {
     return _clipboardCanUseCanvasMedia() && _clipboardCanUserModifyDocument(target.document, "update");
   }
   if (target.documentName === "PlaylistSound") {
-    return _clipboardCanUpdatePlaylistSound(target.document);
+    const sound = target.document;
+    return _clipboardCanUpdatePlaylistSound(sound) &&
+      sound.parent?.sounds?.get?.(sound.id) === sound && _clipboardGetPlaylistById(sound.parent.id) === sound.parent;
   }
   return false;
 }

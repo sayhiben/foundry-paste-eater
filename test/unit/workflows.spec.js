@@ -2020,17 +2020,47 @@ describe("paste and handler workflows", () => {
       });
       const [playlistSound] = playlist.sounds.contents;
 
-      await expect(api._clipboardHandlePlaylistAudioInput({
+      const pending = api._clipboardHandlePlaylistAudioInput({
         blob: new File(["audio"], "replacement.mp3", {type: "audio/mpeg"}),
-      }, {
-        playlistSound,
-        inPlaylistUi: true,
-      })).resolves.toBe(true);
+      }, {playlistSound, inPlaylistUi: true});
+      await vi.waitFor(() => expect(env.dialogInstances).toHaveLength(1));
+      env.dialogInstances[0].data.buttons.replace.callback();
+      await expect(pending).resolves.toBe(true);
 
       expect(playlistSound.update).toHaveBeenCalledWith({
         path: expect.stringMatching(/^pasted_images\/replacement-\d+\.mp3\?foundry-paste-eater=\d+$/),
       });
       expect(playlist.createEmbeddedDocuments).not.toHaveBeenCalled();
+    });
+
+    it.each(["add", "cancel", "close", "stale", "denied"])("checks the track decision before upload (AU07) %s", async choice => {
+      const playlist = env.createPlaylist({name: "Music", sounds: [{name: "Prelude", path: "old.wav"}]});
+      const [playlistSound] = playlist.sounds.contents;
+      const pending = api._clipboardHandlePlaylistAudioInput({
+        blob: new File(["audio"], "new.wav", {type: "audio/wav"}),
+      }, {playlist, playlistSound});
+      await vi.waitFor(() => expect(env.dialogInstances).toHaveLength(1));
+      const dialog = env.dialogInstances[0].data;
+      expect(dialog.content).toContain("Music");
+      expect(dialog.content).toContain("Prelude");
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+      if (choice === "stale" || choice === "denied") {
+        if (choice === "stale") playlist.sounds.contents.length = 0;
+        else {
+          globalThis.game.user.isGM = false;
+          playlistSound.canUserModify.mockReturnValue(false);
+        }
+        dialog.buttons.add.callback();
+        await expect(pending).rejects.toThrow(/changed|permission/);
+      } else {
+        if (choice !== "close") dialog.buttons[choice].callback();
+        dialog.close();
+        await expect(pending).resolves.toBe(choice === "add");
+      }
+      expect(playlistSound.update).not.toHaveBeenCalled();
+      expect(playlist.createEmbeddedDocuments).toHaveBeenCalledTimes(choice === "add" ? 1 : 0);
+      expect(env.MockFilePicker.upload).toHaveBeenCalledTimes(choice === "add" ? 1 : 0);
+      expect(globalThis.foundry.documents.Playlist.create).not.toHaveBeenCalled();
     });
 
     it("fills focused audio fields from uploaded audio resources", async () => {
