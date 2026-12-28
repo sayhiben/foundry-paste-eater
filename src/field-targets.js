@@ -7,6 +7,8 @@ const CLIPBOARD_IMAGE_SUPPORTED_ART_FIELD_DOCUMENTS = {
   img: new Set(["Actor", "Item"]),
   "texture.src": new Set(["Token", "Tile"]),
   "prototypeToken.texture.src": new Set(["Actor", "Token"]),
+  "ring.subject.texture": new Set(["Token"]),
+  "prototypeToken.ring.subject.texture": new Set(["Actor", "Token"]),
   "background.src": new Set(["Scene", "Level"]),
   "foreground.src": new Set(["Level"]),
   "fog.src": new Set(["Level"]),
@@ -123,7 +125,7 @@ function _clipboardGetAudioFieldName(target) {
 }
 
 function _clipboardGetArtFieldMediaKinds(fieldName) {
-  if (fieldName === "img") return ["image"];
+  if (fieldName === "img" || fieldName?.endsWith("ring.subject.texture")) return ["image"];
   return ["image", "video"];
 }
 
@@ -155,7 +157,9 @@ function _clipboardIsCurrentFieldTarget(targetInfo, resolve) {
   return current && current.app === targetInfo.app && current.appRoot === targetInfo.appRoot &&
     current.document === targetInfo.document && current.fieldName === targetInfo.fieldName &&
     current.ownerDocument === targetInfo.ownerDocument && current.picker === targetInfo.picker &&
-    current.initialValue === targetInfo.initialValue && current.level === targetInfo.level;
+    current.initialValue === targetInfo.initialValue && current.level === targetInfo.level &&
+    current.prototypeActor === targetInfo.prototypeActor && current.wildcard === targetInfo.wildcard &&
+    current.pickerType === targetInfo.pickerType;
 }
 
 // SceneConfig delegates the displayed paths to its current or initial Level.
@@ -170,6 +174,28 @@ function _clipboardIsSceneArtPicker(app, doc, picker, fieldName) {
   return Boolean(level && doc.levels.get(level.id) === level);
 }
 
+function _clipboardGetTokenArtOptions(appRoot, doc, fieldName, standalone) {
+  const prefix = fieldName.startsWith("prototypeToken.") ? "prototypeToken." : "";
+  const prototype = standalone || Boolean(prefix);
+  const actor = prototype ? (doc.documentName === "Actor" ? doc : doc.actor) : null;
+  if (prototype && actor?.documentName !== "Actor") return null;
+  if (actor?.collection?.get && !actor.isToken && actor.collection.get(actor.id) !== actor) return null;
+  if (doc.documentName === "Token" && doc.collection?.get && doc.collection.get(doc.id) !== doc) return null;
+
+  // Prefer the unsaved form controls over the last saved document.
+  const token = prototype ? actor.prototypeToken : doc;
+  const ring = fieldName.endsWith("ring.subject.texture");
+  if (ring) {
+    const enabled = appRoot.querySelector(`input[name="${prefix}ring.enabled"]`);
+    if (!(enabled?.checked ?? token?.ring?.enabled)) return null;
+  }
+  const random = appRoot.querySelector(`input[name="${prefix}randomImg"]`);
+  return {
+    prototypeActor: actor,
+    wildcard: prototype && !ring && Boolean(random?.checked ?? token?.randomImg),
+  };
+}
+
 function _clipboardGetFocusedArtFieldTarget(target = document.activeElement) {
   if (!_clipboardIsWritableField(target)) return null;
 
@@ -177,12 +203,24 @@ function _clipboardGetFocusedArtFieldTarget(target = document.activeElement) {
   if (!fieldName) return null;
 
   const {app, appRoot} = _clipboardGetAppFromElement(target);
-  if (app?.isEditable === false) return null;
-  const doc = app?.document || app?.object;
+  if (app?.isEditable === false || app?.isVisible === false) return null;
+  // The standalone PrototypeTokenConfig owns an Actor and edits a preview.
+  // Its fields are relative to the prototype, unlike Actor sheet fields.
+  const PrototypeConfig = foundry.applications.sheets?.PrototypeTokenConfig;
+  const standalone = Boolean(PrototypeConfig && app instanceof PrototypeConfig);
+  const doc = standalone ? app.actor : (app?.document || app?.object);
   const documentName = doc?.documentName;
 
-  if (!_clipboardCanPopulateArtField(documentName, fieldName)) return null;
+  const path = standalone ? `prototypeToken.${fieldName}` : fieldName;
+  if (!_clipboardCanPopulateArtField(documentName, path)) return null;
   const picker = target.closest("file-picker[name]");
+  const pickerType = picker?.getAttribute("type");
+  let tokenOptions;
+  if (documentName === "Token" || path.startsWith("prototypeToken.")) {
+    if (pickerType && !["image", "imagevideo"].includes(pickerType)) return null;
+    tokenOptions = _clipboardGetTokenArtOptions(appRoot, doc, fieldName, standalone);
+    if (!tokenOptions) return null;
+  }
   if (["Scene", "Level", "Tile"].includes(documentName) &&
       !_clipboardIsSceneArtPicker(app, doc, picker, fieldName)) return null;
 
@@ -193,8 +231,10 @@ function _clipboardGetFocusedArtFieldTarget(target = document.activeElement) {
     document: doc,
     level: documentName === "Scene" ? app.defaultLevel : null,
     fieldName,
-    mediaKinds: _clipboardGetArtFieldMediaKinds(fieldName),
+    mediaKinds: pickerType === "image" ? ["image"] : _clipboardGetArtFieldMediaKinds(fieldName),
+    ...tokenOptions,
     picker,
+    pickerType,
     app,
     appRoot,
     documentName,

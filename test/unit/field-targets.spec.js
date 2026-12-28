@@ -225,6 +225,107 @@ describe("focused art field helpers", () => {
     });
   });
 
+  describe("Token and prototype textures (AR05, AR06, AR07, FILE03, FILE07)", () => {
+    function tokenSheet(kind) {
+      class PrototypeTokenConfig {}
+      globalThis.foundry.applications.sheets ??= {PrototypeTokenConfig};
+      globalThis.foundry.applications.instances ??= new Map();
+      const actor = {
+        documentName: "Actor", isOwner: true, update: vi.fn(),
+        prototypeToken: {ring: {enabled: false}, texture: {src: "original.png"}},
+      };
+      const token = {documentName: "Token", isOwner: true, actor, update: vi.fn()};
+      const app = kind === "standalone" ? new globalThis.foundry.applications.sheets.PrototypeTokenConfig() :
+        {document: kind === "actor" ? actor : token};
+      app.actor = actor;
+      const root = document.createElement("form");
+      const prefix = ["actor", "prefixed"].includes(kind) ? "prototypeToken." : "";
+      root.className = "application";
+      root.id = app.id = kind;
+      root.innerHTML = `
+        <input type="checkbox" name="${prefix}randomImg">
+        <file-picker type="imagevideo" name="${prefix}texture.src"><input></file-picker>
+        <input type="checkbox" name="${prefix}ring.enabled" checked>
+        <file-picker type="image" name="${prefix}ring.subject.texture"><input></file-picker>
+      `;
+      document.body.append(root);
+      app.element = root;
+      globalThis.foundry.applications.instances.set(root.id, app);
+      const [random, texture, enabled, ring] = root.querySelectorAll("input");
+      return {app, actor, token, texture, ring, random, enabled};
+    }
+
+    it.each(["placed", "actor", "standalone", "prefixed"])("stages an image only in the enabled %s ring", async kind => {
+      const {actor, token, ring, enabled, texture} = tokenSheet(kind);
+      const target = api._clipboardGetFocusedArtFieldTarget(ring);
+      expect(target.mediaKinds).toEqual(["image"]);
+      await expect(api._clipboardHandleArtFieldImageInput({url: "https://example.com/ring.webm"}, target))
+        .rejects.toThrow("does not support pasted video");
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+      enabled.checked = false;
+      expect(api._clipboardGetFocusedArtFieldTarget(ring)).toBeNull();
+      expect(api._clipboardPopulateArtFieldTarget(target, "stale.png")).toBe(false);
+      enabled.checked = true;
+      const blob = await downloadFixture("test-token.png", "image/png").blob();
+      await expect(api._clipboardHandleArtFieldImageInput({blob}, ring)).resolves.toBe(true);
+      expect(env.MockFilePicker.upload).toHaveBeenCalledOnce();
+      expect(ring.value).toMatch(/\.png\?/);
+      expect(texture.value).toBe("");
+      expect(actor.update).not.toHaveBeenCalled();
+      expect(token.update).not.toHaveBeenCalled();
+    });
+
+    it("distinguishes simultaneous placed and prototype sheets and refuses wildcard substitution", async () => {
+      const {app, texture, random, actor} = tokenSheet("standalone");
+      const placed = tokenSheet("placed");
+      const target = api._clipboardGetFocusedArtFieldTarget(texture);
+      expect(target.document).toBe(actor);
+      expect(target.mediaKinds).toEqual(["image", "video"]);
+      expect(api._clipboardGetFocusedArtFieldTarget(placed.texture).document).toBe(placed.token);
+      random.checked = true;
+      await expect(api._clipboardHandleArtFieldImageInput({url: "https://example.com/hero.png"}, texture))
+        .rejects.toThrow("wildcard");
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      random.checked = false;
+      const blob = await downloadFixture("test-video.webm", "video/webm").blob();
+      await expect(api._clipboardHandleArtFieldImageInput({blob}, target)).resolves.toBe(true);
+      expect(texture.value).toMatch(/\.webm\?/);
+      expect(placed.texture.value).toBe("");
+      expect(actor.prototypeToken.texture.src).toBe("original.png");
+      app.isVisible = false;
+      expect(api._clipboardGetFocusedArtFieldTarget(texture)).toBeNull();
+      globalThis.foundry.applications.instances.set(app.id, {...app, isVisible: true, document: actor});
+      expect(api._clipboardGetFocusedArtFieldTarget(texture)).toBeNull();
+    });
+
+    it.each(["placed", "actor", "standalone", "prefixed"])("rechecks the actual %s document rights before fetching", async kind => {
+      const {actor, token, texture} = tokenSheet(kind);
+      Object.assign(globalThis.game.user, {isGM: false, role: 1});
+      token.isOwner = kind !== "placed";
+      actor.isOwner = kind === "placed";
+      await expect(api._clipboardHandleArtFieldImageInput({url: "https://example.com/video.webm"}, texture))
+        .rejects.toThrow("no longer editable");
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+    });
+
+    it("rejects mismatched picker categories and stale Actor or Token identities", () => {
+      const {texture, token, actor} = tokenSheet("prefixed");
+      texture.parentElement.setAttribute("type", "font");
+      expect(api._clipboardGetFocusedArtFieldTarget(texture)).toBeNull();
+      texture.parentElement.setAttribute("type", "image");
+      expect(api._clipboardGetFocusedArtFieldTarget(texture).mediaKinds).toEqual(["image"]);
+      token.collection = new Map();
+      expect(api._clipboardGetFocusedArtFieldTarget(texture)).toBeNull();
+      delete token.collection;
+      actor.collection = new Map();
+      expect(api._clipboardGetFocusedArtFieldTarget(texture)).toBeNull();
+      delete token.actor;
+      expect(api._clipboardGetFocusedArtFieldTarget(texture)).toBeNull();
+    });
+  });
+
   it("ignores token-style file-picker wrappers inside unsupported apps", () => {
     const root = document.createElement("section");
     root.dataset.appid = "journal-app";

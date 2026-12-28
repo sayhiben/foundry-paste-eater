@@ -5862,6 +5862,8 @@ var FoundryPasteEaterRuntime = (() => {
         img: /* @__PURE__ */ new Set(["Actor", "Item"]),
         "texture.src": /* @__PURE__ */ new Set(["Token", "Tile"]),
         "prototypeToken.texture.src": /* @__PURE__ */ new Set(["Actor", "Token"]),
+        "ring.subject.texture": /* @__PURE__ */ new Set(["Token"]),
+        "prototypeToken.ring.subject.texture": /* @__PURE__ */ new Set(["Actor", "Token"]),
         "background.src": /* @__PURE__ */ new Set(["Scene", "Level"]),
         "foreground.src": /* @__PURE__ */ new Set(["Level"]),
         "fog.src": /* @__PURE__ */ new Set(["Level"]),
@@ -5959,7 +5961,7 @@ var FoundryPasteEaterRuntime = (() => {
         return null;
       }
       function _clipboardGetArtFieldMediaKinds(fieldName) {
-        if (fieldName === "img") return ["image"];
+        if (fieldName === "img" || fieldName?.endsWith("ring.subject.texture")) return ["image"];
         return ["image", "video"];
       }
       function _clipboardGetAudioDocumentFromApp(app) {
@@ -5980,7 +5982,7 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function _clipboardIsCurrentFieldTarget(targetInfo, resolve) {
         const current = resolve(targetInfo.field);
-        return current && current.app === targetInfo.app && current.appRoot === targetInfo.appRoot && current.document === targetInfo.document && current.fieldName === targetInfo.fieldName && current.ownerDocument === targetInfo.ownerDocument && current.picker === targetInfo.picker && current.initialValue === targetInfo.initialValue && current.level === targetInfo.level;
+        return current && current.app === targetInfo.app && current.appRoot === targetInfo.appRoot && current.document === targetInfo.document && current.fieldName === targetInfo.fieldName && current.ownerDocument === targetInfo.ownerDocument && current.picker === targetInfo.picker && current.initialValue === targetInfo.initialValue && current.level === targetInfo.level && current.prototypeActor === targetInfo.prototypeActor && current.wildcard === targetInfo.wildcard && current.pickerType === targetInfo.pickerType;
       }
       function _clipboardIsSceneArtPicker(app, doc, picker, fieldName) {
         const config = foundry.applications.sheets?.[`${doc.documentName}Config`];
@@ -5990,16 +5992,45 @@ var FoundryPasteEaterRuntime = (() => {
         const level = app.defaultLevel;
         return Boolean(level && doc.levels.get(level.id) === level);
       }
+      function _clipboardGetTokenArtOptions(appRoot, doc, fieldName, standalone) {
+        const prefix = fieldName.startsWith("prototypeToken.") ? "prototypeToken." : "";
+        const prototype = standalone || Boolean(prefix);
+        const actor = prototype ? doc.documentName === "Actor" ? doc : doc.actor : null;
+        if (prototype && actor?.documentName !== "Actor") return null;
+        if (actor?.collection?.get && !actor.isToken && actor.collection.get(actor.id) !== actor) return null;
+        if (doc.documentName === "Token" && doc.collection?.get && doc.collection.get(doc.id) !== doc) return null;
+        const token = prototype ? actor.prototypeToken : doc;
+        const ring = fieldName.endsWith("ring.subject.texture");
+        if (ring) {
+          const enabled = appRoot.querySelector(`input[name="${prefix}ring.enabled"]`);
+          if (!(enabled?.checked ?? token?.ring?.enabled)) return null;
+        }
+        const random = appRoot.querySelector(`input[name="${prefix}randomImg"]`);
+        return {
+          prototypeActor: actor,
+          wildcard: prototype && !ring && Boolean(random?.checked ?? token?.randomImg)
+        };
+      }
       function _clipboardGetFocusedArtFieldTarget(target = document.activeElement) {
         if (!_clipboardIsWritableField(target)) return null;
         const fieldName = _clipboardGetArtFieldName(target);
         if (!fieldName) return null;
         const { app, appRoot } = _clipboardGetAppFromElement(target);
-        if (app?.isEditable === false) return null;
-        const doc = app?.document || app?.object;
+        if (app?.isEditable === false || app?.isVisible === false) return null;
+        const PrototypeConfig = foundry.applications.sheets?.PrototypeTokenConfig;
+        const standalone = Boolean(PrototypeConfig && app instanceof PrototypeConfig);
+        const doc = standalone ? app.actor : app?.document || app?.object;
         const documentName = doc?.documentName;
-        if (!_clipboardCanPopulateArtField(documentName, fieldName)) return null;
+        const path = standalone ? `prototypeToken.${fieldName}` : fieldName;
+        if (!_clipboardCanPopulateArtField(documentName, path)) return null;
         const picker = target.closest("file-picker[name]");
+        const pickerType = picker?.getAttribute("type");
+        let tokenOptions;
+        if (documentName === "Token" || path.startsWith("prototypeToken.")) {
+          if (pickerType && !["image", "imagevideo"].includes(pickerType)) return null;
+          tokenOptions = _clipboardGetTokenArtOptions(appRoot, doc, fieldName, standalone);
+          if (!tokenOptions) return null;
+        }
         if (["Scene", "Level", "Tile"].includes(documentName) && !_clipboardIsSceneArtPicker(app, doc, picker, fieldName)) return null;
         return {
           field: target,
@@ -6008,8 +6039,10 @@ var FoundryPasteEaterRuntime = (() => {
           document: doc,
           level: documentName === "Scene" ? app.defaultLevel : null,
           fieldName,
-          mediaKinds: _clipboardGetArtFieldMediaKinds(fieldName),
+          mediaKinds: pickerType === "image" ? ["image"] : _clipboardGetArtFieldMediaKinds(fieldName),
+          ...tokenOptions,
           picker,
+          pickerType,
           app,
           appRoot,
           documentName
@@ -8993,9 +9026,12 @@ var FoundryPasteEaterRuntime = (() => {
         return fieldName !== "img";
       }
       function _clipboardCheckArtField(target, mediaKind, blob, url) {
-        const { fieldName, mediaKinds, document: doc, level } = target;
-        if (!_clipboardIsCurrentFieldTarget(target, _clipboardGetFocusedArtFieldTarget) || !_clipboardCanUseCanvasMedia() || !_clipboardCanUserModifyDocument(doc) || level && !_clipboardCanUserModifyDocument(level)) {
+        const { fieldName, mediaKinds, document: doc, level, prototypeActor } = target;
+        if (!_clipboardIsCurrentFieldTarget(target, _clipboardGetFocusedArtFieldTarget) || !_clipboardCanUseCanvasMedia() || !_clipboardCanUserModifyDocument(doc) || prototypeActor && prototypeActor !== doc && !_clipboardCanUserModifyDocument(prototypeActor) || level && !_clipboardCanUserModifyDocument(level)) {
           throw new Error(`The focused ${fieldName} field is no longer editable.`);
+        }
+        if (target.wildcard) {
+          throw new Error("Turn off wildcard images before pasting a single prototype texture.");
         }
         if (blob || url) {
           const extension = blob ? _clipboardGetFileExtension(blob) : _clipboardGetFilenameExtension(_clipboardGetFilenameFromUrl(url));

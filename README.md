@@ -114,7 +114,8 @@ Click inside a supported file path and paste a compatible file or direct link. T
 | Document | Focused field | Accepts |
 | --- | --- | --- |
 | Actor or Item with an editable path | Portrait or image (`img`) | Image |
-| Placed Token | `texture.src` | Image or video |
+| Placed Token or standalone prototype Token configuration | `texture.src` | Image or video |
+| Placed or prototype Token with its ring enabled | `ring.subject.texture` or `prototypeToken.ring.subject.texture` | Image |
 | Compatible Actor or Token sheet | `prototypeToken.texture.src` | Image or video |
 | Scene configuration | Background (`background.src`) or fog overlay (`fog.overlay`) | Image or video |
 | Level configuration | `background.src`, `foreground.src` or `fog.src` | Image or video |
@@ -123,7 +124,7 @@ Click inside a supported file path and paste a compatible file or direct link. T
 | Ambient Sound or Playlist Sound | `path` | Audio |
 | Chat Message, if a sheet exposes it | `sound` | Audio |
 
-**The sheet matters.** Universal Tabletop System 1.2.1 shows clickable portraits instead of editable paths. Those buttons and Foundry 14.371's standalone prototype Token dialog did not match the current paste handler. Use their file pickers. In a Journal text editor, Foundry can already handle pasted images itself.
+**The sheet matters.** In Token configuration, open **Appearance** and paste into the texture or enabled ring subject. Turn off wildcard images first if you want a single prototype texture. Saving a prototype edit leaves the Actor portrait and placed Tokens alone. Universal Tabletop System 1.2.1 uses clickable portraits. Choose files through those buttons. In a Journal text editor, Foundry can already handle pasted images itself.
 
 In Foundry 14, Scene configuration shows the viewed Level for the open Scene and the initial Level otherwise. Open a specific Level to edit its own artwork. Use the texture picker in the configuration sheet, even if a different Tile is selected. GIF textures use a still PNG. Compressed BASIS and KTX2 files require another workflow.
 

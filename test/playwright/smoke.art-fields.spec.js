@@ -498,6 +498,86 @@ test("fills a real focused token config texture field instead of creating canvas
   }
 });
 
+test("AR05 AR06 AR07 FILE05 FILE07 separates prototype, placed texture and ring edits", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  let otherScene;
+  try {
+    const name = `${run.prefix} Hero`;
+    const original = getFixtureUrl("test-token.png");
+    const ids = await createActorBackedToken(page, {
+      actorName: name, tokenName: name, textureSrc: original, ...await getSafeCanvasPoint(page, 8),
+    });
+    otherScene = await page.evaluate(async ({actorId, tokenId, name, original}) => {
+      await canvas.scene.tokens.get(tokenId).update({actorLink: true});
+      const scene = await foundry.documents.Scene.create({
+        name, active: false, navigation: false,
+        tokens: [{actorId, actorLink: true, name, texture: {src: original}}],
+      });
+      return scene.id;
+    }, {...ids, name, original});
+    const inspect = () => page.evaluate(({tokenId, actorId, otherScene}) => {
+      const actor = game.actors.get(actorId);
+      const placed = canvas.scene.tokens.get(tokenId);
+      return {
+        portrait: actor.img,
+        prototype: actor.prototypeToken.texture.src,
+        subject: actor.prototypeToken.ring.subject.texture || "",
+        placed: placed.texture.src,
+        placedSubject: placed.ring.subject.texture || "",
+        linked: game.scenes.get(otherScene).tokens.contents[0].texture.src,
+      };
+    }, {...ids, otherScene});
+    const before = await inspect();
+    const paste = async (sheet, field, filename, mimeType) => {
+      const selector = `${sheet} file-picker[name="${field}"] input`;
+      const input = page.locator(selector);
+      await input.focus();
+      await dispatchFilePaste(page, {targetSelector: selector, filename, mimeType});
+      await expect.poll(() => input.inputValue()).toContain(run.uploadFolder);
+      return input.inputValue();
+    };
+    const placedId = await page.evaluate(async id => {
+      const sheet = canvas.scene.tokens.get(id).sheet;
+      await sheet.render(true);
+      return sheet.id;
+    }, ids.tokenId);
+    const placed = `[id="${placedId}"]`;
+    await page.locator(`${placed} [data-action="tab"][data-tab="appearance"]`).click();
+    for (const save of [false, true]) {
+      const appId = await page.evaluate(async actorId => {
+        const sheet = new CONFIG.Token.prototypeSheetClass({prototype: game.actors.get(actorId).prototypeToken});
+        await sheet.render(true);
+        return sheet.id;
+      }, ids.actorId);
+      const sheet = `[id="${appId}"]`;
+      await page.locator(`${sheet} [data-action="tab"][data-tab="appearance"]`).click();
+      await expect(page.locator(`${sheet} file-picker[name="texture.src"] input`)).toHaveValue(original);
+      await page.locator(`${sheet} input[name="ring.enabled"]`).check();
+      const subject = await paste(sheet, "ring.subject.texture", "test-animated.gif", "image/gif");
+      expect(subject).toMatch(/\.png\?/);
+      const prototype = await paste(sheet, "texture.src", "test-video.webm", "video/webm");
+      expect(await inspect()).toEqual(before);
+      if (save) {
+        await page.locator(`${sheet} button[type="submit"]`).click();
+        await expect.poll(inspect).toEqual({...before, prototype, subject});
+      } else {
+        await page.evaluate(id => foundry.applications.instances.get(id).close(), appId);
+        expect(await inspect()).toEqual(before);
+      }
+      await expect(page.locator(sheet)).toHaveCount(0);
+    }
+    const afterPrototype = await inspect();
+    await page.locator(`${placed} input[name="ring.enabled"]`).check();
+    const placedSubject = await paste(placed, "ring.subject.texture", "test-token.png", "image/png");
+    expect(await inspect()).toEqual(afterPrototype);
+    await page.locator(`${placed} button[type="submit"]`).click();
+    await expect.poll(inspect).toEqual({...afterPrototype, placedSubject});
+  } finally {
+    if (otherScene) await page.evaluate(id => game.scenes.get(id)?.delete(), otherScene);
+    await cleanupClipboardRun(page, run);
+  }
+});
+
 test("fills a focused actor prototype token texture field instead of creating canvas media", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
   try {

@@ -817,7 +817,7 @@ describe("paste and handler workflows", () => {
       `;
       document.body.append(appRoot);
       globalThis.ui.windows["token-app"] = {
-        object: {documentName: "Token"},
+        object: {documentName: "Token", actor: {documentName: "Actor"}},
       };
       const field = appRoot.querySelector('input[name="prototypeToken.texture.src"]');
       field.focus();
@@ -857,7 +857,7 @@ describe("paste and handler workflows", () => {
       `;
       document.body.append(appRoot);
       globalThis.ui.windows["token-app"] = {
-        object: {documentName: "Token"},
+        object: {documentName: "Token", actor: {documentName: "Actor"}},
       };
       const field = appRoot.querySelector('input[name="prototypeToken.texture.src"]');
       field.focus();
