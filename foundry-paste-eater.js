@@ -6074,27 +6074,25 @@ var FoundryPasteEaterRuntime = (() => {
           };
         }
         if (sheetOnly) return null;
-        const playlistElement = target?.closest?.("[data-playlist-id], [data-document-id], [data-entry-id], [data-id]") || null;
-        const candidateIds = [
-          playlistElement?.dataset?.playlistId,
-          playlistElement?.dataset?.documentId,
-          playlistElement?.dataset?.entryId,
-          playlistElement?.dataset?.id
-        ].filter(Boolean);
-        for (const candidateId of candidateIds) {
-          const playlist = _clipboardGetPlaylistById(candidateId);
-          if (playlist) {
-            return {
-              playlist,
-              playlistSound: null,
-              inPlaylistUi: true,
-              app,
-              appRoot
-            };
-          }
+        const soundRow = target?.closest?.("[data-sound-id], [data-sound-uuid], .sound, .playlist-sound");
+        const parentRow = (soundRow?.parentElement || target)?.closest?.("[data-playlist-id], [data-document-id], [data-entry-id], [data-id]");
+        const parent = parentRow?.dataset;
+        const parentId = parent?.playlistId || parent?.documentId || parent?.entryId || parent?.id;
+        if (soundRow) {
+          const { soundUuid, soundId, playlistId, documentId, entryId } = soundRow.dataset;
+          const uuid = soundUuid?.match(/^Playlist\.([^.]+)\.PlaylistSound\.([^.]+)$/);
+          const id = soundId || documentId || entryId || uuid?.[2];
+          const playlist = _clipboardGetPlaylistById(playlistId || parentId || uuid?.[1]);
+          const playlistSound = playlist?.sounds?.get?.(id);
+          if (!playlistSound || soundUuid && (uuid?.[1] !== playlist.id || uuid?.[2] !== id) || parentId && parentId !== playlist.id) return null;
+          return { playlist, playlistSound, inPlaylistUi: true, app, appRoot };
+        }
+        if (parentRow) {
+          const playlist = _clipboardGetPlaylistById(parentId);
+          return playlist ? { playlist, playlistSound: null, inPlaylistUi: true, app, appRoot } : null;
         }
         const inPlaylistUi = Boolean(
-          target?.closest?.("#playlists, .directory.playlists, [data-tab='playlists'], [data-application-part='playlists']") || appRoot?.querySelector?.("#playlists, .directory.playlists, [data-tab='playlists'], [data-application-part='playlists']")
+          target?.closest?.("#playlists, .directory.playlists, .playlists-sidebar, [data-tab='playlists'], [data-application-part='playlists']") || appRoot?.querySelector?.("#playlists, .directory.playlists, [data-tab='playlists'], [data-application-part='playlists']")
         );
         return inPlaylistUi ? {
           playlist: null,
@@ -8089,6 +8087,7 @@ var FoundryPasteEaterRuntime = (() => {
     "src/paste/audio-workflows.js"(exports, module) {
       var { CLIPBOARD_IMAGE_UPLOAD_CONTEXT_AUDIO } = require_constants();
       var {
+        _clipboardEscapeHtml,
         _clipboardDescribeDestinationForLog,
         _clipboardLog,
         _clipboardSerializeError
@@ -8125,6 +8124,7 @@ var FoundryPasteEaterRuntime = (() => {
       var { _clipboardCreateAudioChatMessage } = require_chat();
       var {
         _clipboardGetFocusedAudioFieldTarget,
+        _clipboardGetPlaylistById,
         _clipboardGetPlaylistTargetFromElement,
         _clipboardPopulateAudioFieldTarget
       } = require_field_targets();
@@ -8440,7 +8440,7 @@ var FoundryPasteEaterRuntime = (() => {
         });
       }
       function _clipboardCanUpdatePlaylistSound(playlistSound) {
-        return _clipboardCanUserModifyDocument(playlistSound, "update") || _clipboardCanUserModifyDocument(playlistSound?.parent, "update");
+        return _clipboardCanUserModifyDocument(playlistSound, "update") && (!playlistSound?.parent || _clipboardCanUserModifyDocument(playlistSound.parent, "update"));
       }
       async function _clipboardPopulatePlaylistSound(playlistSound, audioData) {
         if (!_clipboardCanUpdatePlaylistSound(playlistSound)) {
@@ -8481,32 +8481,54 @@ var FoundryPasteEaterRuntime = (() => {
         if (!playlistTarget?.inPlaylistUi && !playlistTarget?.playlist && !playlistTarget?.playlistSound) return null;
         return playlistTarget;
       }
+      function chooseTrackAction(playlist, sound) {
+        if (typeof globalThis.Dialog !== "function") return null;
+        return new Promise((resolve) => {
+          new globalThis.Dialog({
+            title: "Paste audio into Playlist",
+            content: `<p>Replace the recording for <strong>${_clipboardEscapeHtml(sound.name)}</strong>
+        or add a new track to <strong>${_clipboardEscapeHtml(playlist.name)}</strong>?</p>`,
+            buttons: {
+              replace: { label: "Replace recording", callback: () => resolve("replace") },
+              add: { label: "Add track", callback: () => resolve("add") },
+              cancel: { label: "Cancel", callback: () => resolve(null) }
+            },
+            default: "cancel",
+            close: () => resolve(null)
+          }).render(true);
+        });
+      }
       async function _clipboardHandlePlaylistAudioInput(audioInput, target) {
         const playlistTarget = await _clipboardResolvePlaylistAudioTarget(target);
         if (!playlistTarget) return false;
         try {
-          if (playlistTarget.playlistSound && !_clipboardCanUpdatePlaylistSound(playlistTarget.playlistSound)) {
-            throw new Error("You do not have permission to update that playlist sound.");
-          }
-          if (playlistTarget.playlist && !_clipboardCanUserModifyDocument(playlistTarget.playlist, "update")) {
-            throw new Error("You do not have permission to add sounds to that playlist.");
-          }
-          if (!playlistTarget.playlist && !playlistTarget.playlistSound) {
-            const existingPlaylist = _clipboardFindDefaultAudioPlaylist();
-            if (existingPlaylist && !_clipboardCanUserModifyDocument(existingPlaylist, "update")) {
-              throw new Error(`You do not have permission to add sounds to the ${CLIPBOARD_IMAGE_DEFAULT_AUDIO_PLAYLIST_NAME} playlist.`);
+          let checkTarget2 = function() {
+            if (playlist && _clipboardGetPlaylistById(playlist.id) !== playlist || sound && (!parent || parent.sounds?.get?.(sound.id) !== sound) || !parent && playlist !== _clipboardFindDefaultAudioPlaylist()) {
+              throw new Error("The Playlist or track changed. Select it again before pasting.");
             }
-            if (!existingPlaylist && !_clipboardCanCreatePlaylist()) {
+            if (sound && !_clipboardCanUpdatePlaylistSound(sound)) {
+              throw new Error("You do not have permission to update that playlist sound.");
+            }
+            if (playlist && !_clipboardCanUserModifyDocument(playlist, "update")) {
+              throw new Error(parent ? "You do not have permission to add sounds to that playlist." : "You do not have permission to add sounds to the Pasted Audio playlist.");
+            }
+            if (!playlist && !_clipboardCanCreatePlaylist()) {
               throw new Error("You do not have permission to create a playlist for pasted audio.");
             }
-          }
-          const audioData = await _clipboardResolveAudioResource(audioInput);
+          };
+          var checkTarget = checkTarget2;
+          const sound = playlistTarget.playlistSound;
+          const parent = playlistTarget.playlist || sound?.parent;
+          const playlist = parent || _clipboardFindDefaultAudioPlaylist();
+          checkTarget2();
+          const action = sound ? await chooseTrackAction(playlist, sound) : "add";
+          if (!action) return false;
+          checkTarget2();
+          const audioData = await _clipboardResolveAudioResource(audioInput, { beforeUpload: checkTarget2 });
           if (!audioData?.src) return false;
-          if (playlistTarget.playlistSound) {
-            return _clipboardPopulatePlaylistSound(playlistTarget.playlistSound, audioData);
-          }
-          const playlist = playlistTarget.playlist || await _clipboardGetOrCreateDefaultAudioPlaylist();
-          return _clipboardAddAudioToPlaylist(playlist, audioData);
+          checkTarget2();
+          if (action === "replace") return _clipboardPopulatePlaylistSound(sound, audioData);
+          return _clipboardAddAudioToPlaylist(playlist || await _clipboardGetOrCreateDefaultAudioPlaylist(), audioData);
         } catch (error) {
           throw _clipboardAnnotateWorkflowError(error, {
             clipboardContentSummary: _clipboardDescribeAttemptedAudioContent({ audioInput })
@@ -8522,7 +8544,8 @@ var FoundryPasteEaterRuntime = (() => {
           return _clipboardCanUseCanvasMedia() && _clipboardCanUserModifyDocument(target.document, "update");
         }
         if (target.documentName === "PlaylistSound") {
-          return _clipboardCanUpdatePlaylistSound(target.document);
+          const sound = target.document;
+          return _clipboardCanUpdatePlaylistSound(sound) && sound.parent?.sounds?.get?.(sound.id) === sound && _clipboardGetPlaylistById(sound.parent.id) === sound.parent;
         }
         return false;
       }
@@ -9335,7 +9358,7 @@ var FoundryPasteEaterRuntime = (() => {
       }
       var DETACHED_DOCUMENTS = /* @__PURE__ */ new WeakMap();
       var COMPOSING_CONTROLS = /* @__PURE__ */ new WeakSet();
-      var PLAYLIST_ROOT = "#playlists, .directory.playlists, [data-tab='playlists'], [data-application-part='playlists']";
+      var PLAYLIST_ROOT = "#playlists, .directory.playlists, .playlists-sidebar, [data-tab='playlists'], [data-application-part='playlists']";
       var NATIVE_CONTROLS = [
         "a",
         "button",
@@ -9413,7 +9436,7 @@ var FoundryPasteEaterRuntime = (() => {
         if (owner === document && target === _clipboardGetGameRoot()) return { target, isCanvasTarget: true };
         const panel = target.closest(PLAYLIST_ROOT);
         const playlistAudioTarget = _clipboardGetPlaylistTargetFromElement(target, { sheetOnly: !panel });
-        if (playlistAudioTarget?.playlist || target === panel) return { target, playlistAudioTarget };
+        if (playlistAudioTarget && (playlistAudioTarget.playlist || target === panel || target.matches(".directory-list"))) return { target, playlistAudioTarget };
         return null;
       }
       function _clipboardFocusGameRoot() {
@@ -9441,8 +9464,8 @@ var FoundryPasteEaterRuntime = (() => {
         if (!target?.closest || !target.isConnected || target.closest(NATIVE_CONTROLS) || _clipboardIsEditableTarget(target)) return;
         const panel = target.closest(PLAYLIST_ROOT);
         if (panel) {
-          const row = target.closest("[data-playlist-id], [data-document-id], [data-entry-id], [data-id]") || panel;
-          if (row === panel && target !== panel) return;
+          const row = target.closest("[data-sound-id], [data-sound-uuid], .sound, .playlist-sound, [data-playlist-id], [data-document-id], [data-entry-id], [data-id]") || panel;
+          if (row === panel && target !== panel && !target.matches(".directory-list")) return;
           if (!row.hasAttribute("tabindex")) row.tabIndex = -1;
           row.focus({ preventScroll: true });
           return;

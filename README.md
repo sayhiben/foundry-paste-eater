@@ -99,7 +99,7 @@ Paste a clip on the canvas to place a new sound at the pointer. Choose **Ambient
 
 ![Create Ambient Sound dialog with Ambient sound and Ambient loop choices](docs/screenshots/ambient-sound.png)
 
-- **Playlists** — Paste with a Playlist targeted to add a track. A recognized Playlist Sound can receive a replacement. When the directory has no identifiable target, Paste Eater creates or reuses **Pasted Audio**.
+- **Playlists** — Paste on a Playlist header to add a track. On a track, choose **Replace recording** to keep its settings or **Add track** to add to its parent Playlist. Cancel leaves both alone. Paste on the empty directory background to create or reuse **Pasted Audio**.
 - **Chat** — Choose **Audio card only** for listeners to start playback themselves or **Audio card + play once now** for an immediate cue.
 
 > [!TIP]

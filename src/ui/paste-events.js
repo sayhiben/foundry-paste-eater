@@ -72,7 +72,7 @@ function _clipboardGetGameRoot() {
 
 const DETACHED_DOCUMENTS = new WeakMap();
 const COMPOSING_CONTROLS = new WeakSet();
-const PLAYLIST_ROOT = "#playlists, .directory.playlists, [data-tab='playlists'], [data-application-part='playlists']";
+const PLAYLIST_ROOT = "#playlists, .directory.playlists, .playlists-sidebar, [data-tab='playlists'], [data-application-part='playlists']";
 const NATIVE_CONTROLS = [
   "a", "button", "select", "input[type]:not([type='text']):not([type='url'])",
   "[role='button']", "[role='toolbar']", "[role='search']", "[role='searchbox']",
@@ -156,7 +156,7 @@ function _clipboardResolvePasteTarget(event) {
   if (owner === document && target === _clipboardGetGameRoot()) return {target, isCanvasTarget: true};
   const panel = target.closest(PLAYLIST_ROOT);
   const playlistAudioTarget = _clipboardGetPlaylistTargetFromElement(target, {sheetOnly: !panel});
-  if (playlistAudioTarget?.playlist || target === panel) return {target, playlistAudioTarget};
+  if (playlistAudioTarget && (playlistAudioTarget.playlist || target === panel || target.matches(".directory-list"))) return {target, playlistAudioTarget};
   return null;
 }
 
@@ -190,8 +190,8 @@ function _clipboardOnMouseDown(event) {
   // Give the clicked row real focus. A replaced or removed row can no longer receive a paste.
   const panel = target.closest(PLAYLIST_ROOT);
   if (panel) {
-    const row = target.closest("[data-playlist-id], [data-document-id], [data-entry-id], [data-id]") || panel;
-    if (row === panel && target !== panel) return;
+    const row = target.closest("[data-sound-id], [data-sound-uuid], .sound, .playlist-sound, [data-playlist-id], [data-document-id], [data-entry-id], [data-id]") || panel;
+    if (row === panel && target !== panel && !target.matches(".directory-list")) return;
     if (!row.hasAttribute("tabindex")) row.tabIndex = -1;
     row.focus({preventScroll: true});
     return;

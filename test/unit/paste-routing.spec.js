@@ -150,6 +150,11 @@ describe("paste routing decision helpers", () => {
       const files = [new File(["audio"], "track.wav", {type: "audio/wav"})];
       api._clipboardOnPaste({target, clipboardData: createDataTransfer({files}), preventDefault: vi.fn(), stopPropagation: vi.fn()});
       await flush();
+      if (!path) {
+        expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+        env.dialogInstances[0].data.buttons.replace.callback();
+        await flush();
+      }
       expect(env.MockFilePicker.upload).toHaveBeenCalledOnce();
       expect(playlist.createEmbeddedDocuments).not.toHaveBeenCalled();
       expect(sound.update).toHaveBeenCalledTimes(path ? 0 : 1);

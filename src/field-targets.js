@@ -274,28 +274,29 @@ function _clipboardGetPlaylistTargetFromElement(target = document.activeElement,
   }
 
   if (sheetOnly) return null;
-  const playlistElement = target?.closest?.("[data-playlist-id], [data-document-id], [data-entry-id], [data-id]") || null;
-  const candidateIds = [
-    playlistElement?.dataset?.playlistId,
-    playlistElement?.dataset?.documentId,
-    playlistElement?.dataset?.entryId,
-    playlistElement?.dataset?.id,
-  ].filter(Boolean);
-  for (const candidateId of candidateIds) {
-    const playlist = _clipboardGetPlaylistById(candidateId);
-    if (playlist) {
-      return {
-        playlist,
-        playlistSound: null,
-        inPlaylistUi: true,
-        app,
-        appRoot,
-      };
-    }
+  // The playing list can be outside the parent row. Never treat its track ID
+  // as a Playlist ID, even if another Playlist happens to share that ID.
+  const soundRow = target?.closest?.("[data-sound-id], [data-sound-uuid], .sound, .playlist-sound");
+  const parentRow = (soundRow?.parentElement || target)?.closest?.("[data-playlist-id], [data-document-id], [data-entry-id], [data-id]");
+  const parent = parentRow?.dataset;
+  const parentId = parent?.playlistId || parent?.documentId || parent?.entryId || parent?.id;
+  if (soundRow) {
+    const {soundUuid, soundId, playlistId, documentId, entryId} = soundRow.dataset;
+    const uuid = soundUuid?.match(/^Playlist\.([^.]+)\.PlaylistSound\.([^.]+)$/);
+    const id = soundId || documentId || entryId || uuid?.[2];
+    const playlist = _clipboardGetPlaylistById(playlistId || parentId || uuid?.[1]);
+    const playlistSound = playlist?.sounds?.get?.(id);
+    if (!playlistSound || (soundUuid && (uuid?.[1] !== playlist.id || uuid?.[2] !== id)) ||
+        (parentId && parentId !== playlist.id)) return null;
+    return {playlist, playlistSound, inPlaylistUi: true, app, appRoot};
+  }
+  if (parentRow) {
+    const playlist = _clipboardGetPlaylistById(parentId);
+    return playlist ? {playlist, playlistSound: null, inPlaylistUi: true, app, appRoot} : null;
   }
 
   const inPlaylistUi = Boolean(
-    target?.closest?.("#playlists, .directory.playlists, [data-tab='playlists'], [data-application-part='playlists']") ||
+    target?.closest?.("#playlists, .directory.playlists, .playlists-sidebar, [data-tab='playlists'], [data-application-part='playlists']") ||
       appRoot?.querySelector?.("#playlists, .directory.playlists, [data-tab='playlists'], [data-application-part='playlists']")
   );
   return inPlaylistUi
