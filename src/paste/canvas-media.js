@@ -1,4 +1,7 @@
-const {CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_SCENE_ONLY} = require("../constants");
+const {
+  CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_SCENE_ONLY,
+  CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART,
+} = require("../constants");
 const {
   _clipboardDescribeImageInput,
   _clipboardDescribePasteContext,
@@ -20,6 +23,8 @@ const {
 };
 const {
   _clipboardGetUploadDestination,
+  _clipboardHasCoreFileUploadPermissions,
+  _clipboardWrapStoragePermissionError,
   _clipboardCreateFolderIfMissing,
   _clipboardResolveImageInputBlob,
   _clipboardUploadBlob,
@@ -28,11 +33,16 @@ const {
 const {
   _clipboardResolvePasteContext,
   _clipboardCanPasteToContext,
+  _clipboardCanReplaceDocument,
+  _clipboardCanCreateDocument,
+  _clipboardGetActorDocumentClass,
+  _clipboardGetReplacementTarget,
+  _clipboardGetTokenActorArtEligibility,
   _clipboardPrepareCreateLayer,
   _clipboardResolvePastedTokenCreationChoice,
   _clipboardReplaceControlledMedia,
 } = require("../context");
-const {_clipboardCanUseCanvasMedia} = require("../settings");
+const {_clipboardCanUseCanvasMedia, _clipboardGetSelectedTokenPasteMode} = require("../settings");
 const {_clipboardHandleTextInput} = require("./text-workflows");
 const {
   _clipboardShouldFallbackToText,
@@ -43,10 +53,54 @@ const {
 } = require("./helpers");
 const {_clipboardResolveTokenReplacementBehavior} = require("./token-modes");
 
-function _clipboardReplacementTargetSupportsMediaKind(replacementTarget, mediaKind) {
-  if (!replacementTarget?.documentName) return true;
-  if (replacementTarget.documentName === "Note") return mediaKind !== "video";
+function _clipboardAssertCompatibleMedia(target, mediaKind) {
+  if (target?.documentName === "Note" && mediaKind === "video") {
+    throw new Error("Selected note targets do not support pasted video media. Paste an image for the icon instead.");
+  }
+}
+
+function _clipboardCanStartCanvasMedia(context, mediaKind) {
+  if (!canvas?.ready || !canvas.scene || !_clipboardCanUseCanvasMedia() || !_clipboardCanPasteToContext(context)) return false;
+  const target = context.replacementTarget;
+  _clipboardAssertCompatibleMedia(target, mediaKind);
+  if (target) {
+    const {documentName, documents, requestedCount = documents.length} = target;
+    const scene = canvas.scene;
+    if (requestedCount !== documents.length || documents.some(doc =>
+      !_clipboardCanReplaceDocument(documentName, doc) ||
+      (scene.getEmbeddedDocument && scene.getEmbeddedDocument(documentName, doc.id) !== doc)
+    )) {
+      throw new Error(`A selected ${documentName} is missing, locked or no longer editable. Check the selection and try again.`);
+    }
+    if (documentName === "Token" && mediaKind === "image" && _clipboardGetSelectedTokenPasteMode() === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART) {
+      const eligibility = _clipboardGetTokenActorArtEligibility(target, {mediaKind});
+      if (!eligibility.eligible) throw new Error(eligibility.reason);
+    }
+  } else if (!_clipboardCanCreateDocument(context.createDocumentName)) {
+    return false;
+  }
+  if (!_clipboardHasCoreFileUploadPermissions()) {
+    throw _clipboardWrapStoragePermissionError(new Error("Upload permission denied"), _clipboardGetUploadDestination(), "upload media");
+  }
   return true;
+}
+
+function _clipboardCheckCanvasDecision(context, mediaKind, creationChoice, replacementBehavior) {
+  const target = context.replacementTarget;
+  if (!_clipboardCanStartCanvasMedia(context, mediaKind)) {
+    throw new Error("The canvas target or your access changed. Check the selection and try again.");
+  }
+  if (creationChoice?.createBackingActor && _clipboardGetActorDocumentClass()?.canUserCreate?.(game.user) === false) {
+    throw new Error("You do not have permission to create a backing Actor. Choose a scene-only Token.");
+  }
+  if (creationChoice || replacementBehavior.eligibility?.eligible) {
+    const current = _clipboardGetReplacementTarget();
+    if (current?.documentName !== target?.documentName || current?.requestedCount !== target?.requestedCount ||
+        current?.documents.length !== target?.documents.length ||
+        current?.documents.some(doc => !target.documents.includes(doc))) {
+      throw new Error("The Token selection changed. Check the selection and paste again.");
+    }
+  }
 }
 
 async function _clipboardNormalizeCanvasBlob(blob) {
@@ -56,10 +110,7 @@ async function _clipboardNormalizeCanvasBlob(blob) {
 
 async function _clipboardApplyPasteResult(path, context, preferredDimensions = null, options = {}) {
   const mediaKind = _clipboardGetMediaKind({src: path}) || "image";
-  if (context.replacementTarget?.documents?.length &&
-      !_clipboardReplacementTargetSupportsMediaKind(context.replacementTarget, mediaKind)) {
-    throw new Error(`Selected ${context.replacementTarget.documentName.toLowerCase()} targets do not support pasted ${mediaKind} media.`);
-  }
+  _clipboardAssertCompatibleMedia(context.replacementTarget, mediaKind);
 
   if (await _clipboardReplaceControlledMedia(path, context.replacementTarget, mediaKind, options.replacementBehavior)) {
     _clipboardLog("info", "Applied pasted media by replacing controlled documents", {
@@ -98,6 +149,7 @@ async function _clipboardPasteBlob(blob, targetFolder, {contextOptions = {}, con
 
   const resolvedContext = context || _clipboardResolvePasteContext(contextOptions);
   const mediaKind = _clipboardGetMediaKind({blob, filename: blob?.name}) || "image";
+  if (!_clipboardCanStartCanvasMedia(resolvedContext, mediaKind)) return false;
   const resolvedReplacementBehavior = replacementBehavior ||
     await _clipboardResolveTokenReplacementBehavior(resolvedContext, mediaKind);
   if (!resolvedReplacementBehavior) return false;
@@ -110,22 +162,21 @@ async function _clipboardPasteBlob(blob, targetFolder, {contextOptions = {}, con
     blob: _clipboardDescribeImageInput({blob}),
     replacementMode: resolvedReplacementBehavior.mode,
   });
-  if (!_clipboardCanPasteToContext(resolvedContext)) {
-    _clipboardLog("info", "Skipping canvas paste because the current context is not eligible", {
-      context: _clipboardDescribePasteContext(resolvedContext),
-    });
-    return false;
-  }
-
   let creationChoice;
   if (!resolvedContext.replacementTarget && resolvedContext.createStrategy?.documentName === "Token") {
     creationChoice = await _clipboardResolvePastedTokenCreationChoice();
     if (!creationChoice) return false;
   }
-  _clipboardPrepareCreateLayer(resolvedContext);
-  const preferredDimensions = await _clipboardGetPreferredMediaDimensions(blob);
+  const checkDecision = () => _clipboardCheckCanvasDecision(resolvedContext, mediaKind, creationChoice, resolvedReplacementBehavior);
+  checkDecision();
+  const normalizedBlob = await _clipboardNormalizeCanvasBlob(blob);
+  const preferredDimensions = await _clipboardGetPreferredMediaDimensions(normalizedBlob);
+  checkDecision();
   if (!targetFolder) await _clipboardCreateFolderIfMissing(destination);
-  const uploadPath = await _clipboardUploadBlob(blob, destination);
+  checkDecision();
+  const uploadPath = await _clipboardUploadBlob(normalizedBlob, destination);
+  checkDecision();
+  _clipboardPrepareCreateLayer(resolvedContext);
   return _clipboardApplyPasteResult(_clipboardCreateFreshMediaPath(uploadPath), resolvedContext, preferredDimensions, {
     replacementBehavior: resolvedReplacementBehavior,
     creationChoice,
@@ -157,21 +208,31 @@ async function _clipboardPasteMediaPath(path, contextOptions = {}) {
 async function _clipboardHandleImageBlob(blob, options = {}) {
   if (!blob) return false;
 
-  const context = options.context || _clipboardResolvePasteContext(options.contextOptions);
   try {
-    const normalizedBlob = await _clipboardNormalizeCanvasBlob(blob);
-    return await _clipboardPasteBlob(normalizedBlob, null, {...options, context});
+    return await _clipboardPasteBlob(blob, null, options);
   } catch (error) {
     throw _clipboardAnnotateWorkflowError(error, {
+      clipboardMediaTargetFailure: true,
       clipboardContentSummary: _clipboardDescribeAttemptedMediaContent({blob}),
     });
   }
 }
 
 async function _clipboardHandleImageInput(imageInput, options = {}) {
+  if (!imageInput || !canvas?.ready || !canvas.scene) return false;
   _clipboardLog("debug", "Handling media input", {
     imageInput: _clipboardDescribeImageInput(imageInput),
   });
+  const context = options.context || _clipboardResolvePasteContext(options.contextOptions);
+  const mediaKind = _clipboardGetMediaKind({blob: imageInput?.blob, filename: imageInput?.blob?.name, src: imageInput?.url});
+  try {
+    if (!_clipboardCanStartCanvasMedia(context, mediaKind)) return false;
+  } catch (error) {
+    throw _clipboardAnnotateWorkflowError(error, {
+      clipboardMediaTargetFailure: true,
+      clipboardContentSummary: _clipboardDescribeAttemptedMediaContent({imageInput}),
+    });
+  }
   let blob;
   try {
     blob = await _clipboardResolveImageInputBlob(imageInput);
@@ -183,7 +244,7 @@ async function _clipboardHandleImageInput(imageInput, options = {}) {
           imageInput: _clipboardDescribeImageInput(imageInput),
           error: _clipboardSerializeError(error),
         });
-        return _clipboardHandleImageBlob(imageInput.fallbackBlob, options);
+        return _clipboardHandleImageBlob(imageInput.fallbackBlob, {...options, context});
       }
 
       _clipboardLog("warn", "Direct media URL cannot be used on the canvas after download failed", {
@@ -197,14 +258,14 @@ async function _clipboardHandleImageInput(imageInput, options = {}) {
     throw error;
   }
   if (!blob) return false;
-  return _clipboardHandleImageBlob(blob, options);
+  return _clipboardHandleImageBlob(blob, {...options, context});
 }
 
 async function _clipboardHandleImageInputWithTextFallback(imageInput, options = {}) {
   try {
     return await _clipboardHandleImageInput(imageInput, options);
   } catch (error) {
-    if (!_clipboardShouldFallbackToText(imageInput, error)) throw error;
+    if (error?.clipboardMediaTargetFailure || !_clipboardShouldFallbackToText(imageInput, error)) throw error;
 
     const fallbackText = _clipboardNormalizePastedText(imageInput?.text || imageInput?.url || "");
     if (!fallbackText) throw error;

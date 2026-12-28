@@ -55,7 +55,7 @@ Select the Warden and paste another portrait. If every selected Token is linked 
 
 For scenery, switch to **Tiles** and paste with nothing selected. Video Tiles autoplay muted and loop. Use **Caps Lock** with Ctrl+V or Cmd+V to create a hidden Token or Tile. Replacements retain their visibility.
 
-When several layers have selections, artwork favors the active type, then the remaining types in Token, Tile, Note order. A blocked replacement does not create a new object. Note icons accept images only. GIFs become still PNGs on the canvas and in Token texture fields. Chat and portrait fields can keep the original GIF.
+When several layers have selections, artwork favors the active type, then the remaining types in Token, Tile, Note order. A blocked replacement does not create a new object. Note icons accept images only. A locked, inaccessible or incompatible selection stops the paste before upload. If the selection changes during a prompt, check it and paste again. GIFs become still PNGs on the canvas and in Token texture fields. Chat and portrait fields can keep the original GIF.
 
 ## Build a Journal as you play
 

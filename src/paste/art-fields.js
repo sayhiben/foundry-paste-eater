@@ -13,11 +13,14 @@ const {
 } = require("../media");
 const {
   _clipboardGetUploadDestination,
+  _clipboardHasCoreFileUploadPermissions,
+  _clipboardWrapStoragePermissionError,
   _clipboardCreateFolderIfMissing,
   _clipboardResolveImageInputBlob,
   _clipboardUploadBlob,
   _clipboardCreateFreshMediaPath,
 } = require("../storage");
+const {_clipboardCanUserModifyDocument} = require("../context");
 const {_clipboardCanUseCanvasMedia} = require("../settings");
 const {
   _clipboardGetFocusedArtFieldTarget,
@@ -33,6 +36,18 @@ function _clipboardFieldRequiresStaticTexture(fieldName = "") {
   return /(?:^|[.])texture\.src$/i.test(String(fieldName || "").trim());
 }
 
+function _clipboardCheckArtField(target, mediaKind) {
+  const {field, app, fieldName, mediaKinds} = target;
+  const doc = app?.document || app?.object;
+  if (!field.isConnected || field.disabled || field.readOnly || app?.isEditable === false ||
+      !_clipboardCanUseCanvasMedia() || !_clipboardCanUserModifyDocument(doc, "update")) {
+    throw new Error(`The focused ${fieldName} field is no longer editable.`);
+  }
+  if (mediaKind && !mediaKinds.includes(mediaKind)) {
+    throw new Error(`The focused ${fieldName} field does not support pasted ${mediaKind} media.`);
+  }
+}
+
 async function _clipboardHandleArtFieldImageInput(imageInput, target) {
   if (!_clipboardCanUseCanvasMedia()) return false;
 
@@ -46,13 +61,15 @@ async function _clipboardHandleArtFieldImageInput(imageInput, target) {
   let mediaKind = _clipboardGetMediaKind({src: imageInput?.url, filename: imageInput?.blob?.name, mimeType: imageInput?.blob?.type});
 
   try {
+    _clipboardCheckArtField(artFieldTarget, mediaKind);
+    if (!_clipboardHasCoreFileUploadPermissions()) {
+      throw _clipboardWrapStoragePermissionError(new Error("Upload permission denied"), destination, "upload media");
+    }
     let blob = await _clipboardResolveImageInputBlob(imageInput);
     if (!blob) return false;
 
     mediaKind = _clipboardGetMediaKind({blob, filename: blob.name}) || mediaKind;
-    if (mediaKind && !artFieldTarget.mediaKinds.includes(mediaKind)) {
-      throw new Error(`The focused ${artFieldTarget.fieldName} field does not support pasted ${mediaKind} media.`);
-    }
+    _clipboardCheckArtField(artFieldTarget, mediaKind);
 
     if (_clipboardFieldRequiresStaticTexture(artFieldTarget.fieldName) &&
         _clipboardIsGifMedia({blob, filename: blob?.name, mimeType: blob?.type})) {
@@ -60,7 +77,9 @@ async function _clipboardHandleArtFieldImageInput(imageInput, target) {
       mediaKind = _clipboardGetMediaKind({blob, filename: blob.name}) || mediaKind;
     }
 
+    _clipboardCheckArtField(artFieldTarget, mediaKind);
     await _clipboardCreateFolderIfMissing(destination);
+    _clipboardCheckArtField(artFieldTarget, mediaKind);
     const uploadPath = await _clipboardUploadBlob(blob, destination);
     fieldValue = _clipboardCreateFreshMediaPath(uploadPath);
   } catch (error) {
@@ -79,20 +98,7 @@ async function _clipboardHandleArtFieldImageInput(imageInput, target) {
         error: _clipboardSerializeError(error),
       });
 
-      await _clipboardCreateFolderIfMissing(destination);
-      const uploadPath = await _clipboardUploadBlob(imageInput.fallbackBlob, destination);
-      fieldValue = _clipboardCreateFreshMediaPath(uploadPath);
-      return _clipboardPopulateArtFieldTarget(artFieldTarget, fieldValue, imageInput);
-    }
-
-    mediaKind = _clipboardGetMediaKind({src: imageInput.url}) || mediaKind;
-    if (mediaKind && !artFieldTarget.mediaKinds.includes(mediaKind)) {
-      throw _clipboardAnnotateWorkflowError(
-        new Error(`The focused ${artFieldTarget.fieldName} field does not support pasted ${mediaKind} media.`),
-        {
-          clipboardContentSummary: _clipboardDescribeAttemptedMediaContent({imageInput}),
-        }
-      );
+      return _clipboardHandleArtFieldImageInput({blob: imageInput.fallbackBlob}, artFieldTarget);
     }
 
     fieldValue = imageInput.url;
@@ -105,6 +111,7 @@ async function _clipboardHandleArtFieldImageInput(imageInput, target) {
   }
 
   try {
+    _clipboardCheckArtField(artFieldTarget, mediaKind);
     return await _clipboardPopulateArtFieldTarget(artFieldTarget, fieldValue, imageInput);
   } catch (error) {
     throw _clipboardAnnotateWorkflowError(error, {
