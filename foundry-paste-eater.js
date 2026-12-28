@@ -1692,12 +1692,15 @@ var FoundryPasteEaterRuntime = (() => {
         };
       }
       function _clipboardScaleTileDimensions(imgWidth, imgHeight, sceneDimensions) {
-        const scaledDimensions = { width: imgWidth, height: imgHeight };
-        if (imgHeight > sceneDimensions.sceneHeight || imgWidth > sceneDimensions.sceneWidth) {
-          scaledDimensions.width = sceneDimensions.sceneWidth / 3;
-          scaledDimensions.height = scaledDimensions.width * imgHeight / imgWidth;
+        const { sceneWidth, sceneHeight } = sceneDimensions || {};
+        if (![imgWidth, imgHeight, sceneWidth, sceneHeight].every((n) => Number.isFinite(n) && n >= 1)) {
+          throw new Error("Cannot place a Tile without valid scene and media dimensions.");
         }
-        return scaledDimensions;
+        const scale = imgWidth > sceneWidth || imgHeight > sceneHeight ? Math.min(sceneWidth / imgWidth, sceneHeight / imgHeight) / 3 : 1;
+        return {
+          width: Math.max(1, Math.round(imgWidth * scale)),
+          height: Math.max(1, Math.round(imgHeight * scale))
+        };
       }
       function _clipboardRoundDimension(value) {
         return Math.round(value * 100) / 100;
@@ -4173,14 +4176,15 @@ var FoundryPasteEaterRuntime = (() => {
           getLayer: () => canvas?.tiles,
           createData: ({ path, imgWidth, imgHeight, mousePos, mediaKind }) => {
             const dimensions = _clipboardScaleTileDimensions(imgWidth, imgHeight, canvas.dimensions);
+            const { sceneX = 0, sceneY = 0, sceneWidth, sceneHeight } = canvas.dimensions;
             const createData = {
               texture: {
                 src: path
               },
               width: dimensions.width,
               height: dimensions.height,
-              x: mousePos.x,
-              y: mousePos.y,
+              x: Math.max(sceneX, Math.min(Math.round(mousePos.x), sceneX + sceneWidth - dimensions.width)),
+              y: Math.max(sceneY, Math.min(Math.round(mousePos.y), sceneY + sceneHeight - dimensions.height)),
               sort: 0,
               rotation: 0,
               hidden: _clipboardGetHiddenMode(),

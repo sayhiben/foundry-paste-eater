@@ -432,12 +432,18 @@ function _clipboardGetTileVideoData(mediaKind) {
 }
 
 function _clipboardScaleTileDimensions(imgWidth, imgHeight, sceneDimensions) {
-  const scaledDimensions = {width: imgWidth, height: imgHeight};
-  if (imgHeight > sceneDimensions.sceneHeight || imgWidth > sceneDimensions.sceneWidth) {
-    scaledDimensions.width = sceneDimensions.sceneWidth / 3;
-    scaledDimensions.height = scaledDimensions.width * imgHeight / imgWidth;
+  const {sceneWidth, sceneHeight} = sceneDimensions || {};
+  if (![imgWidth, imgHeight, sceneWidth, sceneHeight].every(n => Number.isFinite(n) && n >= 1)) {
+    throw new Error("Cannot place a Tile without valid scene and media dimensions.");
   }
-  return scaledDimensions;
+  // Keep the one-third starting size for oversized art, constrained by the tighter axis.
+  const scale = imgWidth > sceneWidth || imgHeight > sceneHeight
+    ? Math.min(sceneWidth / imgWidth, sceneHeight / imgHeight) / 3
+    : 1;
+  return {
+    width: Math.max(1, Math.round(imgWidth * scale)),
+    height: Math.max(1, Math.round(imgHeight * scale)),
+  };
 }
 
 function _clipboardRoundDimension(value) {

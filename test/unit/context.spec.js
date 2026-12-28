@@ -167,6 +167,18 @@ describe("canvas context helpers", () => {
       });
     });
 
+    it("clamps new Tiles to the playable rectangle inside padding (CA04)", () => {
+      Object.assign(globalThis.canvas.dimensions, {sceneX: 100, sceneY: 200});
+      const tile = api._clipboardGetPlaceableStrategy("Tile");
+      for (const x of [10, 400, 950]) {
+        for (const y of [10, 400, 890]) {
+          expect(tile.createData({imgWidth: 200, imgHeight: 100, mousePos: {x, y}})[0]).toMatchObject({
+            width: 200, height: 100, x: x === 10 ? 100 : Math.min(x, 800), y: y === 10 ? 200 : Math.min(y, 800),
+          });
+        }
+      }
+    });
+
     it("builds tile create data", () => {
       api._clipboardSetRuntimeState({hiddenMode: true});
       expect(api._clipboardGetPlaceableStrategy("Tile").createData({

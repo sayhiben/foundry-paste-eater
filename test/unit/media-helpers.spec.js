@@ -482,6 +482,18 @@ describe("media helpers", () => {
       });
     });
 
+    it("fits oversized portraits and panoramas without enlarging either axis (CA04)", () => {
+      const scene = {sceneWidth: 3000, sceneHeight: 1500};
+      expect(api._clipboardScaleTileDimensions(100, 4000, scene)).toEqual({width: 13, height: 500});
+      expect(api._clipboardScaleTileDimensions(6000, 300, scene)).toEqual({width: 1000, height: 50});
+      expect(api._clipboardScaleTileDimensions(1, 10000, scene)).toEqual({width: 1, height: 500});
+      for (const invalid of [0, -1, NaN, undefined, Infinity]) {
+        expect(() => api._clipboardScaleTileDimensions(invalid, 60, scene)).toThrow(/dimensions/);
+        expect(() => api._clipboardScaleTileDimensions(60, 60, {...scene, sceneHeight: invalid})).toThrow(/dimensions/);
+      }
+      expect(() => api._clipboardScaleTileDimensions(60, 60)).toThrow(/dimensions/);
+    });
+
     it("leaves smaller tile dimensions unchanged", () => {
       expect(api._clipboardScaleTileDimensions(300, 200, {sceneWidth: 900, sceneHeight: 700})).toEqual({
         width: 300,
