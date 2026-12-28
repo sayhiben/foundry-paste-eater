@@ -531,3 +531,31 @@ test("chat feature toggles disable media posting and the upload button", async (
     await cleanupClipboardRun(page, run);
   }
 });
+
+test("CH02 URL01 leaves a paragraph with a PDF link in the editor", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  try {
+    const targetSelector = await focusChatInput(page);
+    const before = await getStateSnapshot(page);
+    const requests = [];
+    const link = getFixtureUrl("test-document.pdf");
+    const record = request => { if (request.url() === link) requests.push(request); };
+    page.on("request", record);
+    try {
+      await dispatchTextPaste(page, {
+        targetSelector, text: "Read page two before play",
+        html: '<p>Read <a href="' + link + '">page two</a> before play</p>',
+      });
+      await page.waitForTimeout(200);
+      const after = await getStateSnapshot(page);
+      expect(requests).toHaveLength(0);
+      for (const kind of ["messages", "journals", "notes", "tiles", "tokens"]) {
+        expect(after[kind]).toHaveLength(before[kind].length);
+      }
+    } finally {
+      page.off("request", record);
+    }
+  } finally {
+    await cleanupClipboardRun(page, run);
+  }
+});

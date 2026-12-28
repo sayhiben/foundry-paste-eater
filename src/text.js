@@ -14,12 +14,26 @@ function _clipboardEscapeHtml(text) {
   return foundry.utils.escapeHTML(text || "");
 }
 
+function _clipboardParseClipboardHtml(html) {
+  // Template contents stay inert, including linked images and embedded frames.
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  for (const node of template.content.querySelectorAll("script, style, noscript, title")) node.remove();
+  return template.content;
+}
+
 function _clipboardExtractTextFromHtml(html) {
   if (!html?.trim()) return "";
 
-  const documentFragment = new DOMParser().parseFromString(html, "text/html");
-  const body = documentFragment.body;
-  if (!body) return "";
+  const body = _clipboardParseClipboardHtml(html);
+  const documentFragment = body.ownerDocument;
+  for (const list of body.querySelectorAll("ol")) {
+    let index = list.start;
+    for (const item of list.querySelectorAll(":scope > li")) {
+      if (item.hasAttribute("value")) index = item.value;
+      item.prepend(String(index++) + ". ");
+    }
+  }
 
   for (const lineBreak of body.querySelectorAll("br")) {
     lineBreak.replaceWith(documentFragment.createTextNode("\n"));
@@ -137,6 +151,7 @@ function _clipboardCreateSceneNoteData({entryId, pageId, position, text}) {
 module.exports = {
   _clipboardNormalizePastedText,
   _clipboardEscapeHtml,
+  _clipboardParseClipboardHtml,
   _clipboardExtractTextFromHtml,
   _clipboardConvertTextToHtml,
   _clipboardGetTextPreview,

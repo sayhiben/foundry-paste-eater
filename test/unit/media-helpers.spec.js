@@ -893,7 +893,7 @@ describe("media helpers", () => {
       });
 
       expect(api._clipboardExtractPdfInputFromValues({
-        html: '<a href="https://example.com/handout.pdf">Handout</a>',
+        html: '<a href="https://example.com/handout.pdf">https://example.com/handout.pdf</a>',
       }, {
         htmlMessage: "html",
       })).toEqual({
