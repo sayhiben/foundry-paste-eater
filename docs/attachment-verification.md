@@ -4,6 +4,19 @@
 
 **Baseline on 28 December 2026.** Windows host, Foundry VTT 14.371, Universal Tabletop 1.2.1, GM account, local build of Paste Eater 1.4.2. Record newer results alongside their versions. Count a native check only for the exact producer, gesture, target, role and device tested. Keep failures and blocked cases visible. A blank platform history means pending.
 
+## Clipboard budget and canvas link retest
+
+**28 December 2026 · Windows · Chrome 159.0.8154.113 · Foundry 14.371 · Universal Tabletop 1.2.1 · GM · User Data.** Both findings were reproduced before the fixes. The retest used the same disposable world and local module routing as the [original series](#attachment-and-targeting-series). Only the harness routed assets locally. The candidate JS bundle had SHA-256 prefix `121489d7b9e7`. The direct clipboard read was stubbed and the browser paste events were synthetic. Physical clipboard gestures remain pending.
+
+The source under test was `51123ea3ce` before adding this record. The stack follows `main` at `48c96204cd` through #84 `ab309b8cd6`, #85 `4292a362c9`, #86 `52818b41a9`, #87 `e8563f3632`, #88 `cece32dc8b`, #89 `2cb00ed2e8`, #90 `4cb75d3401` and #91 `51123ea3ce`. The two fixes propagate through the six dependent branches. Their individual feature changes are unchanged.
+
+| Finding | Before | Verified result |
+| --- | --- | --- |
+| [#84](https://github.com/sayhiben/foundry-paste-eater/pull/84#issuecomment-8165224308) · ADM02 WI06 | A 46-byte HTML representation and a 25,658-byte download each fit a 25,703-byte input cap on their own. The scene tool accepted both together. | The direct scene action warned at 25,703 with zero uploads and no document changes. At 25,704 it uploaded once and created one Tile. Unit tests also cover the PNG fallback for an animated link and the other representations read before choosing a PDF or audio URL. |
+| [#85](https://github.com/sayhiben/foundry-paste-eater/pull/85#issuecomment-8165225056) · CA05 URL01 | Plain CSV and JSON URLs hit file validation and produced no Note. | An article, CSV and JSON link each produced one Note linked to one Journal containing the original URL. Zero requests to the URL host, zero uploads and no Token or Tile changes. Unit tests also checked explicit imports, private links and disabled canvas text. |
+
+All six selected Playwright cases passed with no skips. The two cases above ran alongside ADM02 network and output limits, SC08 picker restrictions, URL06 gallery links and URL08/URL14 hosted video and manifests. The combined run passed 1,275 tests across 31 unit files, coverage, lint, type checks and inventory validation. Each topic branch passed bundle parity and patch whitespace checks. No other browser, device or storage provider was exercised in this retest.
+
 ## Attachment and targeting series
 
 **28 December 2026 · Windows · Chrome 159.0.8154.113 · Foundry 14.371 · Universal Tabletop 1.2.1 · User Data.** Playwright used a GM and, for private delivery, two Player sessions in a disposable world. These were synthetic browser events and file choices. No native keyboard or mobile gesture was tested.
