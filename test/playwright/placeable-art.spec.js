@@ -19,7 +19,7 @@ for (const [row, type, name] of [
         const fields = {
           Note: {x, y, text: "South", texture: {src}},
           Drawing: {x, y, text: "North", shape: {type: "r", width: 180, height: 120}, fillType: 2, texture: src},
-          Wall: {c: [x, y, x + 180, y], door: 1, animation: {type: "slide", texture: src}},
+          Wall: {c: [x, y, x + 180, y], door: 1, doorSound: Object.keys(CONFIG.Wall.doorSounds)[0], animation: {type: "slide", texture: src}},
         };
         const [doc] = await canvas.scene.createEmbeddedDocuments(type, [{
           ...fields[type], ...(canvas.level && {levels: [canvas.level.id]}),
