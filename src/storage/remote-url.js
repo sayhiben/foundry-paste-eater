@@ -80,11 +80,12 @@ async function downloadFile(url, expected, {allowWebmAudio = false, explicitMedi
     rules.source, Math.floor(rules.memory / 2), rules.input - companionBytes, inline ? Infinity : rules.network);
   if (inline && url.length > limit * 4 / 3 + 128) throw new Error("The inline file exceeds the download limit.");
   if (!permittedSource(url)) throw new Error("Use a public HTTPS file link without private credentials or an invitation.");
-  checkFormat({url}, expected);
   const ambiguous = !explicitMedia && expected === "media" && !_clipboardGetMediaKind({src: url}) && /^https?:/i.test(url);
   if (ambiguous && !checkPage) {
     throw invalidResponse(expected, new Error("Keep this link as text or choose a direct link to supported media."), true);
   }
+  // File capability checks apply only when importing or checking the URL.
+  checkFormat({url}, expected);
   const controller = new AbortController();
   const abort = () => controller.abort();
   if (signal?.aborted) throw new Error("Paste canceled.");
