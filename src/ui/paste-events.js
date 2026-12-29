@@ -343,6 +343,7 @@ function _clipboardOnPaste(event) {
   if (isCanvasTarget && !_clipboardCanHandleCanvasGesture("unknown")) return;
   if (require("../paste/personal-excerpt").hasPersonalTransfer(event.clipboardData)) return;
   if (!require("../storage/budgets").allowTransfer(event.clipboardData)) return;
+  if (require("../paste/captions").handleSidecar(event, owner)) return;
   if (owner.registered) return require("./target-files").pasteRegisteredFile(event, target);
   const isEditableTarget = _clipboardIsEditableTarget(target);
   _clipboardLog("debug", "Received paste event.", {

@@ -69,6 +69,8 @@ If **SVG upload format** is **Ask each time**, a creation draft keeps Cancel ava
 
 Paste text, a link, or one local file in the review window. Rich text becomes plain paragraphs. A web address stays a link. Images, videos and PDFs get their own page types. Audio gets a text page with an **Open audio** link. Cancel before creation to skip uploads.
 
+**Captions** · Paste one local WebVTT, SRT or TXT file into an editable Journal video source to review and copy its transcript. This leaves the video alone. A [registered track control](docs/file-attachments.md#caption-controls) can stage timed captions for a specific clip and language. Use an actual recording for audio. Playlist files and feeds stay separate.
+
 **Inside a text page**, paste one local PDF, audio recording or video in a paragraph to add a labeled link at the caret. The link replaces a text selection within that paragraph. Use Undo to remove it. The stored file remains. Foundry still handles images, URLs and formatted text. The same action works in standard editable ProseMirror descriptions on recognized sheets. If the editor changes during upload, check the file browser before retrying.
 
 The GM can enable text notes independently of Token and Tile art settings. You need permission to edit the selected documents and their linked Journal pages, or to create any new Journal and Note. A locked selection or associated Note stops the entire paste before any changes.

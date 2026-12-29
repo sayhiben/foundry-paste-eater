@@ -143,7 +143,7 @@ function _clipboardIsImageMimeType(mimeType) {
 
 // Browser and OS associations sometimes present playlists as recordings.
 function _clipboardIsManifestMimeType(type) {
-  return /^(?:audio|video|application)\/(?:x-)?(?:mpegurl|m3u8?|scpls|pls|vnd\.apple\.mpegurl|dash\+xml|rss\+xml|atom\+xml|xspf\+xml|ms-asf)$/i.test(_clipboardNormalizeMimeType(type));
+  return /^(?:audio|video|application|text)\/(?:x-)?(?:mpeg-?url|m3u8?|scpls|pls|vnd\.apple\.mpegurl|dash\+xml|rss\+xml|atom\+xml|xspf\+xml|ms-asf|asx|vtt|subrip|srt|cue|cue-sheet)$/i.test(_clipboardNormalizeMimeType(type));
 }
 
 function _clipboardIsVideoMimeType(mimeType) {

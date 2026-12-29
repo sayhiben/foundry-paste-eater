@@ -122,7 +122,8 @@ function _clipboardOnChatDrop(event) {
     event.preventDefault();
     return;
   }
-  if (require("../storage/link-policy").protectedTransferLink(event.dataTransfer)) {
+  if (require("../paste/captions").hasSidecar(event.dataTransfer) ||
+      require("../storage/link-policy").protectedTransferLink(event.dataTransfer)) {
     if (event.dataTransfer.files?.length) {
       event.preventDefault();
       event.stopPropagation();

@@ -92,7 +92,7 @@ async function readSceneItems(options) {
         "text/plain": await _clipboardReadClipboardText(group, "text/plain"),
         "text/uri-list": await _clipboardReadClipboardText(group, "text/uri-list"),
       };
-      if (protectedTransferLink({getData: type => data[type]})) continue;
+      if (require("./captions").hasSidecar(item) || protectedTransferLink({getData: type => data[type]})) continue;
       const pdf = await _clipboardExtractPdfInput(group);
       const audio = !pdf && await _clipboardExtractAudioInput(group, {explicitAudioContext});
       const input = pdf || audio || await _clipboardExtractImageInput(group);
