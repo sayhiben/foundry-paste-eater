@@ -44,7 +44,7 @@ const {
   _clipboardCreatePdfJournalEntry,
   _clipboardCreateStandalonePdfNote,
 } = require("../notes");
-const {_clipboardGetChatAudience, _clipboardGetChatJournalReaders, _clipboardIsPrivateChatAudience} = require("./chat-audience");
+const {runChatAction, _clipboardGetChatAudience, _clipboardGetChatJournalReaders, _clipboardIsPrivateChatAudience} = require("./chat-audience");
 const {_clipboardCreatePdfChatMessage} = require("../chat");
 const {
   _clipboardGetFocusedPdfFieldTarget,
@@ -447,9 +447,11 @@ async function _clipboardHandleChatPdfInput(pdfInput, audience = _clipboardGetCh
     if (!pdfData?.src) return false;
     pdfInput.check?.();
 
-    const {entry, page} = await _clipboardCreatePdfJournalEntry(pdfData, _clipboardGetChatJournalReaders(audience));
-    pdfInput.check?.();
-    await _clipboardCreatePdfChatMessage({entry, page, pdfData}, audience);
+    await runChatAction(audience, "pdf", async () => {
+      const {entry, page} = await _clipboardCreatePdfJournalEntry(pdfData, _clipboardGetChatJournalReaders(audience));
+      pdfInput.check?.();
+      return _clipboardCreatePdfChatMessage({entry, page, pdfData}, audience);
+    });
     return true;
   } catch (error) {
     throw _clipboardAnnotateWorkflowError(error, {

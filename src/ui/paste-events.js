@@ -17,6 +17,7 @@ const {
   _clipboardIsEditableTarget,
 } = require("../clipboard");
 const {
+  _clipboardGetAppFromElement,
   _clipboardGetFocusedArtFieldTarget,
   _clipboardTrackImageDialog,
   _clipboardGetFocusedAudioFieldTarget,
@@ -31,6 +32,8 @@ const {
 const {
   _clipboardHandleImageInputWithTextFallback,
   _clipboardHandleArtFieldImageInput,
+  _clipboardVisualKind: visualKind,
+  _clipboardApplySceneInput,
   _clipboardHandleCanvasPdfInput,
   _clipboardResolveChatComposer,
   _clipboardGetChatDraft,
@@ -52,6 +55,8 @@ const {
 } = require("../workflows");
 const {_clipboardGetMediaKind} = require("../media");
 const {_clipboardHandleChatImageInputWithTextFallback, _clipboardWithChatUrlFallback, _clipboardChooseChatFile} = require("./chat");
+const {registry, runCoreAction} = require("../integrations");
+const {dispatchPaste, sheetPaste, mapFiles, onMapDrag} = require("../paste/pipeline");
 const {_clipboardTransferChoices, _clipboardChooseFile} = require("../paste/file-choice");
 const {resolveFilePicker, pastePickerFile} = require("./file-picker");
 const {documentSelector, pasteDocumentReference} = require("./document-references");
@@ -173,6 +178,13 @@ function _clipboardResolvePasteTarget(event) {
   const panel = target.closest(PLAYLIST_ROOT);
   const playlistAudioTarget = _clipboardGetPlaylistTargetFromElement(target, {sheetOnly: !panel});
   if (playlistAudioTarget && (playlistAudioTarget.playlist || target === panel || target.matches(".directory-list"))) return {target, playlistAudioTarget};
+  if (registry.entries.size && !target.closest(".ProseMirror, prose-mirror, [contenteditable], .editor-content, #chat, .macro-command")) {
+    const {app} = _clipboardGetAppFromElement(target);
+    const doc = app?.document ?? app?.object;
+    const root = app?.element?.nodeType === 1 ? app.element : app?.element?.[0];
+    if (doc && root?.contains(target) && Array.from(registry.entries.values()).some(entry =>
+      entry.targets.has("sheet") && (entry.builtIn || entry.application === app))) return {target, app, doc};
+  }
   return null;
 }
 
@@ -221,8 +233,8 @@ const pasteModifiers = new WeakMap();
 
 function _clipboardTrackPasteModifiers(event) {
   const owner = event.currentTarget || document;
-  const {shiftKey, altKey} = event;
-  if (shiftKey || altKey) pasteModifiers.set(owner, {shiftKey, altKey});
+  const {shiftKey, altKey, ctrlKey, metaKey} = event;
+  if (shiftKey || altKey || ctrlKey || metaKey) pasteModifiers.set(owner, {shiftKey, altKey, ctrlKey, metaKey});
   else pasteModifiers.delete(owner);
 }
 
@@ -241,6 +253,11 @@ function _clipboardBindEventDocument(eventDocument = document) {
   eventDocument.addEventListener("click", _clipboardTrackImageDialog, true);
   eventDocument.addEventListener("paste", rememberChatFocus, true);
   eventDocument.addEventListener("paste", _clipboardOnPaste);
+  if (eventDocument === document) {
+    // Foundry's board handler cancels drops before they bubble back to document.
+    eventDocument.addEventListener("dragover", onMapDrag, true);
+    eventDocument.addEventListener("drop", onMapDrag, true);
+  }
   eventDocument.addEventListener("compositionstart", _clipboardOnComposition, true);
   eventDocument.addEventListener("compositionend", _clipboardOnComposition, true);
   CLIPBOARD_IMAGE_BOUND_EVENT_DOCUMENTS.add(eventDocument);
@@ -369,11 +386,15 @@ function _clipboardOnPaste(event) {
   if (owner.picker) return pastePickerFile(event, owner.picker);
   const protectedLink = input => !isChatTarget && input?.url && isPrivateLink(input.url);
   const context = isCanvasTarget ? _clipboardResolvePasteContext() : null;
+  const modifiers = pasteModifiers.get(target.ownerDocument) || event;
+  if (owner.app) return sheetPaste(event, owner, modifiers);
+  if (isCanvasTarget && registry.entries.size) {
+    const files = mapFiles(event.clipboardData);
+    if (files) return dispatchPaste(event, owner, context, "uvtt", {files}, null, modifiers);
+  }
+  const canvasPaste = (kind, input, workflow) => dispatchPaste(event, owner, context, kind, input, workflow, modifiers);
   const explicitAudioContext = Boolean(audioFieldTarget || playlistAudioTarget || (isCanvasTarget && canvas?.activeLayer === canvas?.sounds));
   const rule = kind => explainPasteRule(pasteTarget(owner, context, kind), kind).action;
-  const visualKind = input => input.video ? "video" : _clipboardGetMediaKind({
-    blob: input.blob, filename: input.blob?.name, src: input.url, mimeType: /^data:([^;,]+)/i.exec(input.url)?.[1],
-  }) || "image";
   function forPaste(kind) {
     const action = rule(kind);
     if (context) context.pasteAction = action;
@@ -402,11 +423,9 @@ function _clipboardOnPaste(event) {
       if (artFieldTarget) return _clipboardHandleArtFieldImageInput(input, artFieldTarget);
       if (pdfFieldTarget) return _clipboardHandlePdfFieldInput(input, pdfFieldTarget);
       if (audioFieldTarget) return _clipboardHandleAudioFieldInput(input, audioFieldTarget);
-      if (playlistAudioTarget) return _clipboardHandlePlaylistAudioInput(input, playlistAudioTarget);
+      if (playlistAudioTarget) return runCoreAction("playlist", "audio", () => _clipboardHandlePlaylistAudioInput(input, playlistAudioTarget));
       if (!isCanvasTarget) return false;
-      if (kind === "pdf") return _clipboardHandleCanvasPdfInput(input, {context});
-      if (kind === "audio") return _clipboardHandleCanvasAudioInput(input, {context});
-      return _clipboardHandleImageInputWithTextFallback(input, {context});
+      return _clipboardApplySceneInput({kind, input}, {context});
     }, {respectCopiedObjects: isCanvasTarget});
     return;
   }
@@ -451,13 +470,7 @@ function _clipboardOnPaste(event) {
       if (!_clipboardCanHandleCanvasPasteContext(context, "Ignoring pasted PDF because the canvas context is not eligible.")) return;
     }
 
-    if (_clipboardHasPasteConflict()) return;
-
-    _clipboardConsumePasteEvent(event);
-    void _clipboardExecutePasteWorkflow(() => _clipboardHandleCanvasPdfInput(pdfInput, {context}), {
-      respectCopiedObjects: false,
-    });
-    return;
+    return canvasPaste("pdf", pdfInput, () => _clipboardHandleCanvasPdfInput(pdfInput, {context}));
   }
 
   const audioInput = _clipboardExtractAudioInputFromDataTransfer(event.clipboardData, {
@@ -504,9 +517,8 @@ function _clipboardOnPaste(event) {
       if (_clipboardHasPasteConflict({respectCopiedObjects: false})) return;
 
       _clipboardConsumePasteEvent(event);
-      void _clipboardExecutePasteWorkflow(() => _clipboardHandlePlaylistAudioInput(audioInput, playlistAudioTarget), {
-        respectCopiedObjects: false,
-      });
+      void _clipboardExecutePasteWorkflow(() => runCoreAction("playlist", "audio",
+        () => _clipboardHandlePlaylistAudioInput(audioInput, playlistAudioTarget)), {respectCopiedObjects: false});
       return;
     }
 
@@ -517,13 +529,7 @@ function _clipboardOnPaste(event) {
       return;
     }
 
-    if (_clipboardHasPasteConflict()) return;
-
-    _clipboardConsumePasteEvent(event);
-    void _clipboardExecutePasteWorkflow(() => _clipboardHandleCanvasAudioInput(audioInput, {context}), {
-      respectCopiedObjects: false,
-    });
-    return;
+    return canvasPaste("audio", audioInput, () => _clipboardHandleCanvasAudioInput(audioInput, {context}));
   }
 
   if (isCanvasTarget && !_clipboardCanHandleCanvasGesture()) return;
@@ -582,17 +588,11 @@ function _clipboardOnPaste(event) {
       if (!_clipboardCanHandleCanvasPasteContext(context, "Ignoring pasted media because the canvas context is not eligible.")) return;
     }
 
-    if (_clipboardHasPasteConflict()) return;
-
-    _clipboardConsumePasteEvent(event);
-    void _clipboardExecutePasteWorkflow(() => _clipboardHandleImageInputWithTextFallback(imageInput, {context}), {
-      respectCopiedObjects: false,
-    });
-    return;
+    return canvasPaste(visualKind(imageInput), imageInput, () => _clipboardHandleImageInputWithTextFallback(imageInput, {context}));
   }
 
   if (!isCanvasTarget) return;
-  const textInput = plainLink ? {text: imageInput.text || imageInput.url} : _clipboardExtractTextInputFromDataTransfer(event.clipboardData);
+  const textInput = plainLink ? {text: imageInput.text || imageInput.url, url: imageInput.url} : _clipboardExtractTextInputFromDataTransfer(event.clipboardData);
   if (!textInput || !forPaste("text")) return;
   const textContext = _clipboardResolveTextPasteContext(context);
   const route = _clipboardResolveNativePasteRoute({
@@ -603,12 +603,7 @@ function _clipboardOnPaste(event) {
   });
   if (route.route !== "canvas-text") return;
 
-  if (_clipboardHasPasteConflict()) return;
-
-  _clipboardConsumePasteEvent(event);
-  void _clipboardExecutePasteWorkflow(() => _clipboardHandleTextInput(textInput, {context}), {
-    respectCopiedObjects: false,
-  });
+  return canvasPaste("text", textInput, () => _clipboardHandleTextInput(textInput, {context}));
 }
 
 function _clipboardOnKeydown(event) {

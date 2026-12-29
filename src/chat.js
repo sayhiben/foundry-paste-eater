@@ -1,3 +1,4 @@
+const {recordCreated} = require("./paste/created-documents");
 const {prepareVisualFile} = require("./paste/svg");
 const {_clipboardEscapeHtml, _clipboardLog} = require("./diagnostics");
 const {_clipboardGetMediaKind} = require("./media");
@@ -215,12 +216,14 @@ function _clipboardSendChatCard(card, {options, whisper} = _clipboardGetChatAudi
   if (whisper) {
     if (!whisper.length) throw new Error("No private media recipients were found.");
     // Native whispers omit the selected token's identity. Public mode would erase the recipients.
-    return foundry.documents.ChatMessage.create({...messageData, whisper});
+    messageData.whisper = whisper;
+  } else {
+    messageData.speaker = foundry.documents.ChatMessage.getSpeaker();
   }
-  messageData.speaker = foundry.documents.ChatMessage.getSpeaker();
-  return options
+  const message = !whisper && options
     ? foundry.documents.ChatMessage.create(messageData, options)
     : foundry.documents.ChatMessage.create(messageData);
+  return Promise.resolve(message).then(recordCreated);
 }
 
 async function _clipboardCreateChatMessage(path, audience) {

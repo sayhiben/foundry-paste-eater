@@ -14,11 +14,14 @@ const {FoundryPasteEaterDestinationConfig} = require("./config-app");
 const settings = require("./settings");
 const support = require("./support");
 const state = require("./state");
+const {initIntegrations, registry} = require("./integrations");
 
 uiHandlers._clipboardBindEventDocument(document);
 
 Hooks.once("init", function() {
   settings._clipboardRegisterSettings();
+  support._clipboardRegisterRuntimeApi();
+  initIntegrations();
   Hooks.on("renderFilePicker", require("./ui/file-picker").bindFilePicker);
   require("./ui/document-references").registerDocumentSelectors();
   require("./ui/import-review").registerImports();
@@ -49,6 +52,7 @@ Hooks.once("ready", async function() {
   await settings._clipboardMigrateLegacySettings();
   diagnostics._clipboardRegisterErrorReporting();
   support._clipboardRegisterRuntimeApi();
+  registry.readyAll();
   diagnostics._clipboardLog("info", "foundry-paste-eater module is ready.", {
     clipboardReadAvailable: Boolean(navigator.clipboard?.read),
     verboseLogging: diagnostics._clipboardVerboseLoggingEnabled(),

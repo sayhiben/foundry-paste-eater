@@ -1,3 +1,4 @@
+const {recordCreated} = require("./created-documents");
 const {prepareVisualFile} = require("./svg");
 const {
   CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_SCENE_ONLY,
@@ -143,10 +144,11 @@ async function _clipboardApplyPasteResult(path, context, preferredDimensions = n
   });
   if (!createData || !_clipboardIsCurrentCanvasContext(context, {checkSelection: false})) return false;
   const documentName = context.createStrategy.documentName;
-  await canvas.scene.createEmbeddedDocuments(documentName, createData.map(data => ({
+  const created = await canvas.scene.createEmbeddedDocuments(documentName, createData.map(data => ({
     ...data,
     ..._clipboardLevelData(documentName),
   })));
+  recordCreated(created);
   _clipboardLog("info", "Applied pasted media by creating new documents", {
     path,
     mediaKind,

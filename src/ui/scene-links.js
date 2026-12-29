@@ -1,3 +1,4 @@
+const {recordCreated} = require("../paste/created-documents");
 const {openDraft} = require("./document-draft");
 const {uploadDocumentFile} = require("../paste/document-files");
 const {_clipboardCreateTextPageData} = require("../text");
@@ -78,6 +79,7 @@ function addSceneLink({app, doc, rule, field, name}, writable) {
         }
         if (!created?.id || !valid() || collection.get(linked.id) !== linked ||
             linked[children].get(created.id) !== created) return false;
+        recordCreated(parent ? created : [linked, created]);
         // Core synchronously rebuilds child choices on a parent change.
         if (!parent) selectCreated(parentField, linked);
         selectCreated(field, created);

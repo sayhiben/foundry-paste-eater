@@ -16,7 +16,8 @@ const {
   _clipboardCanUseScenePasteTool,
   _clipboardCanUseSceneUploadTool,
 } = require("../settings");
-const {_clipboardIsMediaFileCandidate, _clipboardIsAudioBlob, _clipboardIsPdfBlob, _clipboardIsSupportedMediaBlob} = require("../media");
+const {runCoreAction} = require("../integrations");
+const {_clipboardGetMediaKind, _clipboardIsMediaFileCandidate, _clipboardIsAudioBlob, _clipboardIsPdfBlob, _clipboardIsSupportedMediaBlob} = require("../media");
 const {
   _clipboardHandleImageInput,
   _clipboardHandleImageInputWithTextFallback,
@@ -115,6 +116,21 @@ async function readSceneItems(options) {
   return candidates[0] || {items, textItems};
 }
 
+function _clipboardVisualKind(input) {
+  return input.video ? "video" : _clipboardGetMediaKind({
+    blob: input.blob, filename: input.blob?.name, src: input.url, mimeType: /^data:([^;,]+)/i.exec(input.url)?.[1],
+  }) || "image";
+}
+
+// Explicit tools keep their own chooser and permissions. Only decorate the
+// documents created by the final selection, inside the existing workflow lock.
+function _clipboardApplySceneInput({kind, input}, options) {
+  const apply = kind === "pdf" ? _clipboardHandleCanvasPdfInput :
+    kind === "audio" ? _clipboardHandleCanvasAudioInput :
+    options.mediaOnly ? _clipboardHandleImageInput : _clipboardHandleImageInputWithTextFallback;
+  return runCoreAction("canvas", kind === "media" ? _clipboardVisualKind(input) : kind, () => apply(input, options));
+}
+
 function _clipboardReadAndPasteImage(options = {}) {
   return _clipboardReadAndPasteClipboardContent({...options, mediaOnly: true});
 }
@@ -126,16 +142,15 @@ async function _clipboardReadAndPasteClipboardContent(options = {}) {
   if (!selected) return false;
   const {kind, input, items} = selected;
   const captured = {...options, context};
-  if (kind === "pdf") return options.handlePdfInput ? options.handlePdfInput(input) : _clipboardHandleCanvasPdfInput(input, captured);
-  if (kind === "audio") return options.handleAudioInput ? options.handleAudioInput(input) : _clipboardHandleCanvasAudioInput(input, captured);
   if (input) {
-    if (options.handleImageInput) return options.handleImageInput(input);
-    if (options.handleImageBlob) {
+    const handler = kind === "pdf" ? options.handlePdfInput : kind === "audio" ? options.handleAudioInput : options.handleImageInput;
+    if (handler) return handler(input);
+    if (kind === "media" && options.handleImageBlob) {
       const blob = await require("../storage")._clipboardResolveImageInputBlob(input);
       if (!blob) return false;
       return options.handleImageBlob(blob);
     }
-    return options.mediaOnly ? _clipboardHandleImageInput(input, captured) : _clipboardHandleImageInputWithTextFallback(input, captured);
+    return _clipboardApplySceneInput(selected, captured);
   }
   if (options.mediaOnly) {
     if (options.notifyNoImage) ui.notifications.warn(items?.length
@@ -150,7 +165,7 @@ async function _clipboardReadAndPasteClipboardContent(options = {}) {
   const textInput = await _clipboardExtractTextInput(result.textItems);
   if (textInput) {
     if (options.handleTextInput) return options.handleTextInput(textInput);
-    return _clipboardHandleTextInput(textInput, captured);
+    return runCoreAction("canvas", "text", () => _clipboardHandleTextInput(textInput, captured));
   }
 
   if (options.notifyNoContent) {
@@ -259,7 +274,7 @@ async function _clipboardOpenUploadPicker() {
     selectedMessage: "Selected a media, PDF, or audio file from the upload picker",
     handler: file => {
       if (_clipboardIsPdfBlob(file, {filename: file?.name, mimeType: file?.type})) {
-        return _clipboardHandleCanvasPdfInput({blob: file}, {context});
+        return runCoreAction("canvas", "pdf", () => _clipboardHandleCanvasPdfInput({blob: file}, {context}));
       }
 
       if (_clipboardIsAudioBlob(file, {
@@ -267,10 +282,10 @@ async function _clipboardOpenUploadPicker() {
         mimeType: file?.type,
         explicitAudioContext: canvas?.activeLayer === canvas?.sounds,
       })) {
-        return _clipboardHandleCanvasAudioInput({blob: file}, {context});
+        return runCoreAction("canvas", "audio", () => _clipboardHandleCanvasAudioInput({blob: file}, {context}));
       }
 
-      return _clipboardHandleImageBlob(file, {context});
+      return runCoreAction("canvas", _clipboardVisualKind({blob: file}), () => _clipboardHandleImageBlob(file, {context}));
     },
   });
 }
@@ -324,6 +339,8 @@ function _clipboardHandleSceneUploadAction() {
 }
 
 module.exports = {
+  _clipboardVisualKind,
+  _clipboardApplySceneInput,
   _clipboardReadSceneInput,
   _clipboardReadAndPasteImage,
   _clipboardReadAndPasteClipboardContent,

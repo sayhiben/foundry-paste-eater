@@ -1,3 +1,4 @@
+const {runCoreAction} = require("../integrations");
 const {allowTransfer} = require("../storage/budgets");
 const {svgMode} = require("../storage/svg");
 const {_clipboardGetFileExtension} = require("../media");
@@ -142,7 +143,10 @@ function openDraft(button, {title, destination, action, name, current, kinds, sa
       return false;
     };
     try {
-      await _clipboardExecutePasteWorkflow(submit, {respectCopiedObjects: false, privateChat: true, notifyError: false});
+      await _clipboardExecutePasteWorkflow(() => runCoreAction("directory",
+        draft.file?.kind || "text", submit, draft.name + "\n" + draft.text), {
+        respectCopiedObjects: false, privateChat: true, notifyError: false,
+      });
     } finally {
       dialog.close();
     }

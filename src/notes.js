@@ -5,6 +5,7 @@ const {
   CLIPBOARD_IMAGE_TEXT_NOTE_JOURNAL_PREFIX,
   CLIPBOARD_IMAGE_TEXT_NOTE_PAGE_NAME,
 } = require("./constants");
+const {recordCreated} = require("./paste/created-documents");
 const {_clipboardLog} = require("./diagnostics");
 const {_clipboardCaptureCanvasOwner, _clipboardIsCurrentCanvasContext} = require("./canvas/ownership");
 const {
@@ -18,16 +19,19 @@ const {
   _clipboardGetDefaultNoteIcon,
 } = require("./text");
 
+function createdJournal(entry) {
+  const page = entry?.pages?.contents?.[0] || null;
+  recordCreated([entry, page]);
+  return {entry, page};
+}
+
 async function _clipboardCreateTextJournalEntry(text, name) {
   const journalEntry = await foundry.documents.JournalEntry.create({
     name: name || `${CLIPBOARD_IMAGE_TEXT_NOTE_JOURNAL_PREFIX}: ${_clipboardGetTextPreview(text)}`,
     pages: [_clipboardCreateTextPageData(text, _clipboardGetTextPreview(text))],
   });
 
-  return {
-    entry: journalEntry,
-    page: journalEntry?.pages?.contents?.[0] || null,
-  };
+  return createdJournal(journalEntry);
 }
 
 function _clipboardGetDocumentOwnershipLevel(level, fallback) {
@@ -112,10 +116,7 @@ async function _clipboardCreatePdfJournalEntry({src, name = "Pasted PDF", previe
     pages: [_clipboardCreatePdfPageData({src, name, previewSrc, external})],
   });
 
-  return {
-    entry: journalEntry,
-    page: journalEntry?.pages?.contents?.[0] || null,
-  };
+  return createdJournal(journalEntry);
 }
 
 function _clipboardCreatePdfSceneNoteData({entryId, pageId, position, text, previewSrc = ""}) {
@@ -154,7 +155,7 @@ async function _clipboardWritePdfPage(document, link, pdfData, name, writtenPage
       const [page] = await entry.createEmbeddedDocuments("JournalEntryPage", [
         _clipboardCreatePdfPageData({...pdfData, name}),
       ]);
-      target = {entry, page};
+      target = {entry, page: recordCreated(page)};
     } else {
       target = await _clipboardCreatePdfJournalEntry({...pdfData, name});
     }
@@ -185,6 +186,7 @@ async function _clipboardAttachPlaceablePdf(document, pdfData, writtenPages, bef
   ]);
   beforePin(target);
   if (!pin?.id) throw new Error("The linked handout needs a scene Note.");
+  recordCreated(pin);
   await document.setFlag(CLIPBOARD_IMAGE_MODULE_ID, CLIPBOARD_IMAGE_TEXT_NOTE_FLAG, {
     entryId: entry.id, pageId, noteId: pin.id,
   });
@@ -234,7 +236,7 @@ async function _clipboardWriteTextPage(document, link, text, name, writtenPages)
     const [created] = await entry.createEmbeddedDocuments("JournalEntryPage", [
       _clipboardCreateTextPageData(text, CLIPBOARD_IMAGE_TEXT_NOTE_PAGE_NAME),
     ]);
-    target = {entry, page: created};
+    target = {entry, page: recordCreated(created)};
   } else {
     target = await _clipboardCreateTextJournalEntry(text, name);
   }
@@ -287,7 +289,7 @@ async function _clipboardEnsurePlaceableTextNote(document, text, fallbackPositio
         text: label,
       }),
     ]);
-    note = createdNotes[0];
+    note = recordCreated(createdNotes[0]);
   }
 
   await document.setFlag(CLIPBOARD_IMAGE_MODULE_ID, CLIPBOARD_IMAGE_TEXT_NOTE_FLAG, {
@@ -364,7 +366,7 @@ async function _clipboardCreateStandaloneTextNote(text, context) {
   if (!_clipboardIsCurrentCanvasContext(context, {checkSelection: false})) {
     throw new Error("The Journal was created, but the Scene or Level changed before the Note could be saved.");
   }
-  await canvas.scene.createEmbeddedDocuments("Note", [
+  const notes = await canvas.scene.createEmbeddedDocuments("Note", [
     _clipboardCreateSceneNoteData({
       entryId: entry.id,
       pageId: page.id,
@@ -372,6 +374,7 @@ async function _clipboardCreateStandaloneTextNote(text, context) {
       text: preview,
     }),
   ]);
+  recordCreated(notes);
 
   _clipboardLog("info", "Created standalone text note", {
     entryId: entry.id,
@@ -393,7 +396,7 @@ async function _clipboardCreateStandalonePdfNote(pdfData, context) {
   if (!_clipboardIsCurrentCanvasContext(context, {checkSelection: false})) {
     throw new Error("The Journal was created, but the Scene or Level changed before the Note could be saved.");
   }
-  await canvas.scene.createEmbeddedDocuments("Note", [
+  const notes = await canvas.scene.createEmbeddedDocuments("Note", [
     _clipboardCreatePdfSceneNoteData({
       entryId: entry.id,
       pageId: page.id,
@@ -402,6 +405,7 @@ async function _clipboardCreateStandalonePdfNote(pdfData, context) {
       previewSrc: pdfData.previewSrc,
     }),
   ]);
+  recordCreated(notes);
 
   _clipboardLog("info", "Created standalone PDF note", {
     entryId: entry.id,

@@ -11,14 +11,14 @@ const {
   _clipboardDescribeAttemptedMediaContent,
   _clipboardAnnotateWorkflowError,
 } = require("./helpers");
-const {_clipboardRunChatWorkflow} = require("./chat-audience");
-const {_clipboardOpenChatUploadPicker} = require("./scene-tools");
+const {runChatAction, _clipboardRunChatWorkflow} = require("./chat-audience");
+const {_clipboardVisualKind, _clipboardOpenChatUploadPicker} = require("./scene-tools");
 
 async function _clipboardHandleChatImageBlob(blob, audience, check) {
   if (!blob) return false;
   if (!_clipboardCanUseChatMedia()) return false;
   try {
-    return await _clipboardPostChatImage(blob, audience, check);
+    return await runChatAction(audience, _clipboardVisualKind({blob}), () => _clipboardPostChatImage(blob, audience, check));
   } catch (error) {
     throw _clipboardAnnotateWorkflowError(error, {
       clipboardContentSummary: _clipboardDescribeAttemptedMediaContent({blob}),

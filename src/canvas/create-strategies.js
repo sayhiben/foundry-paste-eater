@@ -1,3 +1,4 @@
+const {recordCreated} = require("../paste/created-documents");
 const {_clipboardLog} = require("../diagnostics");
 const {
   _clipboardGetTileVideoData,
@@ -113,7 +114,7 @@ async function _clipboardCreatePastedTokenActorWithType({path, mediaKind, width,
     height,
   });
 
-  return actor;
+  return recordCreated(actor);
 }
 
 async function _clipboardResolvePastedTokenCreationChoice() {

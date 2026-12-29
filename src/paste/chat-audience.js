@@ -1,5 +1,6 @@
 const {_clipboardEscapeHtml, _clipboardLog} = require("../diagnostics");
 const {_clipboardGetChatRootFromTarget, _clipboardReadDataTransferText} = require("../clipboard");
+const {runCoreAction} = require("../integrations");
 const {_clipboardExecutePasteWorkflow} = require("./workflow-runner");
 
 // Paste routing and draft protection must agree on one composer. ProseMirror's
@@ -125,6 +126,16 @@ async function _clipboardConfirmPrivateChat(draft, action) {
   return action({whisper});
 }
 
+// Only empty, public composer gestures may notify integrations. Use the
+// captured audience identity, not a later read of the world's message mode.
+const publicPastes = new WeakMap();
+
+function runChatAction(audience, kind, workflow) {
+  const current = publicPastes.get(audience);
+  if (!current?.()) return workflow();
+  return runCoreAction("chat", kind, workflow);
+}
+
 function _clipboardRunChatWorkflow(target, action, event) {
   const draft = _clipboardGetChatDraft(target);
   if (draft !== "" && !event?.clipboardData?.files?.length && _clipboardReadDataTransferText(event?.clipboardData, "text/plain")) {
@@ -138,15 +149,22 @@ function _clipboardRunChatWorkflow(target, action, event) {
     return false;
   }
   const audience = draft ? undefined : _clipboardGetChatAudience();
+  const privateChat = Boolean(draft) || _clipboardIsPrivateChatAudience(audience);
+  if (!privateChat) {
+    const {editor} = _clipboardResolveChatComposer(target);
+    if (editor) publicPastes.set(audience, () => editor.isConnected &&
+      _clipboardResolveChatComposer(target).editor === editor && _clipboardGetChatDraft(target) === "");
+  }
   return _clipboardExecutePasteWorkflow(() => draft
     ? _clipboardConfirmPrivateChat(draft, action)
     : action(audience), {
     respectCopiedObjects: false,
-    privateChat: Boolean(draft) || _clipboardIsPrivateChatAudience(audience),
+    privateChat,
   });
 }
 
 module.exports = {
+  runChatAction,
   _clipboardResolveChatComposer,
   _clipboardGetChatDraft,
   _clipboardGetChatAudience,
