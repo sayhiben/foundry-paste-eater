@@ -4,6 +4,12 @@
 
 **Baseline on 28 December 2026.** Windows host, Foundry VTT 14.371, Universal Tabletop 1.2.1, GM account, local build of Paste Eater 1.4.2. Record newer results alongside their versions. Count a native check only for the exact producer, gesture, target, role and device tested. Keep failures and blocked cases visible. A blank platform history means pending.
 
+## Map and sprite resizing · ADM04, SC01 and CA09
+
+**28 December 2026 · Windows · browser-only.** With stubbed settings and permissions, Chrome 159.0.8154.113, Firefox 146.0.1 and Windows WebKit 26.0 ran the #46 optimizer on generated PNGs. Each reopened a 16 px sprite at 32 px with three exact colors including transparency. One blue source pixel occupied the expected 2 × 2 block. Bicubic enlargement of the same image gave nine colors. A requested 3× enlargement stopped at the configured 2× cap.
+
+The synthetic 32 × 16 grid map shrank from 4,096 × 2,048 to 2,048 × 1,024 at 64 px per square. A four-pixel-wide line became two dark pixels at positions 64 and 65, with white at 63 and 66. A 32-byte output cap stopped the same conversion. These are in-memory browser results. They do not establish readability of individual labels, Foundry placement, real device gestures or storage behavior.
+
 ## Local image processing · ADM03, AR10 and AR02
 
 **28 December 2026 · Windows · browser-only.** Playwright ran the #45 source helpers with stubbed permissions and settings. Generated 4,000 × 3,000 PNGs had a transparent corner and a noisy band. Each avatar and portrait reopened as WebP at 512 × 384 and 1,024 × 768 respectively. Transparent and opaque samples measured alpha 0 and 255. Adding a required credit produced PNG. The separate icon probe used a smaller source because the 10 MB fixture exceeded the 8 MiB icon limit and was refused as intended.

@@ -23,12 +23,18 @@ describe("ADM03 AR10 AR02 CA07 CT09 JO05 local image optimization", () => {
     const source = {width, height, close: vi.fn()};
     const verified = {close: vi.fn()};
     const context = {
-      drawImage: vi.fn(),
+      drawImage: vi.fn(function() { return this.imageSmoothingEnabled; }),
+      createImageData: vi.fn((w, h) => ({width: w, height: h, data: new Uint8ClampedArray(w * h * 4)})),
+      putImageData: vi.fn(),
       getImageData: vi.fn(() => ({data: [100, 120, 10, transparent ? 0 : 255]})),
     };
     const decode = vi.fn(async (_file, options) => options ? source : verified);
     vi.stubGlobal("createImageBitmap", decode);
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context);
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function() {
+      return {...context, canvas: this,
+        set imageSmoothingQuality(level) { context.imageSmoothingQuality = level; },
+      };
+    });
     const encoder = vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(function(done) {
       Object.assign(verified, {width: this.width, height: this.height});
       done(new Blob([png], {type: "image/png"}));
@@ -161,6 +167,75 @@ describe("ADM03 AR10 AR02 CA07 CT09 JO05 local image optimization", () => {
     opt({stored: png.length - 1});
     await expect(optimizeImage(original(), imageProfiles[0])).rejects.toThrow("quality");
     expect(encoder).toHaveBeenCalledTimes(4);
+  });
+
+  describe("ADM04 SC01 SC03 CA04 grid and sprite rules", () => {
+    const sprite = {mode: "optimize", scale: "up", maxScale: 2, pixelArt: true, minWidth: 32};
+
+    it("resolves portrait, panorama, pixel-count and no-scaling bounds", () => {
+      expect(imageSizes(6000, 3000, {edge: 4096})[0]).toEqual([4096, 2048]);
+      expect(imageSizes(3000, 6000, {pixels: 8000000})[0]).toEqual([2000, 4000]);
+      expect(imageSizes(800, 400, {scale: "none"})).toEqual([[800, 400]]);
+      expect(imageSizes(16, 16, {...sprite, minWidth: 20})).toEqual([[32, 32]]);
+      expect(imageSizes(16, 16, {...sprite, pixelArt: false, minWidth: 20})).toEqual([[20, 20]]);
+      expect(imageSizes(16, 16, {...sprite, minWidth: 8})).toEqual([[16, 16]]);
+      expect(imageSizes(16, 16, {...sprite, scale: "both"})).toEqual([[32, 32]]);
+    });
+
+    it.each([
+      {minWidth: 32}, {minWidth: 32, maxScale: 2}, {minWidth: 32, scale: "up"},
+      {...sprite, mode: "retain"}, {...sprite, minWidth: 33}, {...sprite, minWidth: 48},
+      {...sprite, edge: 31}, {...sprite, pixels: 1023}, {scale: "up", edge: 8}, {pixelArt: true, edge: 8},
+    ])("does not weaken a conflicting size or direction restriction %j", rule => {
+      expect(() => imageSizes(16, 16, rule)).toThrow("scale");
+    });
+
+    it("requires both grid extents and rejects a map whose grid or labels would become too small", async () => {
+      const {gridBounds} = require("../../src/storage/optimize");
+      const rule = {minGrid: 64, minHeight: 1200, edge: 2048};
+      const grid = {columns: 32, rows: 16.1};
+      const resolved = gridBounds(rule, grid);
+      expect(resolved).toMatchObject({minWidth: 2048, minHeight: 1200});
+      expect(imageSizes(8192, 4800, resolved)).toEqual([[2048, 1200]]);
+      expect(() => imageSizes(8192, 4096, resolved)).toThrow("legibility");
+      expect(() => gridBounds(rule, {columns: 10})).toThrow("grid");
+      await expect(optimizeImage(original(), {minGrid: 10})).rejects.toThrow("grid");
+      const {encoder} = mockCanvas({width: 1600, height: 900});
+      await expect(optimizeImage(original(), rule, {grid})).rejects.toThrow("scale");
+      expect(encoder).not.toHaveBeenCalled();
+    });
+
+    it("uses nearest-neighbor integer enlargement and a verified PNG for pixel art", async () => {
+      const {source, context, encoder} = mockCanvas({width: 16, height: 16});
+      const result = await optimizeImage(original(), {...sprite, codecs: ["webp", "png"]});
+      expect(context.drawImage).toHaveBeenCalledWith(source, 0, 0, 32, 32);
+      expect(context.drawImage.mock.results[0].value).toBe(false);
+      expect(encoder).toHaveBeenCalledOnce();
+      expect(result.type).toBe("image/png");
+    });
+
+    it("does not accept a supposedly lossless image with changed color samples", async () => {
+      const {context} = mockCanvas({width: 16, height: 16, transparent: false});
+      context.getImageData.mockReturnValueOnce({data: [128, 120, 10, 255]});
+      await expect(optimizeImage(original(), {...sprite, pixelArt: false, lossless: true, minWidth: 16,
+        stripMetadata: true})).rejects.toThrow("quality");
+    });
+
+    it("performs bounded bicubic enlargement using premultiplied colors", async () => {
+      const {enlargeBicubic} = require("../../src/storage/enlarge");
+      const controller = new AbortController();
+      const colors = [255, 0, 0, 255, 0, 0, 255, 0];
+      const output = {width: 4, height: 65, data: new Uint8ClampedArray(4 * 65 * 4)};
+      await enlargeBicubic(colors, 2, 1, output, controller.signal);
+      const row = [255, 0, 0, 255, 255, 0, 0, 203, 255, 0, 0, 52, 0, 0, 0, 0];
+      expect(Array.from(output.data.slice(0, 16))).toEqual(row);
+      expect(Array.from(output.data.slice(-16))).toEqual(row);
+      controller.abort();
+      await expect(enlargeBicubic(colors, 2, 1, output, controller.signal)).rejects.toThrow();
+      const {context} = mockCanvas({width: 1, height: 1, transparent: false});
+      await optimizeImage(original(), {scale: "up", maxScale: 2, minHeight: 2});
+      expect(context.putImageData).toHaveBeenCalledWith(expect.objectContaining({width: 2, height: 2}), 0, 0);
+    });
   });
 
   it("stops on browser failure or cancellation and releases the decoder", async () => {
