@@ -56,7 +56,9 @@ const {
 const {_clipboardGetMediaKind} = require("../media");
 const {_clipboardHandleChatImageInputWithTextFallback, _clipboardWithChatUrlFallback, _clipboardChooseChatFile} = require("./chat");
 const {registry, runCoreAction} = require("../integrations");
-const {dispatchPaste, sheetPaste, mapFiles, onMapDrag, planCanvasFiles} = require("../paste/pipeline");
+const {quickInsertOwnsPaste} = require("../integrations/adapters/quick-insert");
+const {systemReceiver} = require("../integrations/systems/receivers");
+const {dispatchPaste, sheetPaste, systemPaste, mapFiles, onMapDrag, planCanvasFiles} = require("../paste/pipeline");
 const {_clipboardTransferChoices, _clipboardChooseFile} = require("../paste/file-choice");
 const {resolveFilePicker, pastePickerFile} = require("./file-picker");
 const {documentSelector, pasteDocumentReference} = require("./document-references");
@@ -140,8 +142,10 @@ function _clipboardResolvePasteTarget(event) {
   if (!_clipboardIsAvailableTarget(target) || COMPOSING_CONTROLS.has(target)) return null;
   const selector = documentSelector(target);
   const typedSelect = selector && target.matches("select") ? target : null;
-  if ((typedSelect ? target.parentElement : target)?.closest(NATIVE_CONTROLS) ||
-      path.some(node => node !== typedSelect && node?.matches?.(NATIVE_CONTROLS))) return null;
+  const receiver = systemReceiver(target);
+  const control = receiver?.directory ? target : typedSelect;
+  if ((control ? target.parentElement : target)?.closest(NATIVE_CONTROLS) ||
+      path.some(node => node !== control && node?.matches?.(NATIVE_CONTROLS))) return null;
   const modals = Array.from(owner.querySelectorAll('dialog[open], [aria-modal="true"]:not(dialog)'))
     .filter(_clipboardIsAvailableTarget);
   // Native top-layer dialogs take precedence over ordinary app overlays.
@@ -173,6 +177,7 @@ function _clipboardResolvePasteTarget(event) {
       target !== _clipboardGetGameRoot() && require("./target-registry").candidates(target).length) {
     return {target, registered: true};
   }
+  if (receiver) return receiver;
   if (_clipboardIsEditableTarget(target)) return null;
   if (owner === document && target === _clipboardGetGameRoot()) return {target, isCanvasTarget: true};
   const panel = target.closest(PLAYLIST_ROOT);
@@ -348,6 +353,7 @@ function _clipboardOnPaste(event) {
     return;
   }
 
+  if (quickInsertOwnsPaste(event)) return;
   const owner = _clipboardResolvePasteTarget(event);
   if (!owner) return;
   if (owner.selector) return pasteDocumentReference(event, owner.selector);
@@ -360,6 +366,12 @@ function _clipboardOnPaste(event) {
   if (isCanvasTarget && !_clipboardCanHandleCanvasGesture("unknown")) return;
   if (require("../paste/personal-excerpt").hasPersonalTransfer(event.clipboardData)) return;
   if (!require("../storage/budgets").allowTransfer(event.clipboardData)) return;
+  // An import filename can identify a private character. Keep the transfer
+  // out of ordinary file diagnostics, including on cancellation.
+  if (owner.surface) {
+    if (require("../storage/link-policy").protectedTransferLink(event.clipboardData)) return;
+    return systemPaste(event, owner, pasteModifiers.get(target.ownerDocument) || event);
+  }
   if (require("../paste/captions").handleSidecar(event, owner)) return;
   if (owner.registered) return require("./target-files").pasteRegisteredFile(event, target);
   const isEditableTarget = _clipboardIsEditableTarget(target);

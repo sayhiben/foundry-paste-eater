@@ -1182,7 +1182,9 @@ async function stabilizeFoundryUiState(page) {
   await releaseAllControlledPlaceables(page);
   await clearActiveLayerClipboardObjects(page, "Token");
   await clearActiveLayerClipboardObjects(page, "Tile");
-  await clearCanvasMousePosition(page);
+  // Foundry 14 reads mousePosition.x/y on every move during a reload.
+  // Keep a real point outside the scene until a test picks a destination.
+  await setCanvasMousePosition(page, {x: -1, y: -1});
   await page.evaluate(() => {
     document.getElementById("foundry-paste-eater-scene-paste-prompt")?.remove?.();
     document.activeElement?.blur?.();

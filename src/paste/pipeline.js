@@ -1,6 +1,7 @@
 const {registry, coreAction} = require("../integrations");
 const {withDialogFocus} = require("../ui/dialog-focus");
 const {warn} = require("../integrations/registry");
+const {systemInput} = require("../integrations/systems/structured");
 const {gestureUploads} = require("../storage/gesture-uploads");
 const {collectCreatedDocuments} = require("./created-documents");
 const {_clipboardExecutePasteWorkflow, _clipboardHasPasteConflict, _clipboardTokenizerOpen} = require("./workflow-runner");
@@ -30,11 +31,11 @@ function coreLabel(kind, context) {
     : "Create " + context.createDocumentName;
 }
 
-function snapshot(event, owner, context, kind, files, modifiers) {
+function snapshot(event, owner, context, kind, files, modifiers, text) {
   const {target: activeElement, app: activeWindow = null, doc: activeDocument = null} = owner;
   const board = owner.isCanvasTarget;
   const metadata = Object.freeze({
-    target: board ? "canvas" : "sheet", kind, activeElement, activeWindow, activeDocument,
+    target: board ? "canvas" : owner.directory ? "directory" : "sheet", kind, activeElement, activeWindow, activeDocument,
     modifiers: Object.freeze({
       shift: Boolean(modifiers.shiftKey), alt: Boolean(modifiers.altKey),
       ctrlOrMeta: Boolean(modifiers.ctrlKey || modifiers.metaKey),
@@ -51,9 +52,15 @@ function snapshot(event, owner, context, kind, files, modifiers) {
   // A native transfer may already be inaccessible after the listener returns.
   // Pass text only with a text claim. Never disclose alternate file representations.
   const transfer = event.clipboardData || event.dataTransfer;
+  let surface = owner.surface;
+  if (board && ["text", "json"].includes(kind) && !context.replacementTarget &&
+      !metadata.controlledTokens.length && !metadata.controlledTiles.length &&
+      !_clipboardGetControlledSceneNoteDocuments().length &&
+      systemInput(transfer, transferFiles(transfer), false, text)?.kind === kind) surface = "empty";
   const internal = Object.freeze({...metadata, rawEvent: event, files: Object.freeze(files),
-    text: _clipboardReadDataTransferText(transfer, "text/plain") || null,
-    html: _clipboardReadDataTransferText(transfer, "text/html") || null});
+    surface, receiverId: owner.receiverId, folder: owner.folder,
+    text: (text === undefined ? _clipboardReadDataTransferText(transfer, "text/plain") : text) || null,
+    html: surface ? null : _clipboardReadDataTransferText(transfer, "text/html") || null});
   return {metadata, internal};
 }
 
@@ -133,6 +140,7 @@ async function choose(actions, element) {
 async function executeAdapter(action, plan) {
   const {entry} = action;
   const {metadata, internal, current} = plan;
+  const structured = entry.builtIn && entry.identity.systems.length > 0 && ["text", "json"].includes(metadata.kind);
   const valid = () => registry.active(entry) && current();
   const uploads = gestureUploads(internal.files, entry.subfolders, valid);
   try {
@@ -140,8 +148,10 @@ async function executeAdapter(action, plan) {
     const ctx = Object.freeze({
       ...metadata, files: internal.files,
       text: internal.files.length ? null : internal.text, html: internal.files.length ? null : internal.html,
-      ...(entry.builtIn && {rawEvent: internal.rawEvent}),
-      ensureUploaded: uploads.ensureUploaded, isCurrent: valid,
+      ...(entry.builtIn && !structured && {rawEvent: internal.rawEvent}),
+      ...(structured ? {surface: internal.surface, folder: internal.folder ?? null, html: null} :
+        {ensureUploaded: uploads.ensureUploaded}),
+      isCurrent: valid,
     });
     uploads.start();
     const {documents, result} = await collectCreatedDocuments(() => action.execute(ctx));
@@ -157,21 +167,28 @@ async function executeAdapter(action, plan) {
   }
 }
 
-function targetCheck(owner, context, kind, drop = false) {
+function targetCheck(owner, context, kind, drop = false, systemOnly = false) {
   const user = game.user;
+  const {id, version} = game.system || {};
+  const scene = globalThis.canvas?.scene;
+  const level = globalThis.canvas?.level;
   const element = owner.target;
   const originalDocument = element.ownerDocument;
   let checkJournal;
   return () => {
     try {
-      if (game.user !== user || element.ownerDocument !== originalDocument || _clipboardTokenizerOpen()) return false;
+      if (game.user !== user || game.system?.id !== id || game.system?.version !== version ||
+          element.ownerDocument !== originalDocument || _clipboardTokenizerOpen()) return false;
       // Reuse the native ownership rules after dialogs and as uploads progress.
       // The original event is already consumed and its composed path may be gone.
       const live = require("../ui/paste-events")._clipboardResolvePasteTarget({target: element});
+      if (owner.surface) return live === owner && globalThis.canvas?.scene === scene && globalThis.canvas?.level === level;
       if (live?.target !== element || live.app !== owner.app || live.doc !== owner.doc ||
           live.isCanvasTarget !== owner.isCanvasTarget) return false;
       if (owner.isCanvasTarget && ["text", "html", "json", "pdf"].includes(kind)) {
-        checkJournal ??= journalGuard(context, kind === "pdf");
+        // An empty-canvas system action checks its own destination. Journal
+        // and Note creation permissions belong to the separate core choice.
+        checkJournal ??= systemOnly ? () => {} : journalGuard(context, kind === "pdf");
       }
       return eligible(owner, context, kind, checkJournal, drop);
     } catch {
@@ -211,8 +228,9 @@ function planCanvasFiles(event, owner, context, choices, modifiers) {
 function dispatchPaste(event, owner, context, kind, input, workflow, modifiers) {
   if (event.defaultPrevented || event.cancelable === false || registry.inspecting ||
       _clipboardHasPasteConflict({respectCopiedObjects: owner.isCanvasTarget === true})) return;
-  if (kind === "text" && registry.entries.size && !input.url) {
-    const text = _clipboardReadDataTransferText(event.clipboardData, "text/plain");
+  let text = owner.surface ? input.text ?? null : undefined;
+  if (!owner.surface && kind === "text" && registry.entries.size && !input.url) {
+    text = _clipboardReadDataTransferText(event.clipboardData, "text/plain");
     if (!text && _clipboardReadDataTransferText(event.clipboardData, "text/html")) kind = "html";
     else if (text.length <= 65536 && /^\s*[[{]/.test(text)) {
       try {
@@ -227,13 +245,20 @@ function dispatchPaste(event, owner, context, kind, input, workflow, modifiers) 
   let plan;
   let candidates = [];
   // A link stays with core's own fetch, privacy, draft and text fallback rules.
-  if (registry.entries.size && !input.url && current()) {
+  let includeCore = Boolean(core);
+  if (registry.entries.size && !input.url) {
     const files = input.files || (input.blob ? [input.blob] : []);
-    plan = {...snapshot(event, owner, context, kind, files, modifiers), current};
-    candidates = registry.inspect(plan.metadata, plan.internal);
-    if (!candidates) return;
+    const eligibleForCore = current();
+    const alternate = !eligibleForCore && owner.isCanvasTarget && ["text", "json"].includes(kind) &&
+      !context.replacementTarget && targetCheck(owner, context, kind, false, true);
+    if (eligibleForCore || (alternate && alternate())) {
+      plan = {...snapshot(event, owner, context, kind, files, modifiers, text), current: alternate || current};
+      candidates = registry.inspect(plan.metadata, plan.internal, {systemsOnly: Boolean(owner.surface || alternate)});
+      if (!candidates) return;
+      if (alternate && candidates.length) includeCore = false;
+    }
   }
-  if (core) candidates.push(core);
+  if (includeCore) candidates.push(core);
   if (!candidates.length) return;
   event.preventDefault();
   event.stopPropagation();
@@ -253,6 +278,12 @@ function transferFiles(data) {
   const items = Array.from(data?.items || []).filter(item => item.kind === "file");
   const files = Array.from(data?.files || []);
   return items.length > files.length ? items.map(_clipboardGetTransferFile) : files;
+}
+
+function systemPaste(event, owner, modifiers) {
+  const data = event.clipboardData;
+  const input = systemInput(data, transferFiles(data), owner.surface !== "editor");
+  if (input) return dispatchPaste(event, owner, null, input.kind, input, null, modifiers);
 }
 
 function sheetPaste(event, owner, modifiers) {
@@ -292,4 +323,4 @@ function onMapDrag(event) {
   return dispatchPaste(event, {target: root, isCanvasTarget: true}, _clipboardResolvePasteContext(), "uvtt", {files}, null, event);
 }
 
-module.exports = {dispatchPaste, planCanvasFiles, sheetPaste, mapFiles, onMapDrag};
+module.exports = {dispatchPaste, planCanvasFiles, sheetPaste, systemPaste, mapFiles, onMapDrag};

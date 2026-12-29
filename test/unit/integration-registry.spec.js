@@ -23,6 +23,204 @@ describe("EX01 EX03 FILE03 • integration registry", () => {
     for (const id of ["paint", "second", "third"]) game.modules.set(id, {active: true});
   });
 
+  it("freezes the package allowlist and matches exact system and companion IDs independently", () => {
+    const {identity, matchesEnvironment} = require("../../src/integrations/registry");
+    const systems = ["CoC7", "test-fork"];
+    const declaration = {id: "system:import", systemId: systems, moduleId: "paint"};
+    const gate = identity(declaration, true);
+    systems.push("coc7");
+    declaration.moduleId = "second";
+    expect(Object.isFrozen(gate)).toBe(true);
+    expect(Object.isFrozen(gate.systems)).toBe(true);
+    expect(matchesEnvironment(gate, {})).toBe(false);
+    expect(matchesEnvironment(gate, {modules: game.modules})).toBe(false);
+    expect(matchesEnvironment(gate, {system: {id: "CoC7"}})).toBe(false);
+    for (const id of ["CoC7", "test-fork", "coc7", "other"]) {
+      game.system.id = id;
+      expect(matchesEnvironment(gate, game)).toBe(["CoC7", "test-fork"].includes(id));
+    }
+    game.system.id = "CoC7";
+    game.modules.get("paint").active = false;
+    expect(matchesEnvironment(gate, game)).toBe(false);
+    expect(matchesEnvironment(identity({id: "system:core", systemId: "CoC7"}, true), game)).toBe(true);
+    expect(identity({moduleId: "paint"})).toEqual({id: "module:paint", moduleId: "paint", systems: []});
+  });
+
+  it("rejects invalid gates, forged IDs and public or bundled takeover before replacing an entry", () => {
+    const original = adapter("paint");
+    registry.register(original);
+    for (const invalid of [
+      {id: ""}, {id: "paint"}, {id: "module:second"}, {id: "system:paint", builtIn: true},
+      {id: "module:paint", systemId: null}, {systemId: "game"},
+      {id: "system:paint", systemId: "game", moduleId: undefined},
+    ]) expect(() => registry.register({...original, ...invalid})).toThrow(TypeError);
+    expect(() => registry.register(original, true)).toThrow(TypeError);
+    expect(registry.scoped(scope)[0].adapter).toBe(original);
+
+    const bundled = adapter("second");
+    registry.register(bundled, true);
+    expect(() => registry.register(bundled)).toThrow(TypeError);
+    expect(registry.scoped(scope)[1].adapter).toBe(bundled);
+    const system = adapter(undefined, {id: "system:mapper"});
+    for (const systemId of [undefined, null, "", [], ["a", ""], ["a", 1], new Array(1), "a/b", "a".repeat(101)]) {
+      expect(() => registry.register({...system, systemId}, true)).toThrow(TypeError);
+    }
+    expect(() => registry.register({...system, systemId: "game", id: "other:mapper"}, true)).toThrow(TypeError);
+  });
+
+  it("keeps all hooks silent on a mismatch and catches up a delayed two-gate adapter once", async () => {
+    const hooks = {
+      onInit: vi.fn(), onReady: vi.fn(), isAvailable: vi.fn(() => false),
+      shouldYield: vi.fn(), resolveActions: vi.fn(() => [action()]), onDocumentsCreated: vi.fn(),
+    };
+    registry.register(adapter("paint", {id: "system:example", systemId: "Example", ...hooks}), true);
+    const internal = {surface: "empty"};
+    const docs = [{uuid: "Tile.1"}];
+    registry.initAll();
+    registry.readyAll();
+    for (const [id, active] of [[undefined, true], ["example", true], ["Example", false]]) {
+      game.system.id = id;
+      game.modules.get("paint").active = active;
+      expect(registry.scoped(scope)).toEqual([]);
+      expect(registry.shouldYield(scope, internal)).toBe(false);
+      expect(registry.inspect(scope, internal)).toEqual([]);
+      await registry.notifyDocumentsCreated(docs, scope);
+      for (const hook of Object.values(hooks)) expect(hook).not.toHaveBeenCalled();
+    }
+    game.modules.get("paint").active = true;
+    expect(registry.inspect(scope, internal)).toEqual([]);
+    expect(hooks.onInit).toHaveBeenCalledOnce();
+    expect(hooks.onReady).not.toHaveBeenCalled();
+    hooks.isAvailable.mockReturnValue(true);
+    expect(registry.inspect(scope, internal)).toHaveLength(1);
+    await registry.notifyDocumentsCreated(docs, scope);
+    expect(hooks.onInit).toHaveBeenCalledOnce();
+    expect(hooks.onReady).toHaveBeenCalledOnce();
+    expect(hooks.onReady).toHaveBeenCalledBefore(hooks.shouldYield);
+    expect(hooks.onDocumentsCreated).toHaveBeenCalledExactlyOnceWith(docs, scope);
+  });
+
+  it("keeps a standalone system action when its optional companion is absent and rechecks each observer", async () => {
+    game.system.id = "example";
+    const optional = vi.fn(() => [action({id: "example:companion"})]);
+    const observe = vi.fn();
+    const internal = {surface: "empty"};
+    const system = {systemId: "example", id: "system:example"};
+    registry.register(adapter(undefined, {
+      ...system,
+      resolveActions: () => game.modules.get("optional")?.active ? optional() : [action({id: "example:standalone"})],
+      async onDocumentsCreated() {
+        await Promise.resolve();
+        game.system.id = "other";
+      },
+    }), true);
+    registry.register(adapter(undefined, {...system, id: "system:observer", onDocumentsCreated: observe}), true);
+    const tag = vi.fn();
+    registry.register(adapter("paint", {onDocumentsCreated: tag}));
+    expect(registry.inspect(scope, internal).map(a => a.id)).toEqual(["example:standalone"]);
+    expect(optional).not.toHaveBeenCalled();
+    game.modules.set("optional", {active: true});
+    expect(registry.inspect(scope, internal).map(a => a.id)).toEqual(["example:companion"]);
+    const docs = [{uuid: "Tile.1"}];
+    await registry.notifyDocumentsCreated(docs, scope);
+    expect(observe).not.toHaveBeenCalled();
+    expect(tag).toHaveBeenCalledExactlyOnceWith(docs, scope);
+  });
+
+  it("EX02 FILE12 keeps new receiver inspections private and passes metadata even for a real file", () => {
+    game.system.id = "example";
+    const common = {targets: ["directory", "sheet"], kinds: ["json"]};
+    const application = {};
+    const veto = vi.fn(() => true);
+    registry.register(adapter("paint", {...common, application, shouldYield: veto}));
+    registry.register(adapter("second", {...common, shouldYield: veto}), true);
+    const builtIn = adapter(undefined, {...common, id: "system:import", systemId: "example",
+      shouldYield: vi.fn(), resolveActions: vi.fn(() => [action()])});
+    registry.register(builtIn, true);
+    const options = {systemsOnly: true};
+    const metadata = {target: "sheet", activeWindow: application, kind: "json", files: []};
+    const internal = {surface: "rules", receiverId: builtIn.id, text: '{"key":"Test"}',
+      rawEvent: new Event("paste"), html: "<i>alternate</i>"};
+    expect(registry.scoped(metadata, options).map(e => e.adapter)).toEqual([builtIn]);
+    for (const invalid of [undefined, {surface: "other"}, {surface: "actors"}, {...internal, receiverId: "system:other"}]) {
+      expect(registry.inspect(metadata, invalid, options)).toEqual([]);
+    }
+    expect(builtIn.shouldYield).not.toHaveBeenCalled();
+    expect(registry.inspect(metadata, internal, options)).toHaveLength(1);
+    const [view] = builtIn.resolveActions.mock.calls[0];
+    expect(view).toEqual({...metadata, surface: "rules", text: internal.text, folder: null});
+    expect(Object.isFrozen(view)).toBe(true);
+    expect(builtIn.shouldYield).toHaveBeenCalledExactlyOnceWith(view);
+
+    const file = new File(["{}"], "private.json", {type: "application/json"});
+    const directory = {target: "directory", kind: "json", files: [{size: 2, extension: "json", type: file.type}]};
+    const folder = "test";
+    const transfer = {surface: "actors", files: [file], text: "private.json", folder};
+    expect(registry.shouldYield(directory, transfer, options)).toBe(false);
+    expect(registry.inspect(directory, transfer, options)).toHaveLength(1);
+    expect(builtIn.resolveActions).toHaveBeenLastCalledWith({...directory, surface: "actors", folder, text: null});
+    expect(veto).not.toHaveBeenCalled();
+  });
+
+  it("CA05 FILE01 keeps system recognition off selections while a public two-gate module gets metadata only", () => {
+    game.system.id = "example";
+    const shared = {systemId: "example", kinds: ["text"]};
+    const publicAdapter = adapter("paint", {...shared, id: "module:paint", builtIn: true,
+      shouldYield: vi.fn(), resolveActions: vi.fn()});
+    const recognize = vi.fn();
+    registry.register(publicAdapter);
+    registry.register(adapter(undefined, {...shared, id: "system:example", shouldYield: recognize}), true);
+    const internal = {text: "private", surface: "empty"};
+    const metadata = {target: "canvas", kind: "text", files: []};
+    registry.inspect({...metadata, controlledTokens: [{}]}, internal);
+    registry.inspect({...metadata, controlledTiles: [{}]}, internal);
+    registry.inspect(metadata, {...internal, surface: "other"});
+    expect(recognize).not.toHaveBeenCalled();
+    registry.inspect(metadata, internal);
+    expect(recognize).toHaveBeenCalledExactlyOnceWith({...metadata, ...internal, folder: null});
+    for (const hook of [publicAdapter.shouldYield, publicAdapter.resolveActions]) {
+      expect(hook).toHaveBeenLastCalledWith(metadata);
+    }
+    game.system.id = "unrelated";
+    expect(registry.scoped(metadata)).toEqual([]);
+  });
+
+  it("invalidates stale actions after loss of access, replacement or removal without affecting other identities", async () => {
+    game.system.id = "test";
+    const execute = vi.fn();
+    const observe = vi.fn();
+    const available = vi.fn(() => true);
+    const declaration = adapter("paint", {id: "system:test", systemId: "test", isAvailable: available,
+      resolveActions: () => [action({execute})], onDocumentsCreated: observe});
+    registry.initAll();
+    registry.readyAll();
+    registry.register(adapter("paint"));
+    const removeOld = registry.register(declaration, true);
+    const [old] = registry.inspect(scope, {surface: "empty"});
+    game.modules.get("paint").active = false;
+    await old.execute();
+    game.modules.get("paint").active = true;
+    game.system.id = "different";
+    await old.execute();
+    await registry.notifyDocumentsCreated([{uuid: "Tile.a"}], scope);
+    game.system.id = "test";
+    available.mockReturnValue(false);
+    await old.execute();
+    await registry.notifyDocumentsCreated([{uuid: "Tile.b"}], scope);
+    available.mockReturnValue(true);
+    const removeNew = registry.register(declaration, true);
+    removeOld();
+    await old.execute();
+    expect(execute).not.toHaveBeenCalled();
+    expect(observe).not.toHaveBeenCalled();
+    const [current] = registry.inspect(scope, {surface: "empty"});
+    await current.execute();
+    removeNew();
+    await current.execute();
+    expect(execute).toHaveBeenCalledOnce();
+    expect(registry.scoped(scope).map(e => e.identity.id)).toEqual(["module:paint"]);
+  });
+
   it("initializes only active packages, even before the target API exists, and checks availability again", () => {
     const hooks = {onInit: vi.fn(), onReady: vi.fn(), isAvailable: vi.fn(() => false), resolveActions: vi.fn()};
     const inactive = {onInit: vi.fn(), onReady: vi.fn(), isAvailable: vi.fn(() => true)};

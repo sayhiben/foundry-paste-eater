@@ -89,6 +89,10 @@ function bindReferencePanel(preview) {
 
 Register during `setup` for module-wide behavior or later for a specific application. Each registration replaces the previous one for that module. Its teardown removes only that registration. Remove your own event listeners separately.
 
+In development after 1.5.0, an active module can restrict its existing registration to a system or a list of compatible systems. Supply both `id: "module:" + moduleId` and `systemId` alongside the existing options. For example, `systemId: "dnd5e"` requires both that module and that exact system ID. An array matches any one of its entries. Matching is case-sensitive. A missing system never matches a declared list. A module without a system restriction can omit `id` as before.
+
+The registry copies these IDs at registration. Replacing a registration invalidates its pending choices. A package cannot replace a bundled adapter or gain access to clipboard text during inspection by choosing an ID. If a companion is optional, check its capability only on the actions that use it.
+
 Paste Eater calls `onInit()` for active modules and `onReady()` for available ones. Late registrations can run both immediately. If a module’s API becomes available after Foundry is ready, its first matching event runs `onReady()` once before calling the integration. Register any settings and external hooks early enough for their Foundry events. Those events are never replayed. Optional `isAvailable()` must return `true` synchronously and may be called repeatedly.
 
 Declare nonempty `targets` and `kinds` arrays. Both must match.
@@ -119,3 +123,12 @@ Only the selected `execute(ctx)` receives the captured files or text and HTML. F
 - For a separate user command, call `await api.uploadFile(file, subfolder)` with a supported media file and an optional name following the same rules. It uses the same upload checks and rejects during inspection or another active workflow.
 
 Return an array of newly created Foundry documents from `execute`, or return nothing for updates and previews. For media links, the core workflow notifies observers of the final result. For example, a failed WebM download that falls back to a PNG triggers image callbacks. After success, matching `onDocumentsCreated(docs, ctx)` observers receive the deduplicated creations and `{target, kind}`. Only the chosen adapter receives its execution context and may reuse cached uploads. No new uploads can start in this hook. A failing observer does not block the next one.
+
+### Bundled system adapters
+
+The [system adapter work](https://github.com/sayhiben/foundry-paste-eater/issues/126) provides routing and review for future system-specific mappings. No game system import format ships with this change. The public registration API above remains scoped to a module.
+
+- Register a unique `system:<name>` with the exact supported system ID or IDs. Include `moduleId` only for a required companion. Check the installed document models and version before offering any mapping.
+- Use a focused world Actor, Item or Journal create button, or [bind an exact sheet receiver](../src/integrations/systems/receivers.js) with a live capability check. Editors require explicit opt-in. Selected canvas documents keep their own behavior. An eligible empty canvas keeps **Paste as Journal text** as a choice.
+- Use [`offer`](../src/integrations/systems/structured.js) to recognize a complete model, preview its changes and apply only the confirmed mapping. The recognizer gets at most 65,536 characters of plain text. HTML, links and mixed transfers stay outside this path. At an import control, a single JSON file up to 2 MiB first offers a neutral review. Only execution reads it, with strict UTF-8 and attachment limits. Malformed input, excessive nesting, unsafe keys and Foundry exports cannot reach the mapper.
+- Check `current()` before each write, including after a dialog. Recheck the relevant creation permission and document class, or ownership and update rights on the destination and its parents. Structured imports cannot call `ensureUploaded`. Return only newly created documents. Cancelling or failing an import ends that gesture.

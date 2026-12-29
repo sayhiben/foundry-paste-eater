@@ -28,6 +28,7 @@ Hooks.once("init", function() {
   Hooks.on("createProseMirrorEditor", require("./paste/editor").configureEditor);
   Hooks.on("renderJournalEntrySheet", require("./ui/journal-create").journalActions);
   Hooks.on("renderDocumentDirectory", (app, root) => {
+    require("./integrations/systems/receivers").bindDirectory(app, root);
     require("./ui/journal-create").journalDirectory(app, root);
     require("./ui/directory-art").artDirectory(app, root);
   });

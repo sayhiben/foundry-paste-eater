@@ -223,6 +223,62 @@ test("CA04 EX03 FILE03 passes the new core Tile to its decorator exactly once", 
   expect(uploads).toHaveLength(1);
 });
 
+test("EX02 WI09 FILE03 scopes a companion to the current system and stops a stale choice", async ({integration}) => {
+  const {page, before, uploads} = integration;
+  await page.evaluate(() => {
+    const moduleId = "foundry-paste-eater";
+    const api = game.modules.get(moduleId).api;
+    const state = window.peAdapter;
+    state.calls = [];
+    state.install = match => {
+      const remove = api.registerIntegration({
+        id: "module:" + moduleId, moduleId, systemId: match ? [game.system.id] : "unrelated-test-system",
+        label: "Test companion", targets: ["canvas"], kinds: ["image"],
+        onInit() { state.calls.push("init"); },
+        onReady() { state.calls.push("ready"); },
+        resolveActions(view) {
+          state.calls.push("text" in view || "rawEvent" in view ? "leaked" : "inspect");
+          return [{
+            id: "qa:companion", label: "Test companion", icon: "fa-solid fa-paste", priority: 60,
+            async execute() { state.calls.push("execute"); },
+          }];
+        },
+      });
+      state.unregister();
+      state.unregister = remove;
+    };
+    state.install(false);
+  });
+  const calls = () => page.evaluate(() => window.peAdapter.calls);
+  expect(await calls()).toEqual([]);
+  await page.evaluate(() => window.peAdapter.install(true));
+  const choice = page.getByRole("button", {name: "Test companion"});
+  await page.evaluate(() => {
+    const field = document.body.appendChild(document.createElement("textarea"));
+    field.id = "qa-native-input";
+    field.focus();
+  });
+  try {
+    await dispatchFilePaste(page, {targetSelector: "#qa-native-input", ...image});
+    expect(await calls()).toEqual(["init", "ready"]);
+  } finally {
+    await page.locator("#qa-native-input").evaluate(field => field.remove());
+  }
+  await pasteOnCanvas(page);
+  await expect(choice).toBeVisible();
+  await page.evaluate(() => window.peAdapter.install(false));
+  await choice.click();
+  await waitForWorkflow(page);
+  expect(await calls()).toEqual(["init", "ready", "inspect"]);
+  await page.evaluate(() => window.peAdapter.install(true));
+  await pasteOnCanvas(page);
+  await choice.click();
+  await waitForWorkflow(page);
+  expect(await calls()).toEqual(["init", "ready", "inspect", "init", "ready", "inspect", "execute"]);
+  expect(uploads).toHaveLength(0);
+  expect((await getStateSnapshot(page)).tiles).toEqual(before.tiles);
+});
+
 test("CH03 FILE03 leaves private confirmation and the whisper draft outside the canvas registry", async ({integration}) => {
   const {page, before, uploads} = integration;
   const root = await focusChatInput(page);

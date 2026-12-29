@@ -4,6 +4,22 @@
 
 **Baseline on 28 December 2026.** Windows host, Foundry VTT 14.371, Universal Tabletop 1.2.1, GM account, local build of Paste Eater 1.4.2. Record newer results alongside their versions. Count a native check only for the exact producer, gesture, target, role and device tested. Keep failures and blocked cases visible. A blank platform history means pending.
 
+## Phase 2 integration checks
+
+**29 December 2026 UTC · development after 1.5.0 · Windows · Chrome 159.0.8154.113 · Foundry 14.371 · User Data.** The [combination plan](../TESTING.md#module-and-system-combinations) tracks [#137](https://github.com/sayhiben/foundry-paste-eater/issues/137). These are automated UI and synthetic clipboard tests. Native keyboard, menu and mobile paste remain unverified.
+
+In separate disposable worlds, use a GM and a Player. On Universal Tabletop System 1.2.1, compare Paste Eater alone, [Tagger 1.6.0](https://github.com/fantasycalendar/FoundryVTT-Tagger/releases/tag/1.6.0), [Quick Insert 3.8.0](https://gitlab.com/fvtt-modules-lab/quick-insert/-/tree/3.8.0) and both together. Repeat the pair on [D&D 5e 6.1.2](https://github.com/foundryvtt/dnd5e/releases/tag/release-6.1.2). Reload after changing the module set. Use active-layer creation, backing Actors, the Assistant minimum for canvas media, Shift bypass and default paste rules.
+
+| Cases | Observed result |
+| --- | --- |
+| CA03, CA04, CA09, AU01, FILE03, FILE08, ADM01 · [#115](https://github.com/sayhiben/foundry-paste-eater/issues/115) | **Pass.** As GM, paste a PNG to create a Tile, replace its texture, create a backed Token and confirm a WAV as an AmbientSound. Four uploads in each run. With Tagger enabled, `paste-eater, qa-{type}, {date}, qa-{type}` gave three distinct tags per new placeable and one tag update each. Tags persisted after reload. Tile position, size and existing tags survived replacement. No backing Actor tags. With Tagger disabled, no setting or tag updates. Shift and the restricted Player produced no upload or write. |
+| WI02, WI03, ED08, EX01, FILE01, FILE18 · [#114](https://github.com/sayhiben/foundry-paste-eater/issues/114) | **Pass with configuration.** Open Quick Insert with Ctrl+Space, including over a sheet with a Token selected. Plain text, text plus HTML, text plus file and a root-targeted paste propagated once with focus intact. Separate keyboard input reached search. The GM saw the new backing Actor once without reload. The Player saw no match. Two visible Actors created in bulk appeared once each for both users. No unintended uploads or document changes. |
+| EX02, DI02, FILE12 · [#126](https://github.com/sayhiben/foundry-paste-eater/issues/126) | **Pass with test adapters.** Focus the Actor directory create button. Cancel a plain-text score and accept a single JSON file. A D&D-only test adapter saw neither paste on Universal Tabletop. In D&D it reviewed both and simulated one confirmed write. A second test adapter requiring Tagger only inspected with Tagger enabled. A legacy module registration initialized on both systems. Zero uploads or document changes. The public companion test also rejected a stale chooser and left a textarea alone on both systems. |
+
+**Setup findings.** Quick Insert's default subtype filters failed on Universal Tabletop, including when re-enabling the option. Disable **Add default filters for subtypes** there and reload. D&D 5e passed with its normal filters. The first reload checks also exposed a test helper setting the canvas pointer to null. Keeping it outside the scene resolved Foundry's mouse-move error. Module settings and enabled sets were restored.
+
+The structured tests use a synthetic score recognizer in a test-only build. They do not establish support for a system's character or statblock format. Tidy 5e and Tokenizer action competition, Sequencer and Tile Trigger choices, and the remaining combinations depend on the [pending adapters](../TESTING.md#module-and-system-combinations).
+
 ## 1.5.0-rc.1 release checks
 
 **29 December 2026 UTC · Windows build 26300 · Foundry 14.371 · Universal Tabletop System 1.2.1.** Chrome 159.0.8154.113 ran the full Playwright suite with GM and Player accounts, User Data and S3. The served runtime matched the packaged JavaScript (SHA-256 prefix `5e3b8d32789e`). Browser checks used synthetic clipboard events, automated UI actions and test files unless noted otherwise.
