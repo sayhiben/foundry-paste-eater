@@ -21,6 +21,7 @@ Hooks.once("init", function() {
   settings._clipboardRegisterSettings();
   Hooks.on("renderFilePicker", require("./ui/file-picker").bindFilePicker);
   require("./ui/document-references").registerDocumentSelectors();
+  require("./ui/import-review").registerImports();
   Hooks.on("createProseMirrorEditor", require("./paste/editor").configureEditor);
   Hooks.on("renderJournalEntrySheet", require("./ui/journal-create").journalActions);
   Hooks.on("renderDocumentDirectory", (app, root) => {

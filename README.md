@@ -174,6 +174,12 @@ Use the clipboard button beside a Scene's Journal or Playlist selector, a Note's
 
 For a document-type RollTable result, or a Region behavior that takes a destination, Active Effect or Macro, paste into the empty document tag input. The referenced document must be readable. Paste Eater stages the reference without running a Macro, importing a pack entry, playing audio or triggering a behavior. Chat, rich text, code, formulas and the hotbar keep native paste.
 
+## Review a document export
+
+From an editable world Item, Actor, Journal, Macro, RollTable, Playlist or Cards directory entry, choose **Import Data** in Foundry 14. In the extra box, paste JSON or one UTF-8 JSON file up to 2 MiB. Use a world export of the same type and subtype from the current Foundry build and system version. Other exports still have Foundry’s native chooser.
+
+Review the replacement name, JSON and any scripts. Check **Use this file** to stage it, then use Foundry’s **Import** to replace the existing document. Cancel leaves the document unchanged. Pasting never runs a Macro, installs a package or opens a compendium.
+
 ## Paste into the File Picker
 
 In a writable Foundry 14 File Picker, open the destination folder. Click inside the file list or tab to it, then paste a file. Choose one if several fit. Paste Eater uploads to that folder and selects the result. **Select File** and your form's **Save** stay separate. Search, path text, folder choosers and read-only sources keep their usual behavior.
