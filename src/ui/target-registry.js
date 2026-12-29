@@ -5,7 +5,7 @@ const {readPasteRules} = require("../settings/paste-rules");
 // fresh ownership evidence and an explicit registration from its sheet.
 const bindings = new WeakMap();
 const identifier = /^[\w.-]{1,100}$/;
-const supported = new Set(["image", "video", "pdf", "audio", "texture"]);
+const supported = new Set(["image", "video", "pdf", "audio", "texture", "captions"]);
 
 function registerPasteTarget(config) {
   const {packageId, application, documentType, element, field, kinds} = config;
@@ -13,6 +13,7 @@ function registerPasteTarget(config) {
   if (!element?.ownerDocument || !doc || doc.documentName !== documentType ||
       ![packageId, field, documentType].every(id => typeof id === "string" && identifier.test(id)) ||
       !Array.isArray(kinds) || !kinds.length || !kinds.every(kind => supported.has(kind)) ||
+      (kinds.includes("captions") && typeof config.track !== "function") ||
       !["canEdit", "preview", "apply", "cancel"].every(name => typeof config[name] === "function")) {
     throw new TypeError("A paste target requires an exact field, document, supported kinds and lifecycle callbacks.");
   }

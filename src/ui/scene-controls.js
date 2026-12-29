@@ -170,6 +170,10 @@ function _clipboardOnScenePastePromptPaste(event) {
     return;
   }
   if (!require("../storage/budgets").allowTransfer(data)) return;
+  if (require("../paste/captions").hasSidecar(data)) {
+    _clipboardSetScenePastePromptMessage(prompt, "Choose the recording itself. Captions and playlists are separate files.");
+    return;
+  }
   if (protectedTransferLink(data)) {
     _clipboardSetScenePastePromptMessage(prompt, "This link may be private. Paste the original file or cancel.");
     return;

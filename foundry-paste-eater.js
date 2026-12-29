@@ -1855,7 +1855,7 @@ var FoundryPasteEaterRuntime = (() => {
         return _clipboardNormalizeMimeType(mimeType).startsWith("image/");
       }
       function _clipboardIsManifestMimeType(type) {
-        return /^(?:audio|video|application)\/(?:x-)?(?:mpegurl|m3u8?|scpls|pls|vnd\.apple\.mpegurl|dash\+xml|rss\+xml|atom\+xml|xspf\+xml|ms-asf)$/i.test(_clipboardNormalizeMimeType(type));
+        return /^(?:audio|video|application|text)\/(?:x-)?(?:mpeg-?url|m3u8?|scpls|pls|vnd\.apple\.mpegurl|dash\+xml|rss\+xml|atom\+xml|xspf\+xml|ms-asf|asx|vtt|subrip|srt|cue|cue-sheet)$/i.test(_clipboardNormalizeMimeType(type));
       }
       function _clipboardIsVideoMimeType(mimeType) {
         return !_clipboardIsManifestMimeType(mimeType) && _clipboardNormalizeMimeType(mimeType).startsWith("video/");
@@ -4473,11 +4473,11 @@ var FoundryPasteEaterRuntime = (() => {
       var { readPasteRules } = require_paste_rules();
       var bindings = /* @__PURE__ */ new WeakMap();
       var identifier = /^[\w.-]{1,100}$/;
-      var supported = /* @__PURE__ */ new Set(["image", "video", "pdf", "audio", "texture"]);
+      var supported = /* @__PURE__ */ new Set(["image", "video", "pdf", "audio", "texture", "captions"]);
       function registerPasteTarget(config) {
         const { packageId, application, documentType, element, field, kinds } = config;
         const doc = application?.document ?? application?.object;
-        if (!element?.ownerDocument || !doc || doc.documentName !== documentType || ![packageId, field, documentType].every((id) => typeof id === "string" && identifier.test(id)) || !Array.isArray(kinds) || !kinds.length || !kinds.every((kind) => supported.has(kind)) || !["canEdit", "preview", "apply", "cancel"].every((name) => typeof config[name] === "function")) {
+        if (!element?.ownerDocument || !doc || doc.documentName !== documentType || ![packageId, field, documentType].every((id) => typeof id === "string" && identifier.test(id)) || !Array.isArray(kinds) || !kinds.length || !kinds.every((kind) => supported.has(kind)) || kinds.includes("captions") && typeof config.track !== "function" || !["canEdit", "preview", "apply", "cancel"].every((name) => typeof config[name] === "function")) {
           throw new TypeError("A paste target requires an exact field, document, supported kinds and lifecycle callbacks.");
         }
         const entries = bindings.get(element) || /* @__PURE__ */ new Map();
@@ -10567,6 +10567,130 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/paste/captions.js
+  var require_captions = __commonJS({
+    "src/paste/captions.js"(exports, module) {
+      var { resolveRegistration } = require_target_registry();
+      var { _clipboardGetTransferFile, _clipboardReadDataTransferText } = require_transfer_text();
+      var { _clipboardIsManifestMimeType, _clipboardNormalizeMimeType } = require_media();
+      var { _clipboardCanUseCanvasMedia, explainPasteRule } = require_settings();
+      var { _clipboardExecutePasteWorkflow, _clipboardHasPasteConflict } = require_workflow_runner();
+      var { bounded, check, limits, refuse } = require_budgets();
+      var { readBytes } = require_media_response();
+      function sidecar(file) {
+        const type = _clipboardNormalizeMimeType(file?.type);
+        const ext = file?.name?.match(/\.([^.]+)$/)?.[1].toLowerCase();
+        if (/^(m3u8?|pls|mpd|rss|atom|opml|asx|xspf|f4m)$/.test(ext)) return "manifest";
+        if (type === "text/vtt") return "vtt";
+        if (/\/(?:x-)?(?:subrip|srt)$/.test(type)) return "srt";
+        if (ext === "cue" || /\/(?:x-)?cue(?:-sheet)?$/.test(type)) return "cue";
+        if (_clipboardIsManifestMimeType(type)) return "manifest";
+        if (["", "text/plain", "application/octet-stream"].includes(type) && ["vtt", "srt", "txt"].includes(ext)) return ext;
+        return null;
+      }
+      function hasSidecar(transfer) {
+        return Array.from(transfer?.types || []).some(_clipboardIsManifestMimeType) || Array.from(transfer?.files || []).some((file) => sidecar(file) && sidecar(file) !== "txt");
+      }
+      function timestamp(time) {
+        const match = /^(?:(\d{2,4}):)?([0-5]\d):([0-5]\d)[.,](\d{3})$/.exec(time);
+        if (!match) refuse("Check the caption timestamps or export plain WebVTT.");
+        return ((Number(match[1] || 0) * 60 + Number(match[2])) * 60 + Number(match[3])) * 1e3 + Number(match[4]);
+      }
+      function parseCaptions(source, kind) {
+        const text = source.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").trim();
+        if (!text || /[\p{Cc}]/u.test(text.replace(/[\t\n]/g, "")) || /^(?:#EXTM3U|\[playlist\]|<\?xml|<MPD\b|<rss\b|<feed\b)/i.test(text)) refuse("Choose a plain transcript or caption file.");
+        if (kind === "txt") return { transcript: text, cues: [] };
+        const blocks = text.split(/\n[ \t]*\n+/);
+        if (kind === "vtt" && !/^WEBVTT(?:[ \t][^\n]*)?$/.test(blocks.shift())) refuse("Expected a WebVTT header.");
+        check(blocks.length, 2e3, "caption count");
+        const cues = [];
+        for (const block of blocks) {
+          const lines = block.split("\n");
+          if (!lines[0].includes("-->")) lines.shift();
+          const timing = /^(\S+)\s+-->\s+(\S+)$/.exec(lines.shift() || "");
+          const body = lines.join("\n").trim();
+          if (!timing || !body || /[<>]/.test(body)) refuse("Export plain captions with one time range per cue.");
+          const start = timestamp(timing[1]), end = timestamp(timing[2]);
+          if (end <= start || start < (cues.at(-1)?.start || 0)) refuse("Check caption order and duration.");
+          cues.push({ start, end, text: body });
+        }
+        if (!cues.length) refuse("No caption cues found.");
+        return { cues, transcript: cues.map((cue) => cue.text).join("\n") };
+      }
+      function trackInfo(entry) {
+        const info = entry.track();
+        if (info?.canStore !== true || typeof info.clipId !== "string" || !info.clipId.trim() || !Number.isSafeInteger(info.durationMs) || info.durationMs <= 0 || typeof info.language !== "string" || !/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/i.test(info.language)) return null;
+        return { clipId: info.clipId, language: info.language, durationMs: info.durationMs };
+      }
+      function showTranscript(owner, transcript) {
+        const dialog = owner.createElement("dialog");
+        dialog.className = "pe-paste-rules";
+        dialog.setAttribute("aria-label", "Review transcript");
+        dialog.innerHTML = '<h2>Review transcript</h2><p>Copy this text locally. The video and its tracks stay unchanged.</p><textarea aria-label="Transcript" rows="10" readonly></textarea><button type="button">Close</button>';
+        dialog.querySelector("textarea").value = transcript;
+        dialog.querySelector("button").onclick = () => dialog.close();
+        dialog.onclose = () => dialog.remove();
+        owner.body.append(dialog);
+        dialog.showModal();
+        dialog.querySelector("textarea").select();
+      }
+      async function review(file, kind, owner, entry) {
+        const { target, artFieldTarget: art } = owner;
+        const original = target.value ?? target.innerHTML;
+        const track = entry && trackInfo(entry);
+        const current = () => {
+          if (!target.isConnected || !_clipboardCanUseCanvasMedia() || (target.value ?? target.innerHTML) !== original || explainPasteRule("field", "video").action === "native") return false;
+          if (entry) return resolveRegistration(target, "captions") === entry && entry.canEdit() === true && JSON.stringify(trackInfo(entry)) === JSON.stringify(track);
+          const fields = require_field_targets();
+          return fields._clipboardIsCurrentFieldTarget(art, fields._clipboardGetFocusedArtFieldTarget) && art.document.canUserModify?.(game.user, "update") === true;
+        };
+        let applied = false;
+        try {
+          if (!current()) return false;
+          if (kind === "cue") refuse("A CUE sheet is not a recording. Export a transcript or WebVTT captions locally.");
+          check(file.size, Math.min(256 * 1024, limits().memory / 8), "caption bytes");
+          const bytes = await bounded(() => readBytes(file));
+          let text;
+          try {
+            text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+          } catch {
+            refuse("Export captions as UTF-8 text.");
+          }
+          const { cues, transcript } = parseCaptions(text, kind);
+          if (!current()) return false;
+          if (!track || !cues.length) {
+            showTranscript(target.ownerDocument, transcript);
+            return false;
+          }
+          if (cues.some((cue) => cue.end > track.durationMs)) refuse("A cue exceeds the selected clip duration.");
+          const meta = { kind: "captions", ...track, count: cues.length, size: file.size };
+          if (await entry.preview({ ...meta, transcript }) !== true || !current()) return false;
+          applied = await entry.apply({ ...meta, cues }) !== false;
+          return applied;
+        } finally {
+          if (entry && !applied) await entry.cancel();
+        }
+      }
+      function handleSidecar(event, owner) {
+        const data = event.clipboardData;
+        const items = Array.from(data?.items || []).filter((item) => item.kind === "file");
+        const file = data?.files?.[0] || _clipboardGetTransferFile(items[0]);
+        const kind = sidecar(file);
+        const blocked = hasSidecar(data) || Boolean(kind && kind !== "txt");
+        if (!kind || kind === "manifest" || Math.max(data?.files?.length || 0, items.length) !== 1 || ["text/plain", "text/uri-list", "text/html"].some((type) => _clipboardReadDataTransferText(data, type, null) !== "") || _clipboardHasPasteConflict({ respectCopiedObjects: false })) return blocked;
+        const entry = owner.registered && resolveRegistration(owner.target, "captions", { offer: true });
+        const art = owner.artFieldTarget;
+        if (!entry && !(art?.documentName === "JournalEntryPage" && art.pickerType === "video")) return blocked;
+        if (!_clipboardCanUseCanvasMedia() || explainPasteRule("field", "video").action === "native") return true;
+        event.preventDefault();
+        event.stopPropagation();
+        void _clipboardExecutePasteWorkflow(() => review(file, kind, owner, entry), { respectCopiedObjects: false, privateChat: true });
+        return true;
+      }
+      module.exports = { handleSidecar, hasSidecar, parseCaptions };
+    }
+  });
+
   // src/paste/scene-tools.js
   var require_scene_tools = __commonJS({
     "src/paste/scene-tools.js"(exports, module) {
@@ -10658,7 +10782,7 @@ var FoundryPasteEaterRuntime = (() => {
               "text/plain": await _clipboardReadClipboardText(group, "text/plain"),
               "text/uri-list": await _clipboardReadClipboardText(group, "text/uri-list")
             };
-            if (protectedTransferLink({ getData: (type) => data[type] })) continue;
+            if (require_captions().hasSidecar(item) || protectedTransferLink({ getData: (type) => data[type] })) continue;
             const pdf = await _clipboardExtractPdfInput(group);
             const audio = !pdf && await _clipboardExtractAudioInput(group, { explicitAudioContext });
             const input = pdf || audio || await _clipboardExtractImageInput(group);
@@ -11616,7 +11740,7 @@ var FoundryPasteEaterRuntime = (() => {
           event.preventDefault();
           return;
         }
-        if (require_link_policy().protectedTransferLink(event.dataTransfer)) {
+        if (require_captions().hasSidecar(event.dataTransfer) || require_link_policy().protectedTransferLink(event.dataTransfer)) {
           if (event.dataTransfer.files?.length) {
             event.preventDefault();
             event.stopPropagation();
@@ -12656,6 +12780,7 @@ var FoundryPasteEaterRuntime = (() => {
         if (isCanvasTarget && !_clipboardCanHandleCanvasGesture("unknown")) return;
         if (require_personal_excerpt().hasPersonalTransfer(event.clipboardData)) return;
         if (!require_budgets().allowTransfer(event.clipboardData)) return;
+        if (require_captions().handleSidecar(event, owner)) return;
         if (owner.registered) return require_target_files().pasteRegisteredFile(event, target);
         const isEditableTarget = _clipboardIsEditableTarget(target);
         _clipboardLog("debug", "Received paste event.", {
@@ -13058,6 +13183,10 @@ var FoundryPasteEaterRuntime = (() => {
           return;
         }
         if (!require_budgets().allowTransfer(data)) return;
+        if (require_captions().hasSidecar(data)) {
+          _clipboardSetScenePastePromptMessage(prompt, "Choose the recording itself. Captions and playlists are separate files.");
+          return;
+        }
         if (protectedTransferLink(data)) {
           _clipboardSetScenePastePromptMessage(prompt, "This link may be private. Paste the original file or cancel.");
           return;

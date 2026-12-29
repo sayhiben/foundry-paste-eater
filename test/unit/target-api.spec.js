@@ -85,6 +85,57 @@ describe("EX01 EX02 FILE02 FILE08 • package targets", () => {
     expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
   });
 
+  it.each(["vtt", "srt", "malformed", "language", "clip", "cancel", "long", "denied", "cue", "manifest"])(
+    "FILE09 EX03 validates clip identity and timed text (%s)", async scenario => {
+      const track = {clipId: "clip-a", language: "en", durationMs: 3000, canStore: true};
+      config.preview.mockImplementation(() => {
+        if (scenario === "language") track.language = "fr";
+        if (scenario === "clip") track.clipId = "clip-b";
+        return scenario !== "cancel";
+      });
+      api.registerPasteTarget({...config, kinds: ["captions"], track: () => ({...track})});
+      if (scenario === "denied") config.application.document.canUserModify.mockReturnValue(false);
+      if (scenario === "long") track.durationMs = 1750;
+      const vtt = "WEBVTT\n\n00:00.100 --> 00:02.000\nHello";
+      const srt = "1\r\n00:00:00,100 --> 00:00:02,000\r\nHello";
+      const file = scenario === "srt" ? new File([srt], "en.srt", {type: "application/x-subrip"}) :
+        scenario === "cue" ? new File(["TRACK 01 AUDIO"], "clip.cue") :
+        scenario === "manifest" ? new File(["#EXTM3U\none.mp3\ntwo.mp3"], "clip.mp3", {type: "audio/x-mpegurl"}) :
+        new File([scenario === "malformed" ? vtt.replace("02.000", "00.050") : vtt], "en.vtt", {type: "text/vtt"});
+      const event = paste([file]);
+      if (["denied", "manifest"].includes(scenario)) expect(event.preventDefault).not.toHaveBeenCalled();
+      else if (["srt", "vtt"].includes(scenario)) {
+        await vi.waitFor(() => expect(config.apply).toHaveBeenCalledWith(expect.objectContaining({
+          clipId: "clip-a", language: "en", cues: [{start: 100, end: 2000, text: "Hello"}],
+        })));
+      } else await vi.waitFor(() => expect(config.cancel).toHaveBeenCalledOnce());
+      if (!["srt", "vtt"].includes(scenario)) expect(config.apply).not.toHaveBeenCalled();
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+    }
+  );
+
+  it("FILE09 shows an inert local transcript when the control cannot store a track", async () => {
+    const proto = window.HTMLDialogElement.prototype;
+    const show = proto.showModal, close = proto.close;
+    proto.showModal = vi.fn();
+    proto.close = function() { this.onclose(); };
+    try {
+      api.registerPasteTarget({...config, kinds: ["captions"], track: () => ({canStore: "false", language: "en", clipId: "a", durationMs: 1000})});
+      const file = new File(["WEBVTT\n\n00:00.100 --> 00:00.900\nQuiet footsteps"], "clip.vtt", {type: "text/vtt"});
+      paste([file]);
+      await vi.waitFor(() => expect(config.cancel).toHaveBeenCalledOnce());
+      const dialog = document.querySelector('dialog[aria-label="Review transcript"]');
+      expect(dialog.querySelector("textarea").value).toBe("Quiet footsteps");
+      dialog.querySelector("button").click();
+      expect(dialog.isConnected).toBe(false);
+      expect(config.apply).not.toHaveBeenCalled();
+    } finally {
+      proto.showModal = show;
+      proto.close = close;
+    }
+  });
+
   it("declines partial contracts and handles a broken permission callback", () => {
     expect(() => api.registerPasteTarget({...config, kinds: ["script"]})).toThrow(TypeError);
     config.canEdit.mockImplementation(() => { throw new Error(); });

@@ -36,7 +36,7 @@ describe("URL02, URL10, URL11 • direct downloads on CA05, CA07, CH01 and JO07"
     expect(canvas.scene.updateEmbeddedDocuments).not.toHaveBeenCalled();
   }
 
-  it.each(["audio/x-mpegurl", "audio/mpegurl", "application/vnd.apple.mpegurl", "audio/x-scpls",
+  it.each(["audio/x-mpegurl", "audio/mpegurl", "audio/x-mpeg-url", "application/x-m3u8", "audio/x-cue", "text/vtt", "application/vnd.apple.mpegurl", "audio/x-scpls",
     "application/dash+xml", "application/atom+xml", "application/rss+xml", "video/x-mpegurl"])(
     "URL14 refuses %s even under a recording filename", async type => {
       const file = new File(["#EXTM3U"], "recording.wav", {type});
