@@ -36,8 +36,7 @@ export interface PasteAction {
   exclusive?: boolean;
   execute(ctx: PasteContext): Promise<CreatedDocument[] | void>;
 }
-export interface PasteIntegration {
-  moduleId: string;
+interface IntegrationOptions {
   label: string;
   targets: PasteScope["target"][];
   kinds: PasteMediaKind[];
@@ -46,9 +45,39 @@ export interface PasteIntegration {
   isAvailable?(): boolean;
   onInit?(): void;
   onReady?(): void;
+}
+/** A public registration always belongs to its active module. When restricting
+ * it to a system, explicitly provide the same module:<moduleId> identity. */
+export interface PasteIntegration extends IntegrationOptions {
+  moduleId: string;
+  readonly id?: `module:${string}`;
+  readonly systemId?: string | readonly string[];
   shouldYield?(ctx: PasteInspection): boolean;
   resolveActions?(ctx: PasteInspection): PasteAction[];
   onDocumentsCreated?(docs: CreatedDocument[], ctx: PasteScope | PasteContext): Promise<void>;
+}
+/** Internal inspection only. Files are metadata until the user selects an action. */
+export interface SystemPasteInspection extends PasteInspection {
+  readonly surface: "empty" | "actors" | "items" | "journal" | "editor" | "rules" | "pilot" | "card" | "inventory";
+  readonly folder: string | null;
+  readonly text: string | null;
+}
+/** Structured imports have no upload capability or alternate HTML representation. */
+export type SystemPasteContext =
+  | (Omit<PasteContext, "ensureUploaded" | "kind" | "html"> &
+     Pick<SystemPasteInspection, "surface" | "folder"> & {readonly kind: "text" | "json"; readonly html: null})
+  | (PasteContext & {readonly kind: Exclude<PasteMediaKind, "text" | "json">});
+export interface SystemPasteAction extends Omit<PasteAction, "execute"> {
+  execute(ctx: SystemPasteContext): Promise<CreatedDocument[] | false | void>;
+}
+/** Registered by the bundled runtime, optionally requiring an active companion. */
+export interface SystemPasteIntegration extends IntegrationOptions {
+  readonly id: `system:${string}` | `module:${string}`;
+  readonly systemId: string | readonly string[];
+  readonly moduleId?: string;
+  shouldYield?(ctx: SystemPasteInspection): boolean;
+  resolveActions?(ctx: SystemPasteInspection): SystemPasteAction[];
+  onDocumentsCreated?(docs: CreatedDocument[], ctx: PasteScope | SystemPasteContext): Promise<void>;
 }
 export function registerIntegration(adapter: PasteIntegration): () => void;
 export function uploadFile(file: File, subfolder?: string): Promise<string>;

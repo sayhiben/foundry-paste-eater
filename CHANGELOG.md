@@ -1,5 +1,9 @@
 ### Unreleased
 
+* **Tagger.** Automatically tag newly pasted placeables. GMs can set comma-separated tags, use `{type}` and `{date}`, or clear the setting to stop tagging. Replacing artwork or sound leaves existing tags alone.
+* **Quick Insert.** Keep paste in the search overlay, including when a sheet or a selected Token is behind it. Quick Insert continues to manage search visibility.
+* **Integrations.** Modules can limit an action to specific game systems. Bundled system adapters can review structured data at an eligible destination. Individual system importers are still planned.
+
 ### 1.5.0
 
 **Requires Foundry VTT 14**, verified on 14.371. For Foundry 13, use [1.4.2](https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.4.2). If you tested 1.5.0-rc.1, [reinstall from the stable manifest](README.md#install).

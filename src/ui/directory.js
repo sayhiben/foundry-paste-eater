@@ -2,7 +2,7 @@ const {addAction} = require("./document-draft");
 
 // Bind only beside a genuine create control on a matching directory. Never use
 // the active sidebar tab, a hover target or a fallback world folder.
-function addDirectoryActions(app, root, title, open) {
+function eachCreateControl(app, root, bind) {
   if (!root?.querySelectorAll || !app.collection || !app.documentClass) return;
   const {collection, documentName, documentClass} = app;
   const pack = collection.collection || null;
@@ -20,10 +20,16 @@ function addDirectoryActions(app, root, title, open) {
     const current = () => writable() && root.contains(create) && !create.disabled && (!row ||
       (row.dataset.folderId === id && row.contains(create) && collection.folders.get(id) === folder && folder.type === documentName));
     const location = [pack ? collection.title : "World", folder?.name || documentName].join(" / ");
-    addAction(create.parentElement, title, button => open(button, {
+    bind(create, {
       location, current, documentClass, documentName, pack, folder: folder?.id || null,
-    }));
+    });
   }
 }
 
-module.exports = {addDirectoryActions};
+function addDirectoryActions(app, root, title, open) {
+  eachCreateControl(app, root, (create, destination) => {
+    addAction(create.parentElement, title, button => open(button, destination));
+  });
+}
+
+module.exports = {addDirectoryActions, eachCreateControl};

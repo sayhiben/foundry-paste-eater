@@ -6,9 +6,15 @@ const registry = new IntegrationRegistry();
 
 // Bundled adapters belong here. The public wrapper deliberately never forwards
 // the internal registration flag or returns the registry itself.
-const builtIns = [];
+const builtIns = [
+  require("./adapters/quick-insert").quickInsert,
+  require("./adapters/tagger").tagger,
+];
 function initIntegrations() {
-  for (const adapter of builtIns) registry.register(adapter, true);
+  for (const adapter of builtIns) {
+    // Module enablement reloads the world. The API itself may appear after init.
+    if (!adapter.moduleId || game.modules.get(adapter.moduleId)?.active) registry.register(adapter, true);
+  }
   registry.initAll();
 }
 

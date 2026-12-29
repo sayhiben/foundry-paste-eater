@@ -267,6 +267,13 @@ Open **Game Settings → Configure Settings → Module Settings → Foundry Past
 | Limit scene changes | Set **Default empty-canvas paste target** to **Active layer**, **Tile** or **Token**. Control creation, replacement, backing Actors, rotation lock and non-GM access to scene tools separately. |
 | Review an existing world | **Apply recommended defaults** previews changes to world behavior before confirmation. It leaves the upload destination and client preferences alone. |
 
+### Optional modules in the development build
+
+These features are in development after 1.5.0. Enable the modules you use in **Manage Modules**.
+
+- **Quick Insert** keeps a paste in the search box even when a Token is selected behind it. Close search and focus the map to resume canvas paste. Quick Insert controls which new Actors and Journals appear in each user's search results.
+- **Tagger** adds `paste-eater` to new Tokens, Tiles, Drawings, Ambient Sounds and Ambient Lights returned by a paste when you can edit them. Replacing existing art or audio leaves tags unchanged. A GM can edit **Auto-tag pasted placeables (Tagger)** in Paste Eater settings. For example, `prep-{type}, {date}` adds `prep-tile` and the UTC date to a new Tile. Clear the field to turn tagging off.
+
 ### Troubleshooting
 
 - **A player can paste text but cannot upload.** Open **Readiness & Support**. Check file permissions, the active storage destination and write access. The panel reports configuration without uploading a test file.
@@ -286,6 +293,8 @@ Access `game.modules.get("foundry-paste-eater").api` and call `getReadinessRepor
 After Foundry is ready, a package can [register an exact control](docs/target-api.md) on an editable sheet. Only a single local file of a declared type is eligible. Paste Eater leaves ordinary text and native editor handling alone. If multiple packages claim the same field, a GM can choose a handler for future pastes.
 
 Active modules can also [register an integration](docs/target-api.md#register-an-integration) to yield a paste, offer a canvas or sheet action, or process newly created documents. When actions compete, **Paste As…** lets the user choose or cancel before any upload.
+
+The development build lets an integration require a matching game system and an active companion module. Specific character and statblock importers are still proposals. See the [combination checks](TESTING.md#module-and-system-combinations) and [client results](docs/attachment-verification.md) for tested versions and limitations.
 
 ## Contributing and credits
 
