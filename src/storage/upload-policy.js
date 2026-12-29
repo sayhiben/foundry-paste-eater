@@ -50,6 +50,35 @@ function checkResult(file, rule) {
   if (rule.codecs && !rule.codecs.includes(format)) refuse("This output format is not permitted by the upload rules.");
 }
 
+// A derivative must satisfy both the original and encoded format policies.
+// Carry the resolved input limits (including any earlier conversion) forward
+// as a ceiling, then evaluate each possible encoder in its own MIME context.
+function encodingRules(profile, input, rule, sourceSize) {
+  if (!profile.rules.some(row => row.format || row.mime)) return null;
+  const inherited = {host: {...rule, mode: undefined}, rules: profile.rules};
+  const candidates = new Map();
+  const encoders = ["webp", "png", "jpeg"];
+  for (const format of new Set(rule.codecs ?? encoders)) {
+    if (!encoders.includes(format)) continue;
+    const mime = "image/" + format;
+    const output = {...input, format, mime, originalMime: undefined, originalFormat: undefined};
+    let candidate;
+    try {
+      candidate = effectiveRule(inherited, output).rule;
+    } catch (error) {
+      // A conflict between the source and this output need not block other codecs.
+      if (!error.clipboardFileRejected) throw error;
+      continue;
+    }
+    if (candidate.mode === "deny" || candidate.keepOriginal || candidate.minGrid || sourceSize > candidate.source ||
+        (candidate.codecs && !candidate.codecs.includes(format)) ||
+        (rule.attribution && candidate.attribution !== rule.attribution)) continue;
+    if (candidate.mode !== "review") candidate.mode = rule.mode;
+    candidates.set(mime, {...candidate, codecs: [format]});
+  }
+  return candidates;
+}
+
 async function prepareUpload(blob, destination, context) {
   const profile = parseProfile();
   if (!profile.rules.length && !Object.keys(profile.host).length) return blob;
@@ -59,7 +88,7 @@ async function prepareUpload(blob, destination, context) {
   const source = fileContext(original, destination, context);
   input.originalMime = source.mime;
   input.originalFormat = source.format;
-  const {rule, matches} = effectiveRule(profile, input);
+  let {rule, matches} = effectiveRule(profile, input);
   if (context.optional && rule.mode === "review") return null;
   if (rule.mode === "deny") refuse("The upload rules do not allow this file or destination.");
   if (rule.keepOriginal && source.format !== input.format) refuse("This rule requires the original format.");
@@ -73,7 +102,13 @@ async function prepareUpload(blob, destination, context) {
     if (rule.minGrid || !["png", "jpeg", "webp", "gif", "apng", "avif", "bmp"].includes(input.format)) {
       refuse("Cannot apply these image rules to this source. Export a compatible still.");
     }
-    output = await optimizeImage(blob, rule, input);
+    const candidates = encodingRules(profile, input, rule, Math.max(original.size, blob.size));
+    output = await optimizeImage(blob, rule, {...input, candidates});
+    if (output !== blob && candidates) {
+      rule = candidates.get(canonicalType(output.type));
+      if (!rule) refuse("The upload rules do not allow this encoded format.");
+      if (context.optional && rule.mode === "review") return null;
+    }
   } else if (sizing && ["texture", "video"].includes(input.family)) {
     refuse("Cannot verify the requested dimensions on this format.");
   }

@@ -134,7 +134,22 @@ async function orientedBitmap(blob, type, signal) {
   }
 }
 
-async function transform(blob, rule, signal) {
+function encodingAttempts(width, height, rule, sizes, {candidates}) {
+  if (!candidates) return sizes.map(([x, y]) => [x, y, rule]);
+  const attempts = [];
+  for (const candidate of candidates.values()) {
+    try {
+      for (const [x, y] of imageSizes(width, height, candidate)) attempts.push([x, y, candidate]);
+    } catch (error) {
+      if (!error.clipboardFileRejected) throw error;
+    }
+  }
+  if (!attempts.length) refuse("No encoded format meets the upload rules. Check the format and dimension restrictions.");
+  // Prefer the largest compliant size and preserve GM codec order on ties.
+  return attempts.sort((a, b) => b[0] * b[1] - a[0] * a[1]);
+}
+
+async function transform(blob, rule, signal, context) {
   const type = blob.type.split(";")[0].trim().toLowerCase().replace(/^image\/jpg$/, "image/jpeg");
   check(blob.size, rule.source, "image source bytes");
   check(blob.size, limits().memory, "working memory bytes");
@@ -159,9 +174,9 @@ async function transform(blob, rule, signal) {
     if (!source || rule.mode === "retain") {
       refuse("The original cannot meet the upload rules. Export a compatible file without changing its animation.");
     }
-    for (const [x, y] of sizes) {
+    for (const [x, y, outputRule] of encodingAttempts(width, height, rule, sizes, context)) {
       signal.throwIfAborted();
-      const file = await encode(source, x, y, rule, signal);
+      const file = await encode(source, x, y, outputRule, signal);
       if (file) return file;
     }
     refuse("No compatible image fits the byte, quality and legibility limits. Export a smaller image or ask the GM.");
@@ -177,7 +192,7 @@ async function optimizeImage(blob, rule, context = {}) {
   const resolved = {...rule, source: Math.min(rule.source ?? Infinity, caps.source),
     output: Math.min(rule.output ?? Infinity, caps.output, caps.stored)};
   try {
-    return await bounded(signal => transform(blob, resolved, signal), null, context.signal);
+    return await bounded(signal => transform(blob, resolved, signal, context), null, context.signal);
   } catch (error) {
     if (error.clipboardFileRejected) throw error;
     refuse("Could not process this image locally. Export a smaller compatible image and try again.");

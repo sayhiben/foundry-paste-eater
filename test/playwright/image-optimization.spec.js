@@ -1,12 +1,63 @@
 const {test: base, expect} = require("@playwright/test");
 const {imageProfiles} = require("../../src/storage/image-profiles");
 const {
+  focusChatInput, getStateSnapshot,
   beginClipboardRun, buildSharedFoundryTest, cleanupClipboardRun, restoreModuleSettings, setModuleSettings,
 } = require("./helpers/foundry");
 
 const test = buildSharedFoundryTest(base, {
   user: process.env.FOUNDRY_GM_USER || "Clipboard QA 1",
   password: process.env.FOUNDRY_GM_PASSWORD ?? "",
+});
+
+test("ADM03 CH01 checks format restrictions after JPEG conversion", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo, {cleanScenePlaceables: false});
+  const profile = (codecs, deny) => JSON.stringify({rules: [
+    {field: "chat", family: "image", mode: "optimize", codecs, stripMetadata: true},
+    {...deny, mode: "deny"}, {format: "png", edge: 64},
+  ]});
+  const previous = await setModuleSettings(page, {
+    "upload-rules": profile(["png"], {format: "png"}), "upload-path-organization": "flat",
+  });
+  const paste = async () => page.locator(await focusChatInput(page)).evaluate(async target => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 128;
+    canvas.height = 64;
+    canvas.getContext("2d").fillRect(0, 0, 64, 64);
+    const jpeg = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg"));
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([jpeg], "test.jpg", {type: jpeg.type}));
+    target.dispatchEvent(new ClipboardEvent("paste", {bubbles: true, cancelable: true, clipboardData}));
+  });
+  let uploads = 0;
+  const count = request => {
+    if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/upload")) uploads++;
+  };
+  page.on("request", count);
+  try {
+    const before = await getStateSnapshot(page);
+    await paste();
+    await expect(page.locator("#notifications")).toContainText("No encoded format");
+    expect(uploads).toBe(0);
+    expect((await getStateSnapshot(page)).messages).toEqual(before.messages);
+    await setModuleSettings(page, {"upload-rules": profile(["webp", "png"], {mime: "image/webp"})});
+    await paste();
+    await expect.poll(async () => (await getStateSnapshot(page)).messages.length).toBe(before.messages.length + 1);
+    expect(uploads).toBe(1);
+    const actual = await page.evaluate(async folder => {
+      const listing = await foundry.applications.apps.FilePicker.implementation.browse("data", folder);
+      const blob = await (await fetch(listing.files[0], {cache: "no-store"})).blob();
+      const image = await createImageBitmap(blob);
+      const {width, height} = image;
+      image.close();
+      return {count: listing.files.length, type: blob.type, width, height};
+    }, run.uploadFolder);
+    expect(actual).toEqual({count: 1, type: "image/png", width: 64, height: 32});
+  } finally {
+    page.off("request", count);
+    await restoreModuleSettings(page, previous);
+    await cleanupClipboardRun(page, run);
+  }
 });
 
 test("ADM03 AR10 stages one small transparent avatar from a 10 MB image", async ({foundryPage: page}, testInfo) => {

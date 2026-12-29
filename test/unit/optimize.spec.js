@@ -36,6 +36,59 @@ describe("ADM03 AR10 AR02 CA07 CT09 JO05 local image optimization", () => {
     return {source, verified, context, decode, encoder};
   }
 
+  function jpeg(rules) {
+    const header = new Uint8Array([255, 216, 255, 192, 0, 8, 8, 0, 80, 0, 100, 1, 2, 3]);
+    const raw = JSON.stringify({rules});
+    env.api.validateProfile(raw);
+    env.settingsValues.set("foundry-paste-eater.upload-rules", raw);
+    return new File([header], "photo.jpg", {type: "image/jpeg"});
+  }
+
+  const uploadJpeg = rules => env.api._clipboardStoreChatImage(jpeg(rules));
+
+  const convert = {field: "chat", family: "image", mode: "optimize", codecs: ["png"], stripMetadata: true};
+
+  it.each([{format: "png"}, {mime: "image/png"}])("blocks a JPEG converted to a denied %j before writing", async selector => {
+    mockCanvas();
+    await expect(uploadJpeg([convert, {...selector, mode: "deny"}])).rejects.toMatchObject({clipboardFileRejected: true});
+    expect(env.MockFilePicker.browse).not.toHaveBeenCalled();
+    expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {format: "jpeg", output: png.length - 1}, {mime: "image/png", output: png.length - 1},
+    {format: "png", minWidth: 5000}, {format: "png", source: 10},
+    {format: "png", destinations: ["s3"]}, {format: "png", keepOriginal: true},
+  ])("keeps both source and output restrictions through conversion %j", async limit => {
+    mockCanvas();
+    await expect(uploadJpeg([{...convert, stripMetadata: false}, limit])).rejects.toMatchObject({clipboardFileRejected: true});
+    expect(env.MockFilePicker.browse).not.toHaveBeenCalled();
+  });
+
+  it.each(["jpeg", "png"])("does not skip %s review when the other format prefers automatic conversion", async format => {
+    mockCanvas();
+    const confirm = vi.fn().mockResolvedValue(false);
+    foundry.applications.api = {DialogV2: {confirm}};
+    await expect(uploadJpeg([convert, {field: "chat", format, mode: "review"}])).rejects.toThrow("canceled");
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(env.MockFilePicker.browse).not.toHaveBeenCalled();
+  });
+
+  it("skips a denied encoder and checks the chosen format's own dimensions and bytes", async () => {
+    const {encoder, source, context} = mockCanvas();
+    const {prepareUpload, checkPrepared} = require("../../src/storage/upload-policy");
+    const blob = jpeg([{...convert, codecs: ["webp", "png"]}, {mime: "image/webp", mode: "deny"},
+      {format: "png", edge: 400, output: png.length}, {format: "jpg", edge: 512}]);
+    const destination = env.api._clipboardGetUploadDestination();
+    const file = await prepareUpload(blob, destination, {field: "chat"});
+    expect(file.type).toBe("image/png");
+    expect(context.drawImage).toHaveBeenCalledWith(source, 0, 0, 400, 300);
+    expect(encoder).toHaveBeenCalledOnce();
+    expect(encoder).toHaveBeenCalledWith(expect.any(Function), "image/png", undefined);
+    expect(() => checkPrepared(file, file, destination)).not.toThrow();
+    expect(() => checkPrepared(file, new File([file, "x"], file.name, {type: file.type}), destination)).toThrow("output bytes");
+  });
+
   it("provides separate editable examples and fits each without distortion", () => {
     expect(imageProfiles.map(p => [p.field, p.source / 1024 ** 2, p.output / 1024, ...imageSizes(4000, 3000, p)[0]]))
       .toEqual([
