@@ -7,6 +7,8 @@ const {FoundryPasteEaterRecommendedDefaultsConfig} = require("../settings/recomm
 const {_clipboardCollectSupportBundle, _clipboardDownloadSupportBundle} = require("./bundle");
 const {_clipboardCollectMediaAuditReport, _clipboardDownloadMediaAuditReport} = require("./media-audit");
 const {_clipboardGetReadinessReport} = require("./readiness");
+const {artifactChoices, sharingChoices} = require("./usage");
+const {requireGM} = require("./privacy");
 
 class FoundryPasteEaterReadinessSupportConfig extends CLIPBOARD_IMAGE_FORM_APPLICATION {
   static get defaultOptions() {
@@ -58,6 +60,8 @@ class FoundryPasteEaterReadinessSupportConfig extends CLIPBOARD_IMAGE_FORM_APPLI
 }
 
 class FoundryPasteEaterUploadedMediaAuditConfig extends CLIPBOARD_IMAGE_FORM_APPLICATION {
+  filters = {};
+
   static get defaultOptions() {
     return foundry.utils.mergeObject(super.defaultOptions, {
       id: "foundry-paste-eater-uploaded-media-audit",
@@ -71,9 +75,18 @@ class FoundryPasteEaterUploadedMediaAuditConfig extends CLIPBOARD_IMAGE_FORM_APP
   }
 
   getData() {
-    const report = _clipboardCollectMediaAuditReport();
+    const report = _clipboardCollectMediaAuditReport(this.filters);
+    const {usage} = report;
+    const bytes = count => count === null ? "Unknown" : count.toLocaleString() + " B";
     return {
       report,
+      usage,
+      artifactChoices,
+      sharingChoices,
+      roots: Object.fromEntries(report.uploadRoots.map(root => [root.key, root.label])),
+      used: bytes(usage.provider.usedBytes),
+      limit: bytes(usage.provider.limitBytes),
+      remaining: bytes(usage.provider.remainingBytes),
       groups: report.groups,
       summary: report.summary,
       uploadRoots: report.uploadRoots,
@@ -82,12 +95,21 @@ class FoundryPasteEaterUploadedMediaAuditConfig extends CLIPBOARD_IMAGE_FORM_APP
 
   activateListeners(html) {
     super.activateListeners(html);
+    html.find('[data-action="refresh-audit"]').on("click", event => {
+      event.preventDefault();
+      requireGM();
+      const {elements} = event.currentTarget.form;
+      const days = Number(elements.days.value);
+      if (!Number.isSafeInteger(days) || days < 0) return ui.notifications.warn("Use whole days from zero.");
+      this.filters = {rootKey: elements.rootKey.value, kind: elements.kind.value, sharing: elements.sharing.value, days};
+      this.render(true);
+    });
     html.find('[data-action="download-media-audit"]').on("click", event => this._onDownloadMediaAudit(event));
   }
 
   _onDownloadMediaAudit(event) {
     event.preventDefault();
-    const report = _clipboardCollectMediaAuditReport();
+    const report = _clipboardCollectMediaAuditReport(this.filters);
     _clipboardDownloadMediaAuditReport(report);
     ui.notifications.info(`${CLIPBOARD_IMAGE_TITLE}: Downloaded the uploaded media audit report.`);
   }

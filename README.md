@@ -267,13 +267,13 @@ Open **Game Settings → Configure Settings → Module Settings → Foundry Past
 
 - **A player can paste text but cannot upload.** Open **Readiness & Support**. Check file permissions, the active storage destination and write access. The panel reports configuration without uploading a test file.
 - **Paste changes an unexpected object.** Check the focused field, active layer, selection and copied Foundry objects. Clear the selection to place something new. To open the new PDF directly from an existing pin, select the Note before pasting.
-- **You need to trace an upload.** **Uploaded Media Audit** lists current world references under known upload roots. It cannot inventory a bucket, identify every orphan or delete files.
+- **You need to trace an upload.** Open **Uploaded Media Audit** as GM. Compare visible references and recent uploads on this client. Choose a root, artifact, sharing and minimum age, then click **Refresh**. Repeated file labels identify the same path within one report. Check incomplete uploads before retrying. [Host totals and retention review](docs/attachment-policy.md#adm09--reporting-and-retention) need separate evidence. The audit never deletes files.
 - **You need help reproducing a problem.** Download a support bundle from **Readiness & Support**. Enable client **Verbose logging** only while troubleshooting. Review reports for world names, paths and private details before sharing them.
 
 <details>
 <summary>Read-only diagnostics for GM macros</summary>
 
-Access `game.modules.get("foundry-paste-eater").api` and call `getReadinessReport()`, `collectSupportBundle()` or `collectMediaAuditReport()`.
+Access `game.modules.get("foundry-paste-eater").api` and call `getReadinessReport()`, `collectSupportBundle()` or `collectMediaAuditReport()`. Each call checks GM access. Audit paths now use report-local file labels. Support log entries omit verbose details.
 
 </details>
 

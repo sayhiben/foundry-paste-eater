@@ -9,6 +9,8 @@ const {
   CLIPBOARD_IMAGE_MODULE_ID,
 } = require("../constants");
 const {_clipboardGetKnownUploadRoots} = require("./known-roots");
+const {requireGM, _clipboardRedactSupportSecrets} = require("./privacy");
+const {collectUsage} = require("./usage");
 
 /**
  * @typedef {import("../contracts").MediaAuditReference} MediaAuditReference
@@ -22,7 +24,7 @@ function _clipboardNormalizeAuditPath(path) {
 
   try {
     const parsedUrl = new URL(rawPath, globalThis.location?.origin || "http://localhost");
-    return parsedUrl.pathname.replace(/^\/+/, "");
+    return decodeURI(parsedUrl.pathname).replace(/^\/+/, "");
   } catch (_error) {
     return rawPath
       .replaceAll("\\", "/")
@@ -40,7 +42,10 @@ function _clipboardMatchUploadRoot(path, uploadRoots) {
   const normalizedPath = _clipboardNormalizeAuditPath(path);
   if (!normalizedPath) return null;
 
-  return uploadRoots.find(root => normalizedPath === root.target || normalizedPath.startsWith(`${root.target}/`)) || null;
+  // A more specific historical root must win over its parent.
+  return uploadRoots.reduce((match, root) =>
+    (!match || match.target.length < root.target.length) &&
+    (normalizedPath === root.target || normalizedPath.startsWith(`${root.target}/`)) ? root : match, null);
 }
 
 function _clipboardInferAuditContext(path, uploadRoot, fallbackContext) {
@@ -65,9 +70,10 @@ function _clipboardCollectChatMessagePaths(message) {
   const content = String(message?.content || "");
   if (!content.includes("foundry-paste-eater-chat-message")) return [];
 
-  const container = document.createElement("div");
+  // A template's inert content cannot fetch remote thumbnails during an audit.
+  const container = document.createElement("template");
   container.innerHTML = content;
-  const elements = Array.from(container.querySelectorAll("img[src], video[src], audio[src], source[src], a[href]"));
+  const elements = Array.from(container.content.querySelectorAll("img[src], video[src], audio[src], source[src], a[href]"));
   const paths = new Set();
   for (const element of elements) {
     const value = element.getAttribute("src") || element.getAttribute("href") || "";
@@ -110,6 +116,7 @@ function _clipboardCreateAuditReference({
 }
 
 function _clipboardCollectDocumentMediaReferences(document, uploadRoots, options) {
+  if (document?.visible === false) return [];
   const path = document?.texture?.src || document?.img || "";
   const uploadRoot = _clipboardMatchUploadRoot(path, uploadRoots);
   const reference = _clipboardCreateAuditReference({
@@ -156,12 +163,14 @@ function _clipboardCollectJournalPdfPageReferences(entry, page, uploadRoots) {
 /**
  * @returns {MediaAuditReport}
  */
-function _clipboardCollectMediaAuditReport() {
+function _clipboardCollectMediaAuditReport(filters = {}) {
+  requireGM();
   const uploadRoots = _clipboardGetKnownUploadRoots({includeCurrent: true});
   /** @type {MediaAuditReference[]} */
   const references = [];
 
   for (const actor of game?.actors?.contents || []) {
+    if (actor.visible === false) continue;
     references.push(..._clipboardCollectDocumentMediaReferences(actor, uploadRoots, {
       documentType: "Actor",
       documentId: actor.id,
@@ -185,6 +194,7 @@ function _clipboardCollectMediaAuditReport() {
   }
 
   for (const scene of game?.scenes?.contents || []) {
+    if (scene.visible === false) continue;
     for (const token of scene?.tokens?.contents || []) {
       references.push(..._clipboardCollectDocumentMediaReferences(token, uploadRoots, {
         documentType: "Token",
@@ -213,7 +223,7 @@ function _clipboardCollectMediaAuditReport() {
       references.push(..._clipboardCollectDocumentMediaReferences(note, uploadRoots, {
         documentType: "Note",
         documentId: note.id,
-        documentName: note.text || note.name || note.id,
+        documentName: note.name || note.id,
         field: "texture.src",
         fallbackContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CANVAS,
         sceneId: scene.id || null,
@@ -222,6 +232,7 @@ function _clipboardCollectMediaAuditReport() {
     }
 
     for (const sound of scene?.sounds?.contents || []) {
+      if (sound.visible === false) continue;
       const soundPath = sound?.path || "";
       const soundRoot = _clipboardMatchUploadRoot(soundPath, uploadRoots);
       const soundReference = _clipboardCreateAuditReference({
@@ -240,7 +251,9 @@ function _clipboardCollectMediaAuditReport() {
   }
 
   for (const playlist of game?.playlists?.contents || []) {
+    if (playlist.visible === false) continue;
     for (const sound of playlist?.sounds?.contents || []) {
+      if (sound.visible === false) continue;
       const soundPath = sound?.path || "";
       const soundRoot = _clipboardMatchUploadRoot(soundPath, uploadRoots);
       const soundReference = _clipboardCreateAuditReference({
@@ -257,7 +270,9 @@ function _clipboardCollectMediaAuditReport() {
   }
 
   for (const entry of game?.journal?.contents || []) {
+    if (entry.visible === false) continue;
     for (const page of entry?.pages?.contents || []) {
+      if (page.visible === false) continue;
       references.push(..._clipboardCollectJournalPdfPageReferences(entry, page, uploadRoots));
     }
   }
@@ -294,8 +309,32 @@ function _clipboardCollectMediaAuditReport() {
     }
   }
 
+  // Use only already available index fields. Never unlock or load a pack.
+  for (const pack of game?.packs?.contents || []) {
+    if (pack.visible !== true) continue;
+    for (const row of pack.index?.contents || []) {
+      if (row.visible === false) continue;
+      const index = references.length + 1;
+      references.push(..._clipboardCollectDocumentMediaReferences(row, uploadRoots, {
+        documentType: "CompendiumIndex", documentId: "row-" + index, documentName: "Pack index",
+        field: row.texture?.src ? "texture.src" : "img", fallbackContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_DOCUMENT_ART,
+      }));
+    }
+  }
+
+  const usage = collectUsage(uploadRoots, references, _clipboardNormalizeAuditPath, filters);
   const groupsMap = new Map();
+  const aliases = new Map();
   for (const reference of references) {
+    // Keep equal references comparable without exposing filenames, message
+    // content, PDF titles, signed query strings or provider credentials.
+    const normalized = reference.normalizedPath;
+    if (!aliases.has(normalized)) aliases.set(normalized, "Asset " + (aliases.size + 1));
+    reference.path = reference.normalizedPath = aliases.get(normalized);
+    if (["ChatMessage", "JournalEntryPage", "AmbientSound", "PlaylistSound"].includes(reference.documentType) ||
+        /[?&#]|https?:\/\/|\.\w{2,5}$/i.test(reference.documentName)) {
+      reference.documentName = reference.documentId;
+    }
     const groupKey = [reference.uploadRootKey, reference.context, reference.documentType].join("|");
     const existingGroup = groupsMap.get(groupKey) || {
       key: groupKey,
@@ -318,8 +357,9 @@ function _clipboardCollectMediaAuditReport() {
       left.context.localeCompare(right.context) ||
       left.documentType.localeCompare(right.documentType));
 
-  return {
+  return _clipboardRedactSupportSecrets({
     generatedAt: new Date().toISOString(),
+    usage,
     uploadRoots,
     references: references.sort((left, right) => left.normalizedPath.localeCompare(right.normalizedPath)),
     groups,
@@ -328,13 +368,16 @@ function _clipboardCollectMediaAuditReport() {
       groupCount: groups.length,
       rootCount: uploadRoots.length,
     },
-  };
+  });
 }
 
 function _clipboardCreateMediaAuditFile(report = _clipboardCollectMediaAuditReport()) {
+  requireGM();
   const safeTimestamp = report.generatedAt.replaceAll(":", "-");
   const filename = `foundry-paste-eater-media-audit-${safeTimestamp}.json`;
-  const content = JSON.stringify(report, null, 2);
+  // Keep useful group counts in shared files without world document titles.
+  const content = JSON.stringify(report, (key, value) =>
+    ["documentName", "sceneName"].includes(key) ? undefined : value, 2);
   const url = globalThis.URL?.createObjectURL?.(new Blob([content], {type: "application/json"})) || "";
   return {filename, content, url};
 }

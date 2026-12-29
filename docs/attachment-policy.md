@@ -121,7 +121,28 @@ Use unique object keys and [conditional creation where supported](https://docs.a
 
 ## ADM09 · Reporting and retention
 
-Keep current readiness and media audit read-only. Show tracked versus externally measured bytes, unknown coverage, update time, quota warnings and failed jobs. Keep clipboard contents, signed URLs, private names and storage secrets out of shared reports. Distinguish unreferenced here from safe to remove across other worlds, packs, sheets and backups.
+**Current build.** GMs can refresh **Uploaded Media Audit** and export JSON without writing to storage or world documents. The same GM check applies to the three support API methods. The audit separates three measurements.
+
+- **References** count visible fields on Actors, scene objects, sounds, PDF pages and chat cards, plus already loaded visible pack index art. An asset label groups matching paths within this report. Other systems, unloaded documents, aliases, shared paths across buckets and other worlds can make those associations incomplete. The export omits document titles. Support bundles omit verbose log details.
+- **This session** counts acknowledged upload bytes and estimates transfer from attempted payload sizes for the latest 100 Paste Eater operations with writes on this GM client. Reloading clears this history. An unconfirmed attempt may have reached storage. A missing visible reference can mean a staged edit, hidden field or failed save. Check before retrying.
+- **Host report** shows the selected root’s measured usage, limit, remaining budget and timestamp only when supplied by an integration. Warnings start at 80% of measured capacity. Readings older than 24 hours are stale. Missing or conflicting readings leave usage unknown. A stale reading never supplies current remaining space.
+
+Filter by known root, artifact, sharing status and minimum age, then choose **Refresh**. Only isolated, unreferenced temporary staging with current evidence of exclusive use qualifies for investigation. Unknown ages are excluded from positive age filters. References, shared objects, handouts and uncertain uploads cannot qualify. No group is a deletion list.
+
+**Optional host integration.** A trusted adapter can listen for the synchronous Foundry hook `foundryPasteEaterUsage(rootKey, accept)`. Call `accept` once with a cached snapshot for that GM and exact root. Omit credentials, object names and URLs. The module supplies no provider scanner. For example, a snapshot may contain
+
+```js
+{
+  rootKey: "data||shared-art",
+  measuredAt: 1798761600000,
+  usedBytes: 800000,
+  limitBytes: 1000000,
+  shared: true,
+  staging: [{count: 2, bytes: 1000, newestAt: 1796083200000, isolated: true, unreferenced: true}]
+}
+```
+
+Use integer milliseconds since the Unix epoch and nonnegative integer bytes. The root key comes from the audit’s `uploadRoots`. Omit optional `limitBytes`, `shared` or `staging` if unknown. Up to 100 staging groups are considered. Supply `shared: false` only for exclusive roots, and mark staging unreferenced only after a complete independent check. These values are advisory. A GM macro can use `collectMediaAuditReport({rootKey, kind: "preview", days: 30, sharing: "shared"})`.
 
 Default to report-only. Any future cleanup needs a separate authorized workflow with a preview, scope, grace period, recheck, backup and tested restore. Apply [provider lifecycle rules](https://docs.aws.amazon.com/AmazonS3/latest/userguide/intro-lifecycle-rules.html) only to isolated, explicitly disposable objects. Never expire live handouts or shared assets based on age alone.
 

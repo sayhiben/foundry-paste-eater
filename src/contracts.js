@@ -115,6 +115,7 @@
 /**
  * @typedef {Object} MediaAuditReport
  * @property {string} generatedAt
+ * @property {ReturnType<import("./support/usage").collectUsage>} usage
  * @property {UploadRoot[]} uploadRoots
  * @property {MediaAuditReference[]} references
  * @property {MediaAuditGroup[]} groups

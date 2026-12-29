@@ -23,6 +23,7 @@ const {
 } = require("../storage");
 const {_clipboardGetSettingsThatDifferFromDefaults} = require("../settings/recommended-defaults");
 const {_clipboardNormalizeUploadRoot} = require("./known-roots");
+const {requireGM, _clipboardRedactSupportSecrets} = require("./privacy");
 
 /**
  * @typedef {import("../contracts").ReadinessCheck} ReadinessCheck
@@ -129,7 +130,7 @@ function _clipboardEvaluateStorageReadinessSection() {
       isS3 ? (endpoint ? "pass" : "warn") : "pass",
       isS3
         ? (endpoint
-          ? `Foundry is exposing an S3 endpoint/base URL for this world: ${endpoint}.`
+          ? "Foundry exposes an S3 endpoint for this world."
           : "Foundry is not exposing an S3 endpoint/base URL to the client right now.")
         : "Endpoint visibility only applies when the current source is S3-compatible storage.",
       isS3
@@ -264,6 +265,7 @@ function _clipboardEvaluateDefaultProfileSection() {
  * @returns {ReadinessReport}
  */
 function _clipboardGetReadinessReport() {
+  requireGM();
   /** @type {ReadinessSection[]} */
   const sections = [
     _clipboardEvaluateClientCapabilitySection(),
@@ -281,7 +283,7 @@ function _clipboardGetReadinessReport() {
   return {
     generatedAt: new Date().toISOString(),
     statusCounts,
-    sections,
+    sections: _clipboardRedactSupportSecrets(sections),
   };
 }
 

@@ -6,6 +6,8 @@ const {
   closeReadinessSupportConfig,
   closeUploadedMediaAuditConfig,
   closeUploadDestinationConfig,
+  closeOwnedContext,
+  createAuthenticatedPage,
   openReadinessSupportConfig,
   openUploadedMediaAuditConfig,
   restoreModuleSettings,
@@ -72,8 +74,8 @@ async function resetClipboardUi(page) {
   });
 }
 
-async function seedAuditFixtures(page) {
-  await page.evaluate(async () => {
+async function seedAuditFixtures(page, run) {
+  await page.evaluate(async ({prefix, runId}) => {
     await game.settings.set("foundry-paste-eater", "image-location-source", "data");
     await game.settings.set("foundry-paste-eater", "image-location", "audit-browser-root");
     await game.settings.set("foundry-paste-eater", "image-location-bucket", "");
@@ -87,7 +89,7 @@ async function seedAuditFixtures(page) {
 
     const ActorDocument = globalThis.Actor || foundry.documents.Actor;
     const actor = await ActorDocument.create({
-      name: "Audit Hero",
+      name: prefix + " Audit Hero",
       type: CONFIG.Actor.defaultType || game.system.documentTypes.Actor?.[0] || "character",
       img: "audit-browser-root/document-art/user-1/2026-04/portrait.png",
       prototypeToken: {
@@ -100,7 +102,7 @@ async function seedAuditFixtures(page) {
     await canvas.scene.createEmbeddedDocuments("Token", [{
       actorId: actor.id,
       actorLink: true,
-      name: "Audit Token",
+      name: prefix + " Audit Token",
       texture: {src: "audit-browser-root/canvas/user-1/2026-04/token-scene.png"},
       width: 1,
       height: 1,
@@ -109,7 +111,7 @@ async function seedAuditFixtures(page) {
     }]);
     await canvas.scene.createEmbeddedDocuments("Tile", [{
       name: "Audit Tile",
-      texture: {src: "audit-browser-root/canvas/user-1/2026-04/tile.png"},
+      texture: {src: "audit-browser-root/canvas/" + runId + "/tile.png"},
       width: 200,
       height: 200,
       x: 400,
@@ -118,17 +120,17 @@ async function seedAuditFixtures(page) {
     await canvas.scene.createEmbeddedDocuments("Note", [{
       entryId: null,
       pageId: null,
-      text: "Audit Note",
+      text: prefix + " Audit Note",
       x: 700,
       y: 100,
       texture: {src: "audit-browser-root/canvas/user-1/2026-04/note.png"},
     }]);
     await foundry.documents.ChatMessage.create({
-      content: '<figure class="foundry-paste-eater-chat-message"><a href="audit-browser-root/chat/user-1/2026-04/chat.png">Open full media</a></figure>',
+      content: prefix + '<figure class="foundry-paste-eater-chat-message"><a href="audit-browser-root/chat/user-1/2026-04/chat.png">Open full media</a></figure>',
       speaker: foundry.documents.ChatMessage.getSpeaker(),
       user: game.user.id,
     });
-  });
+  }, run);
 }
 
 test("Readiness & Support renders expected statuses and launches existing configuration flows", async ({foundryPage: page}, testInfo) => {
@@ -170,6 +172,7 @@ test("Readiness & Support renders expected statuses and launches existing config
 
 test("Readiness & Support downloads a sanitized support bundle", async ({foundryPage: page}, testInfo) => {
   let run = null;
+  const roots = await page.evaluate(() => game.settings.get("foundry-paste-eater", "known-upload-roots"));
 
   try {
     await captureClipboardUi(page);
@@ -196,16 +199,18 @@ test("Readiness & Support downloads a sanitized support bundle", async ({foundry
   } finally {
     await closeReadinessSupportConfig(page).catch(() => {});
     await cleanupClipboardRun(page, run);
+    await restoreModuleSettings(page, {"known-upload-roots": roots});
   }
 });
 
-test("Uploaded Media Audit renders grouped referenced media and exports JSON", async ({foundryPage: page}, testInfo) => {
+test("ADM09 FS10 Uploaded Media Audit renders grouped referenced media and exports JSON", async ({foundryPage: page}, testInfo) => {
   let run = null;
+  const roots = await page.evaluate(() => game.settings.get("foundry-paste-eater", "known-upload-roots"));
 
   try {
     await captureClipboardUi(page);
     run = await beginClipboardRun(page, testInfo);
-    await seedAuditFixtures(page);
+    await seedAuditFixtures(page, run);
 
     await openUploadedMediaAuditConfig(page);
     await expect(page.locator("#foundry-paste-eater-uploaded-media-audit")).toContainText("Audit Summary");
@@ -214,7 +219,31 @@ test("Uploaded Media Audit renders grouped referenced media and exports JSON", a
     await expect(page.locator("#foundry-paste-eater-uploaded-media-audit")).toContainText("chat");
     await expect(page.locator("#foundry-paste-eater-uploaded-media-audit")).toContainText("canvas");
     await expect(page.locator("#foundry-paste-eater-uploaded-media-audit")).toContainText("Audit Hero");
-    await expect(page.locator("#foundry-paste-eater-uploaded-media-audit")).toContainText("tile.png");
+    const panel = page.locator("#foundry-paste-eater-uploaded-media-audit");
+    await expect(panel).not.toContainText("tile.png");
+    await expect(panel).toContainText("Asset 1");
+    await expect(panel).toContainText("Remaining Unknown");
+    const report = panel.locator('[data-role="usage-report"]');
+    const state = () => page.evaluate(() => ({
+      roots: game.settings.get("foundry-paste-eater", "known-upload-roots"),
+      actors: game.actors.size, messages: game.messages.size, tiles: canvas.scene.tiles.size,
+    }));
+    const before = await state();
+    await report.locator('select[name="rootKey"]').selectOption({value: "data||audit-browser-root"});
+    await report.locator('select[name="kind"]').selectOption("preview");
+    await report.locator('input[name="days"]').fill("30");
+    const originalReport = await report.elementHandle();
+    await report.getByRole("button", {name: "Refresh"}).click();
+    await originalReport.waitForElementState("hidden");
+    await expect(report.locator('select[name="kind"]')).toHaveValue("preview");
+    await expect(report).toContainText("0 of 0 for review");
+    // Foundry can give form notes a 100% flex basis, pushing controls over the next card.
+    expect(await report.evaluate(section => section.scrollHeight - section.clientHeight)).toBeLessThanOrEqual(1);
+    if (process.env.PE_CAPTURE) {
+      await report.evaluate(section => section.scrollIntoView({block: "center", behavior: "instant"}));
+      await expect(report.getByRole("button", {name: "Refresh"})).toBeInViewport();
+      await report.screenshot({path: "docs/review/target-54.png", animations: "disabled"});
+    }
 
     await resetClipboardUi(page);
     await page.click("#foundry-paste-eater-uploaded-media-audit [data-action='download-media-audit']");
@@ -223,8 +252,34 @@ test("Uploaded Media Audit renders grouped referenced media and exports JSON", a
     expect(uiState.downloads.at(-1).filename).toMatch(/^foundry-paste-eater-media-audit-/);
     expect(uiState.downloads.at(-1).content).toContain('"referenceCount"');
     expect(uiState.downloads.at(-1).content).toContain("audit-browser-root");
+    const {content} = uiState.downloads.at(-1);
+    expect(content).not.toMatch(/token=secret|tile\.png|Audit Hero/);
+    expect(JSON.parse(content).usage.retention).toMatchObject({days: 30, kind: "preview", review: 0});
+    expect(await state()).toEqual(before);
   } finally {
     await closeUploadedMediaAuditConfig(page).catch(() => {});
-    await cleanupClipboardRun(page, run);
+    await cleanupClipboardRun(page, run && {...run, uploadFolder: "audit-browser-root/canvas/" + run.runId});
+    await restoreModuleSettings(page, {"known-upload-roots": roots});
+  }
+});
+
+test("ADM09 FS10 Player cannot collect GM reports", async ({browser}) => {
+  const session = await createAuthenticatedPage(browser, {user: "Clipboard QA 2", password: ""}, {reuseAuth: false});
+  try {
+    const result = await session.page.evaluate(() => {
+      const api = game.modules.get("foundry-paste-eater").api;
+      return {gm: game.user.isGM, denied: ["getReadinessReport", "collectSupportBundle", "collectMediaAuditReport"]
+        .map(name => {
+          try {
+            api[name]();
+            return false;
+          } catch (error) {
+            return /Only a GM/.test(error.message);
+          }
+        })};
+    });
+    expect(result).toEqual({gm: false, denied: [true, true, true]});
+  } finally {
+    await closeOwnedContext(session.context);
   }
 });

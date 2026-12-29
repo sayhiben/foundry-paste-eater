@@ -6,7 +6,40 @@
       <span class="foundry-paste-eater-status-pill">Groups: {{summary.groupCount}}</span>
       <span class="foundry-paste-eater-status-pill">References: {{summary.referenceCount}}</span>
     </div>
-    <p class="notes">This audit is reference-based only. It reports current world references under known upload roots and does not inventory storage or delete anything.</p>
+    <p class="notes">{{usage.distinctPaths}} distinct paths in visible world documents and loaded pack indexes. File labels apply to this report only. Checked {{report.generatedAt}}.</p>
+  </section>
+
+  <section class="foundry-paste-eater-panel-card" data-role="usage-report">
+    <h2>Uploads in this GM session</h2>
+    <p><strong>{{usage.session.confirmedBytes}} bytes</strong> in {{usage.session.confirmedWrites}} acknowledged writes across all destinations. Estimated upload traffic is {{usage.session.transferEstimate}} bytes.</p>
+    <p class="notes">Latest 100 operations on this client. {{#if usage.session.lastAttempt}}Last attempt {{usage.session.lastAttempt}}.{{else}}No uploads observed yet.{{/if}} Totals exclude other clients and earlier sessions.</p>
+    <div class="foundry-paste-eater-status-summary">
+      <span class="foundry-paste-eater-status-pill">{{usage.session.failed}} unconfirmed writes</span>
+      <span class="foundry-paste-eater-status-pill">{{usage.session.incomplete}} incomplete operations</span>
+      <span class="foundry-paste-eater-status-pill">{{usage.session.unobserved}} without a visible reference</span>
+    </div>
+
+    <h2>Storage and retention review</h2>
+    <label>Known upload root
+      <select name="rootKey">{{selectOptions roots selected=usage.rootKey}}</select>
+    </label>
+    <div class="flexrow">
+      <label>Artifact
+        <select name="kind">{{selectOptions artifactChoices selected=usage.retention.kind}}</select>
+      </label>
+      <label>Sharing
+        <select name="sharing">{{selectOptions sharingChoices selected=usage.retention.sharing}}</select>
+      </label>
+      <label>Minimum age in days
+        <input type="number" min="0" step="1" name="days" value="{{usage.retention.days}}">
+      </label>
+      <button type="button" data-action="refresh-audit"><i class="fas fa-rotate"></i> Refresh</button>
+    </div>
+    <p><strong>{{usage.rootLabel}}</strong> · Host report · {{usage.provider.state}}
+      {{#if usage.provider.measuredAt}} · {{usage.provider.measuredAt}}{{/if}}</p>
+    <p>Used {{used}} · Limit {{limit}} · Remaining {{remaining}}</p>
+    <p><strong>{{usage.retention.review}} of {{usage.retention.matches}} for review</strong> ({{usage.retention.reviewBytes}} bytes). Excluded {{usage.retention.live}} linked, {{usage.retention.shared}} shared and {{usage.retention.uncertain}} uncertain.</p>
+    <p class="notes">Only isolated temporary files with current host evidence qualify for review. {{usage.session.outsideRoots}} writes could not be assigned to one root. Other worlds, packs and backups may still use a file. This panel never deletes anything.</p>
   </section>
 
   {{#if groups.length}}
@@ -31,7 +64,7 @@
               <th scope="col">Document</th>
               <th scope="col">Field</th>
               <th scope="col">Scene</th>
-              <th scope="col">Path</th>
+              <th scope="col">File label</th>
             </tr>
           </thead>
           <tbody>

@@ -2,7 +2,7 @@ const {allowTransfer} = require("../storage/budgets");
 const {svgMode} = require("../storage/svg");
 const {_clipboardGetFileExtension} = require("../media");
 const {documentFile, canUpload} = require("../paste/document-files");
-const {_clipboardHasPasteConflict} = require("../paste/workflow-runner");
+const {_clipboardExecutePasteWorkflow, _clipboardHasPasteConflict} = require("../paste/workflow-runner");
 const {_clipboardReadDataTransferText} = require("../transfer-text");
 const {_clipboardExtractTextFromHtml} = require("../text");
 
@@ -130,12 +130,19 @@ function openDraft(button, {title, destination, action, name, current, kinds, sa
     const draft = {name: field.value.trim(), text: input.value, file, type: select.value};
     create.disabled = cancel.disabled = input.disabled = field.disabled = select.disabled = true;
     dialog.addEventListener("cancel", event => event.preventDefault());
-    try {
-      if (!valid() || !await save(draft, valid)) {
+    // Count acknowledged writes even when creation fails after a successful upload.
+    // Only a boolean may reach workflow diagnostics. Draft contents stay local.
+    const submit = async () => {
+      try {
+        if (valid() && await save(draft, valid)) return true;
         ui.notifications.warn("Creation stopped. Check the destination and uploads before retrying.");
+      } catch {
+        ui.notifications.warn("Could not finish creation. Check file support, permissions and uploads before retrying.");
       }
-    } catch {
-      ui.notifications.warn("Could not finish creation. Check file support, permissions and uploads before retrying.");
+      return false;
+    };
+    try {
+      await _clipboardExecutePasteWorkflow(submit, {respectCopiedObjects: false, privateChat: true, notifyError: false});
     } finally {
       dialog.close();
     }

@@ -330,6 +330,23 @@
   gap: 0.75rem;
 }
 
+/* Foundry sizes form notes as full rows. Let their text set the height in these columns. */
+#foundry-paste-eater-uploaded-media-audit .foundry-paste-eater-panel-card > p.notes {
+  flex: 0 0 auto;
+}
+
+.foundry-paste-eater-uploaded-media-audit [data-role="usage-report"] label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.foundry-paste-eater-uploaded-media-audit [data-role="usage-report"] .flexrow {
+  align-items: end;
+  gap: 0.75rem;
+}
+
 .foundry-paste-eater-panel-card {
   display: flex;
   flex-direction: column;
