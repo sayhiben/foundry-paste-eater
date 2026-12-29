@@ -4,6 +4,18 @@
 
 **Baseline on 28 December 2026.** Windows host, Foundry VTT 14.371, Universal Tabletop 1.2.1, GM account, local build of Paste Eater 1.4.2. Record newer results alongside their versions. Count a native check only for the exact producer, gesture, target, role and device tested. Keep failures and blocked cases visible. A blank platform history means pending.
 
+## Local image processing · ADM03, AR10 and AR02
+
+**28 December 2026 · Windows · browser-only.** Playwright ran the #45 source helpers with stubbed permissions and settings. Generated 4,000 × 3,000 PNGs had a transparent corner and a noisy band. Each avatar and portrait reopened as WebP at 512 × 384 and 1,024 × 768 respectively. Transparent and opaque samples measured alpha 0 and 255. Adding a required credit produced PNG. The separate icon probe used a smaller source because the 10 MB fixture exceeded the 8 MiB icon limit and was refused as intended.
+
+| Browser | Source bytes | Avatar bytes | Portrait bytes | Credited avatar bytes |
+| --- | --- | --- | --- | --- |
+| Chrome 159.0.8154.113 | 10,104,490 | 10,738 | 69,742 | 134,817 |
+| Firefox 146.0.1 | 10,208,919 | 30,184 | 115,858 | 169,579 |
+| Windows WebKit 26.0 | 9,989,224 | 33,014 | 125,988 | 165,012 |
+
+Firefox initially rejected the rotated JPEG Blob. The image-element fallback then passed. All three decoded the 100 × 80 orientation-6 JPEG as 80 × 100, red above blue, with no EXIF marker in the output. Half-transparent green composited over black and white within one channel level of the expected colors. These checks used generated files in memory. They do not verify upload destinations, real phone cameras, native gestures or actual Safari devices.
+
 ## Review fixes for paste rules and SVG drafts
 
 **28 December 2026 · Windows · Chrome 159.0.8154.113 · Foundry 14.371 · Universal Tabletop System 1.2.1.** One Playwright worker used a GM in the disposable world with User Data. The browser loaded the candidate JavaScript and CSS locally. Paste events were synthetic. The checks below cover five distinct cases. They do not verify a physical clipboard gesture.

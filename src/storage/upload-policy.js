@@ -2,8 +2,8 @@ const {effectiveRule, parseProfile, roles} = require("../settings/upload-rules")
 const {_clipboardGetSetting} = require("../settings/schema");
 const {_clipboardGetFileExtension, _clipboardNormalizeMimeType} = require("../media");
 const {check, checkOutput, refuse} = require("./budgets");
-const {readBytes, canonicalType} = require("./media-response");
-const {rasterHeader} = require("./preflight");
+const {canonicalType} = require("./media-response");
+const {optimizeImage} = require("./optimize");
 
 const approvals = new WeakMap();
 
@@ -50,17 +50,6 @@ function checkResult(file, rule) {
   if (rule.codecs && !rule.codecs.includes(format)) refuse("This output format is not permitted by the upload rules.");
 }
 
-async function fitImage(blob, rule) {
-  if (rule.stripMetadata || rule.attribution || rule.minGrid) refuse("This rule needs a compatible local image processor.");
-  const bytes = await readBytes(blob);
-  let size;
-  try { size = rasterHeader(bytes, blob.type); } catch { refuse("Cannot check image bounds for this format."); }
-  const [w, h] = size;
-  if (w < (rule.minWidth || 1) || h < (rule.minHeight || 1) || Math.max(w, h) > rule.edge ||
-      w * h > rule.pixels) refuse("The image cannot meet the upload dimensions.");
-  return blob;
-}
-
 async function prepareUpload(blob, destination, context) {
   const profile = parseProfile();
   if (!profile.rules.length && !Object.keys(profile.host).length) return blob;
@@ -78,8 +67,13 @@ async function prepareUpload(blob, destination, context) {
   let output = blob;
   const rows = [profile.host, ...matches.map(index => profile.rules[index - 1])];
   const sizing = rows.some(row => row.edge || row.pixels || row.minWidth || row.minHeight || row.minGrid);
-  if (input.family === "image" && (sizing || rule.stripMetadata || rule.attribution)) {
-    output = await fitImage(blob, rule);
+  const conversion = rule.mode !== "retain" && (blob.size > rule.output ||
+    (rule.codecs && !rule.codecs.includes(input.format)));
+  if (input.family === "image" && (sizing || rule.stripMetadata || rule.attribution || conversion)) {
+    if (rule.minGrid || !["png", "jpeg", "webp", "gif", "apng", "avif", "bmp"].includes(input.format)) {
+      refuse("Cannot apply these image rules to this source. Export a compatible still.");
+    }
+    output = await optimizeImage(blob, rule, input);
   } else if (sizing && ["texture", "video"].includes(input.family)) {
     refuse("Cannot verify the requested dimensions on this format.");
   }
