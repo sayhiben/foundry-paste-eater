@@ -329,6 +329,7 @@ async function _clipboardWithChatUrlFallback(imageInput, target, action, audienc
       owner.activeElement === target && owner.hasFocus() && (target.value ?? target.innerHTML) === original &&
       !target.closest("[readonly], :disabled, [hidden], [inert], [contenteditable=false]");
     if (unchanged && _clipboardInsertTextAtTarget(target, imageInput.text || imageInput.url)) {
+      require("./reaction-preview").offerReactionPreview(target, imageInput.url, audience);
       _clipboardLog("info", "Inserted the original URL into chat after media handling failed", {
         imageInput: _clipboardDescribeImageInput(imageInput),
         error: _clipboardSerializeError(error),

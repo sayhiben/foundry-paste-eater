@@ -200,6 +200,8 @@ Direct clipboard access can require HTTPS or localhost and browser permission. T
 
 Foundry, the browser and the clipboard source determine what can actually be decoded. If several pasted files fit the target, choose one by name and type or cancel before upload. Chat drops use the same choice. One compatible file goes straight to the usual workflow. A browser image with alternate formats counts once. Some browsers expose only the first file. To pick a specific file in that case, use the upload button.
 
+GIPHY and Tenor links stay editable, including search, sticker and CDN links copied with an image. A GIF file you supply separately still follows the normal upload rules. Only an [approved GIPHY integration](docs/link-attachments.md#reaction-previews) can offer an on-demand preview in empty public chat.
+
 Social posts and private channels stay links, even on approved hosts. Paste Eater keeps a Reddit comment or gallery URL intact and skips companion thumbnails, embedded players and outbound stories. It recognizes common federated post paths. Use native paste for other sites when in doubt.
 
 Hosted video, music and podcast pages stay editable, including timestamps and playlists. Paste a supported video link directly into the Journal video source for Foundry to handle. Paste Eater skips feeds, streaming manifests, known viewer pages and map templates. To import a recording, use a local file or a direct file URL you have permission to use.

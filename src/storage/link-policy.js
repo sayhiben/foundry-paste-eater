@@ -13,7 +13,18 @@ const SOCIAL_HOSTS = [
   "discord.com", "discordapp.com", "discordapp.net", "slack.com", "slack-files.com", "slack-edge.com",
 ];
 
+const REACTION_HOSTS = ["giphy.com", "gph.is", "giphy.app.link", "tenor.com", "tenor.co", "tenor.gif", "riffsy.com"];
+
+function isReactionLink(value) {
+  try {
+    return matchesHost(new URL(value).hostname.replace(/\.$/, ""), REACTION_HOSTS);
+  } catch {
+    return false;
+  }
+}
+
 const SERVICE_HOSTS = [
+  ...REACTION_HOSTS,
   "youtube.com", "youtu.be", "youtube-nocookie.com", "ytimg.com", "googlevideo.com",
   "vimeo.com", "vimeocdn.com", "twitch.tv", "twitchcdn.net", "ttvnw.net",
   "spotify.com", "spotify.link", "spotifycdn.com", "soundcloud.com", "sndcdn.com",
@@ -106,4 +117,4 @@ function protectedTransferLink(transfer) {
   return link;
 }
 
-module.exports = {isPrivateLink, publicLinkAction, protectedTransferLink};
+module.exports = {isReactionLink, isPrivateLink, publicLinkAction, protectedTransferLink};
