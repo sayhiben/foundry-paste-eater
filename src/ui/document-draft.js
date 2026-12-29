@@ -23,7 +23,7 @@ function addAction(container, title, open) {
 
 // A paste only stages a local draft. Resolve the document destination again
 // before creating anything. Use the receiving window, including detached sheets.
-function openDraft(button, {title, destination, action, name, current, kinds, save, types, defaultType, measure}) {
+function openDraft(button, {title, destination, action, name, current, kinds, save, types, defaultType, measure, textWarning}) {
   if (!current()) return ui.notifications.warn("This destination is no longer editable.");
   const doc = button.ownerDocument;
   const dialog = doc.createElement("dialog");
@@ -66,10 +66,11 @@ function openDraft(button, {title, destination, action, name, current, kinds, sa
   };
   const update = () => {
     const text = kinds.includes("text") && input.value.trim();
-    status.textContent = file ? file.kind + " · " + file.blob.name : text ? "Text page" : "";
+    const warning = !file && text && textWarning?.(input.value);
+    status.textContent = warning || (file ? file.kind + " Â· " + file.blob.name : text ? "Text page" : "");
     if (measure && file) status.textContent += file.size
-      ? " · " + file.size.width + " × " + file.size.height + " px" : " · Checking dimensions…";
-    create.disabled = !field.value.trim() || !(file || text) || (types && !select.value) || (measure && !file?.size);
+      ? " Â· " + file.size.width + " Ã— " + file.size.height + " px" : " Â· Checking dimensionsâ€¦";
+    create.disabled = Boolean(warning) || !field.value.trim() || !(file || text) || (types && !select.value) || (measure && !file?.size);
   };
   select.addEventListener("change", update);
   input.addEventListener("input", () => {
@@ -87,6 +88,10 @@ function openDraft(button, {title, destination, action, name, current, kinds, sa
     update();
     if (!data || !allowTransfer(data)) return;
     const plain = _clipboardReadDataTransferText(data, "text/plain") || _clipboardReadDataTransferText(data, "text/uri-list");
+    if (textWarning && /data-uuid\s*=/i.test(_clipboardReadDataTransferText(data, "text/html"))) {
+      status.textContent = "Use Paste reference beside the selector for an existing document.";
+      return;
+    }
     const protectedUrl = require("../storage/link-policy").protectedTransferLink(data);
     if (protectedUrl || /https?:\/\//i.test(plain)) {
       if (kinds.includes("text")) input.value = plain || (typeof protectedUrl === "string" ? protectedUrl : "");

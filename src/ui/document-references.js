@@ -85,6 +85,7 @@ function bindSelectors(app) {
     field.after(button, box);
     selectors.set(field, binding);
     selectors.set(box, {...binding, close});
+    if (doc.documentName === "Scene") require("./scene-links").addSceneLink(binding, writable);
   }
 }
 
