@@ -219,8 +219,10 @@ test("creates a standalone note when plain text is pasted on open canvas", async
   }
 });
 
-test("creates and opens a PDF Journal note when a PDF is pasted on canvas", async ({foundryPage: page}, testInfo) => {
+test("ADM06 FILE10 creates and opens a PDF Journal note when a PDF is pasted on canvas", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
+  const bytes = require("node:fs").readFileSync(getFixturePath("test-document.pdf"));
+  const previous = await setModuleSettings(page, {"attachment-limits": JSON.stringify({stored: bytes.length + 1})});
   try {
     const mouse = await getSafeCanvasPoint(page, 6);
     await focusCanvas(page);
@@ -254,6 +256,10 @@ test("creates and opens a PDF Journal note when a PDF is pasted on canvas", asyn
     expect(pdfPage.type).toBe("pdf");
     expect(pdfPage.src).toContain(run.uploadFolder);
     expect(pdfPage.src).toMatch(/test-document.*\.pdf/i);
+    const stored = await page.request.get(new URL(pdfPage.src, page.url()).href);
+    expect(await stored.body()).toEqual(bytes);
+    expect(await page.evaluate(id => game.journal.get(id).pages.contents[0]
+      .getFlag("foundry-paste-eater", "pdfPreview"), journal.id)).toBeFalsy();
 
     await page.evaluate(async ({entryId, pageId}) => {
       const pageDocument = game.journal.get(entryId)?.pages.get(pageId);
@@ -280,6 +286,7 @@ test("creates and opens a PDF Journal note when a PDF is pasted on canvas", asyn
       game.journal.get(entryId)?.pages.get(pageId)?.sheet?.close?.();
     }, {entryId: journal.id, pageId: pdfPage.id});
   } finally {
+    await restoreModuleSettings(page, previous);
     await cleanupClipboardRun(page, run);
   }
 });

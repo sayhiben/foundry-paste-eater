@@ -73,7 +73,9 @@ async function prepareUpload(blob, destination, context) {
     if (!["png", "jpeg", "webp", "gif", "apng", "avif", "bmp"].includes(input.format)) {
       refuse("Cannot apply these image rules to this source. Export a compatible still.");
     }
+    if (context.optional) return null;
     output = await optimizeImage(blob, rule, input);
+    if (output !== blob) require("./artifacts").markDerivative(output);
   } else if (sizing && ["texture", "video"].includes(input.family)) {
     refuse("Cannot verify the requested dimensions on this format.");
   }

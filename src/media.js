@@ -687,7 +687,7 @@ async function _clipboardRasterizeImageBlob(blob, {
         height,
       });
 
-      return rasterizedFile;
+      return require("./storage/artifacts").markDerivative(rasterizedFile);
     });
   } finally {
     image.onload = image.onerror = null;

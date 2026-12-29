@@ -3,6 +3,7 @@ const {_clipboardGetFilenameExtension, _clipboardGetFileExtension,
 const {readBytes, rejectedAttachment, verifyLocalFile} = require("./media-response");
 const {bounded, check, checkBatch, checkOutput, limits} = require("./budgets");
 const {prepareVisualFile} = require("../paste/svg");
+const {artifactKind, markDerivative} = require("./artifacts");
 
 // A broad "any" picker can accept ordinary media, but a model, data file,
 // compressed texture or font needs the matching filter to establish intent.
@@ -92,7 +93,8 @@ async function preparePickerFile(file, kind, destination) {
   }
   checkOutput(output);
   const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), n => n.toString(16).padStart(2, "0")).join("");
-  return new File([output], "paste-" + id + "." + _clipboardGetFileExtension(output), {type: output.type});
+  const selected = new File([output], "paste-" + id + "." + _clipboardGetFileExtension(output), {type: output.type});
+  return artifactKind(output) === "derivative" ? markDerivative(selected) : selected;
 }
 
 module.exports = {pickerKind, preparePickerFile};

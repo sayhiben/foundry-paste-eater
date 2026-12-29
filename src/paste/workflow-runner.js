@@ -4,6 +4,7 @@ const {
 } = require("../diagnostics");
 const {_clipboardHasCopiedObjects} = require("../context");
 const {_clipboardGetLocked, _clipboardSetLocked} = require("../state");
+const {startUploads, finishUploads} = require("../storage/artifacts");
 
 function _clipboardHasPasteConflict({respectCopiedObjects = true} = {}) {
   if (respectCopiedObjects && _clipboardHasCopiedObjects()) {
@@ -30,9 +31,12 @@ async function _clipboardExecutePasteWorkflow(workflow, options = {}) {
   if (_clipboardHasPasteConflict({respectCopiedObjects})) return false;
 
   _clipboardSetLocked(true);
+  startUploads();
+  let completed = false;
   _clipboardLog("debug", "Starting paste workflow", {options});
   try {
     const result = await workflow();
+    completed = result !== false && result !== null;
     _clipboardLog("debug", "Finished paste workflow", {options, result});
     return result;
   } catch (error) {
@@ -51,6 +55,7 @@ async function _clipboardExecutePasteWorkflow(workflow, options = {}) {
     return false;
   } finally {
     _clipboardSetLocked(false);
+    finishUploads(completed);
   }
 }
 

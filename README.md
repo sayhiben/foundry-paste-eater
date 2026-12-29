@@ -95,7 +95,9 @@ A selected **Note** takes priority. Each selected pin opens the new page and the
 
 Appending to an existing text page leaves its pin alone. If another user relinks a pin while a new page is being created, Paste Eater keeps that change and reports how many pages it wrote. Check the Journal before retrying.
 
-New canvas and public chat PDF Journals give players **Observer** access. A first-page preview appears when available. A generic icon still opens the PDF. Canvas text and canvas PDFs require **Canvas text paste mode → Scene notes** and the corresponding role.
+New canvas and public chat PDF Journals give players **Observer** access. Standalone handouts and ordinary public PDF cards can show a first-page thumbnail. Private cards, linked handouts and oversized previews use an icon. The PDF keeps its original bytes. Canvas text and canvas PDFs require **Canvas text paste mode → Scene notes** and the corresponding role.
+
+Set `{"previewPages":0}` in **Attachment limits** to skip thumbnails. The [preview limits](docs/attachment-policy.md#adm06--documents-and-derivatives) include the total stored bytes for the PDF and its thumbnail. If you see **Upload incomplete**, check the destination and Journal before trying again. A file may already be there.
 
 **Editing an existing PDF page?** Paste into its source field even when scene notes are off. You still need the minimum canvas text role, page editing rights, file browsing and upload permission. Paste Eater uploads the original PDF without a preview and stages the path. Save the page to keep it or close it to discard the field edit. Foundry can also save the form when you change another field.
 
