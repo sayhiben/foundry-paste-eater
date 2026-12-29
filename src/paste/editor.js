@@ -44,7 +44,7 @@ function insertAttachment(view, event) {
   // old position against new content, even if the new document has the same size.
   const current = () => editableOwner(view) === owner && view.state.doc === doc && view.state.selection.eq(selection);
   void _clipboardExecutePasteWorkflow(async () => {
-    const href = await uploadDocumentFile(file, current);
+    const href = await uploadDocumentFile(file, current, "editor");
     if (!href || !current()) {
       ui.notifications.warn("Editor changed. No link inserted. Check uploads before trying again.");
       return false;

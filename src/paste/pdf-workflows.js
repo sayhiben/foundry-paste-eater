@@ -202,7 +202,7 @@ async function _clipboardTryUploadPdfPreviewBlob(previewBlob, destination) {
   }
 }
 
-async function _clipboardResolvePdfResource(pdfInput, {beforeUpload, preview = true} = {}) {
+async function _clipboardResolvePdfResource(pdfInput, {beforeUpload, preview = true, chat = false} = {}) {
   if (!pdfInput) return null;
 
   let blob = pdfInput.blob || null;
@@ -238,9 +238,19 @@ async function _clipboardResolvePdfResource(pdfInput, {beforeUpload, preview = t
   const destination = _clipboardGetUploadDestination({
     uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF,
   });
+  blob = await require("../storage/upload-policy").prepareUpload(blob, destination, {field: "pdf", also: chat ? "chat" : null});
   const {checkOutput} = require("../storage/budgets");
   checkOutput(blob);
-  const previewBlob = preview && await _clipboardTryCreatePdfPreviewBlob(pdfInput, blob, name);
+  let previewBlob = preview && await _clipboardTryCreatePdfPreviewBlob(pdfInput, blob, name);
+  if (previewBlob) {
+    try {
+      previewBlob = await require("../storage/upload-policy").prepareUpload(previewBlob, destination,
+        {field: "preview", also: chat ? "chat" : null, optional: true});
+    } catch (error) {
+      if (!error.clipboardFileRejected) throw error;
+      previewBlob = null;
+    }
+  }
   if (previewBlob) checkOutput(blob, previewBlob);
   beforeUpload?.();
   await _clipboardCreateFolderIfMissing(destination);
@@ -414,7 +424,7 @@ async function _clipboardHandleChatPdfInput(pdfInput, audience = _clipboardGetCh
 
   try {
     pdfInput.check?.();
-    const pdfData = await _clipboardResolvePdfResource(pdfInput, {beforeUpload: pdfInput.check});
+    const pdfData = await _clipboardResolvePdfResource(pdfInput, {beforeUpload: pdfInput.check, chat: true});
     if (!pdfData?.src) return false;
     pdfInput.check?.();
 

@@ -25,11 +25,13 @@ async function applyFile(entry, file, kind, expected) {
   const current = () => writable(entry, kind) && (element.value ?? element.innerHTML) === original;
   let applied = false;
   try {
-    const blob = expected === "media" ? await prepareVisualFile(file) : await verifyLocalFile(file, expected);
+    let blob = expected === "media" ? await prepareVisualFile(file) : await verifyLocalFile(file, expected);
     if (!blob || !current()) return false;
     if (await entry.preview({kind, type: blob.type, size: blob.size}) !== true || !current()) return false;
-    require("../storage/budgets").checkOutput(blob);
     const destination = _clipboardGetUploadDestination({uploadContext: "document-art"});
+    blob = await require("../storage/upload-policy").prepareUpload(blob, destination, {field: "adapter", original: file});
+    if (!current()) return false;
+    require("../storage/budgets").checkOutput(blob);
     await _clipboardCreateFolderIfMissing(destination);
     if (!current()) return false;
     const path = await _clipboardUploadBlob(blob, destination, {expected, coerceMedia: expected === "media"});

@@ -77,7 +77,7 @@ async function validateSpecialist(file, kind, ext) {
   return new File([file], file.name, {type: expected});
 }
 
-async function preparePickerFile(file, kind) {
+async function preparePickerFile(file, kind, destination) {
   checkBatch([file]);
   let output;
   if (kind === "media") {
@@ -86,6 +86,10 @@ async function preparePickerFile(file, kind) {
     output = await _clipboardNormalizeSvgBlobForUpload(visual);
   } else if (["texture", "audio", "PDF"].includes(kind)) output = await verifyLocalFile(file, kind);
   else output = await bounded(() => validateSpecialist(file, kind, _clipboardGetFilenameExtension(file.name)));
+  if (destination) {
+    output = await require("./upload-policy").prepareUpload(output, destination,
+      {field: "picker", original: file, family: kind === "media" ? undefined : kind.toLowerCase()});
+  }
   checkOutput(output);
   const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), n => n.toString(16).padStart(2, "0")).join("");
   return new File([output], "paste-" + id + "." + _clipboardGetFileExtension(output), {type: output.type});

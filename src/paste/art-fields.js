@@ -93,6 +93,7 @@ async function _clipboardHandleArtFieldImageInput(imageInput, target) {
     mediaKind = _clipboardGetMediaKind({blob, filename: blob.name});
     _clipboardCheckArtField(artFieldTarget, mediaKind, blob);
 
+    const original = blob;
     blob = texture ? await verifyLocalFile(blob, "texture") : await prepareVisualFile(blob);
     if (!blob) return false;
 
@@ -102,6 +103,9 @@ async function _clipboardHandleArtFieldImageInput(imageInput, target) {
       mediaKind = _clipboardGetMediaKind({blob, filename: blob.name}) || mediaKind;
     }
 
+    _clipboardCheckArtField(artFieldTarget, mediaKind, blob);
+    const {prepareUpload, artContext} = require("../storage/upload-policy");
+    blob = await prepareUpload(blob, destination, {...artContext(artFieldTarget), original});
     _clipboardCheckArtField(artFieldTarget, mediaKind, blob);
     require("../storage/budgets").checkOutput(blob);
     await _clipboardCreateFolderIfMissing(destination);

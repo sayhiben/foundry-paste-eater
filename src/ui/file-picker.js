@@ -83,7 +83,7 @@ function pastePickerFile(event, {app, grid, location, current}) {
     try {
       const choice = await chooseOneFile(choices, choices.filter(c => c.kind && !c.native), grid.ownerDocument);
       if (!choice || moved || !current()) return false;
-      const file = await preparePickerFile(choice.input.blob, choice.kind);
+      const file = await preparePickerFile(choice.input.blob, choice.kind, location);
       if (!file || moved || !current() || pickerKind(file, app) !== choice.kind) return false;
 
       const {source, target, bucket} = location;

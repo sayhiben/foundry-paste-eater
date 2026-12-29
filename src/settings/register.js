@@ -54,6 +54,12 @@ function _clipboardRegisterSettings() {
     icon: "fa-solid fa-paste", type: require("./paste-rules").PasteRulesConfig,
   });
 
+  game.settings.registerMenu(CLIPBOARD_IMAGE_MODULE_ID, "upload-rules-config", {
+    name: "Uploads", label: "Review upload rules", restricted: true,
+    hint: "Preview per-field limits and compare changes before applying them.",
+    icon: "fa-solid fa-sliders", type: require("./upload-panel").UploadRulesConfig,
+  });
+
   for (const setting of CLIPBOARD_IMAGE_SETTINGS_SCHEMA) {
     const choices = typeof setting.choices === "function" ? setting.choices() : setting.choices;
     const refreshTargets = Array.isArray(setting.refreshTargets) ? setting.refreshTargets : [];

@@ -307,8 +307,11 @@ async function _clipboardStoreChatImage(blob, check) {
   const destination = _clipboardGetUploadDestination({
     uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CHAT,
   });
+  const original = blob;
   blob = await prepareVisualFile(blob);
   if (!blob) return false;
+  check?.();
+  blob = await require("./storage/upload-policy").prepareUpload(blob, destination, {field: "chat", original});
   check?.();
   require("./storage/budgets").checkOutput(blob);
   await _clipboardCreateFolderIfMissing(destination);
