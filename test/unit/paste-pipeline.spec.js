@@ -192,8 +192,13 @@ describe("CA04 WI04 EX03 FILE03 • scope the integration pipeline to the winnin
   it.each([
     ["text", "relink", "core"], ["text", "readers", "core"], ["pdf", "relink", "core"],
     ["pdf", "readers", "adapter"], ["text", "relink", "adapter"], ["text", "unchanged", "core"],
+    ["text", "page readers", "core"], ["text", "page readers", "adapter"],
   ])("CA13 guards %s against a Journal change (%s) before the %s action", async (kind, change, choice) => {
     const original = env.createJournalEntry({ownership: {default: 0}, pages: [{id: "a"}]});
+    if (change === "page readers") {
+      original.ownership.default = 2;
+      original.pages.get("a").ownership = {default: 0};
+    }
     const other = env.createJournalEntry({ownership: {default: 2}, pages: [{id: "b"}]});
     const pin = env.createControlledPlaceable("Note", {entryId: original.id, pageId: "a"});
     canvas.activeLayer = canvas.notes;
@@ -202,6 +207,7 @@ describe("CA04 WI04 EX03 FILE03 • scope the integration pipeline to the winnin
     wait.mockImplementationOnce(async ({buttons}) => {
       if (change === "relink") Object.assign(pin.document, {entryId: other.id, pageId: "b"});
       if (change === "readers") original.ownership.default = 2;
+      if (change === "page readers") original.pages.get("a").ownership.default = 2;
       return buttons[choice === "core" ? 1 : 0].callback();
     });
     await route(kind === "pdf" ? paste([new File(["pdf"], "notes.pdf", {type: "application/pdf"})])

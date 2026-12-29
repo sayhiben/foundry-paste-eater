@@ -7153,7 +7153,7 @@ var FoundryPasteEaterRuntime = (() => {
           const link = document2.documentName === "Note" ? document2 : _clipboardGetAssociatedTextNoteData(document2);
           const { entry, page } = _clipboardGetSceneNoteEntryAndPage(link);
           const { entryId, pageId, noteId } = link || {};
-          const ownership = JSON.stringify(entry?.ownership);
+          const ownership = JSON.stringify([entry?.ownership, page?.ownership]);
           const parent = document2.parent;
           const pin = noteId && scene.notes.get(noteId);
           const pinEntryId = pin?.entryId;
@@ -7161,7 +7161,7 @@ var FoundryPasteEaterRuntime = (() => {
           return () => {
             const current = document2.documentName === "Note" ? document2 : _clipboardGetAssociatedTextNoteData(document2);
             const destination = _clipboardGetSceneNoteEntryAndPage(current);
-            if (current?.entryId !== entryId || current?.pageId !== pageId || current?.noteId !== noteId || destination.entry !== entry || destination.page !== page || JSON.stringify(entry?.ownership) !== ownership || noteId && scene.notes.get(noteId) !== pin || pin?.entryId !== pinEntryId || pin?.pageId !== pinPageId || document2.parent !== parent || parent && parent !== scene || scene.getEmbeddedDocument && scene.getEmbeddedDocument(document2.documentName, document2.id) !== document2) {
+            if (current?.entryId !== entryId || current?.pageId !== pageId || current?.noteId !== noteId || destination.entry !== entry || destination.page !== page || JSON.stringify([entry?.ownership, page?.ownership]) !== ownership || noteId && scene.notes.get(noteId) !== pin || pin?.entryId !== pinEntryId || pin?.pageId !== pinPageId || document2.parent !== parent || parent && parent !== scene || scene.getEmbeddedDocument && scene.getEmbeddedDocument(document2.documentName, document2.id) !== document2) {
               throw new Error("A selected document or its Journal destination changed during paste.");
             }
             checkDocument(document2);

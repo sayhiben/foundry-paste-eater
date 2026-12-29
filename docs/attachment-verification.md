@@ -27,6 +27,10 @@ The original [integration suite](../test/playwright/integration-registry.spec.js
 
 The fixed-clock filename checks used a mocked S3 destination. Live S3, native clipboard gestures, Foundry 13 and third-party modules remain unverified.
 
+### CA13 · Page permissions during Paste As…
+
+On 28 December 2026, a GM used Chrome 159 on Windows with Foundry 14.371 and User Data. Playwright dispatched a synthetic text paste to a Note linked to a private text page in a player-readable Journal. While the chooser was open, the GM granted Observer access on the page alone. Foundry confirmed that a Player could now read it. On `f315134`, the pending text was appended. With the page ownership check, the pending paste made no change and a fresh paste succeeded. The test removed its Note and Journal.
+
 ## Clipboard destinations and upload policy
 
 **28 December 2026 · Windows · Foundry 14.371 · Universal Tabletop System 1.2.1 · User Data.** One Playwright worker used the disposable world. Chrome 159.0.8154.113 passed 20 distinct cases across the builds below. Firefox 146.0.1 passed four of those cases on the final runtime. Tests used a GM unless noted. Clipboard payloads were synthetic.
