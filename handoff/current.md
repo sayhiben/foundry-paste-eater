@@ -5,11 +5,15 @@ Carry forward the long-running implementation, validation, release, and support 
 
 ## Current Snapshot
 
-[Foundry Paste Eater 1.4.2](https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.4.2) is published from `90580fd` on `main`. The module supports Foundry 13 and 14 with `14.371` verified.
+[Foundry Paste Eater 1.5.0](https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.5.0) is the latest stable release from `459b82a` on `main`. It requires Foundry 14 and was verified on 14.371. Foundry 13 users can install [1.4.2](https://github.com/sayhiben/foundry-paste-eater/releases/download/1.4.2/module.json). RC testers should [reinstall from the stable manifest](../README.md#install).
 
 The local Windows server runs Foundry 14.371 at `http://127.0.0.1:30000`. The `paste-eater-qa` world uses Universal Tabletop System 1.2.1, two GMs and two Players. A junction loads the checkout directly. The sibling tools directory on this machine contains the local PowerShell 7 launcher `Start-PasteEaterQA.ps1`. Pass `-RunTests` for the complete suite with S3. The server reads its restricted AWS config from the local user data directory. See `test/README.md` for environment variables.
 
 ## Current Repo State
+
+The 1.5.0 release includes the verification guidance from #139, the packaging fixes and the browser fixture corrections. The stable ZIP differs from the public RC only in its manifest and Markdown files. At triage, 35 enhancements and no PRs were open. No issues were claimed for this release.
+
+### Earlier work through #139
 
 Merged [PR #125](https://github.com/sayhiben/foundry-paste-eater/pull/125) at fc3861a after CI passed on af02557. The integration registry supports scoped paste actions and lazy uploads. Pending Journal pastes now stop when either entry or page permissions change. [Issue #113](https://github.com/sayhiben/foundry-paste-eater/issues/113) has since closed. No release was published.
 
@@ -118,6 +122,12 @@ Release 1.4.0 included these changes.
 
 ## Latest Validation
 
+Published 1.5.0-rc.1 from d75deb7 with a separate manifest. Updated packaged guides and corrected two Playwright fixtures. The full Windows Chrome run and rerun passed 185 distinct cases including S3. Four Finder cases skipped on Windows. Five Firefox checks passed. See [client checks and the six-module comparison](../docs/attachment-verification.md). Quick Insert 3.8.0 on Universal Tabletop 1.2.1 required disabling its default subtype filters even with Paste Eater disabled. Physical clipboard gestures and native mobile input remain unverified.
+
+Stable passed 1,641 unit tests in 53 files, lint, type checks, guide checks, both inventories, bundle parity and packaging. The extracted ZIP contained 58 files. All six README screenshots loaded offline at 390 and 1120 px. Foundry 14.371 loaded the ZIP as 1.5.0. Recommended defaults, restricted Player PDF denial, animated Tile creation and scene PDF upload passed. The QA settings and checkout link were restored.
+
+### Earlier verification through #125
+
 All 731 focused tests passed across 15 files. PR CI passed 1,641 tests in 53 files. Main CI also passed. In Windows Chrome 159 on Foundry 14.371 with User Data, a synthetic paste on f315134 wrote to a newly shared page. The fix cancelled that write and allowed a fresh paste. The test removed its Note and Journal. Native gestures and Foundry 13 were not retested. See [PR CI](https://github.com/sayhiben/foundry-paste-eater/actions/runs/52438947137), [main CI](https://github.com/sayhiben/foundry-paste-eater/actions/runs/52439093488) and [client evidence](https://github.com/sayhiben/foundry-paste-eater/blob/af02557/docs/attachment-verification.md#ca13--page-permissions-during-paste-as).
 
 ### Earlier verification through #112
@@ -173,10 +183,12 @@ The later documentation and packaging pass verified 30 targeted unit cases, two 
 - PDF paste support landed in `219eb0f`.
 - Audio paste support landed in `2ca2e51`. Release `1.4.0` is tagged at `042fe05`.
 - [Release 1.4.1](https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.4.1) is tagged at `907a94a`. [GitHub Actions](https://github.com/sayhiben/foundry-paste-eater/actions/runs/52220764431) passed. Both public downloads matched the local `module.json` and `foundry-paste-eater_1.4.1.zip` by SHA-256.
-- [Release 1.4.2](https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.4.2) is tagged at `90580fd`. [GitHub Actions](https://github.com/sayhiben/foundry-paste-eater/actions/runs/52236232375) passed. The latest public manifest points at the verified ZIP.
+- [Release 1.4.2](https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.4.2) is tagged at `90580fd`. [GitHub Actions](https://github.com/sayhiben/foundry-paste-eater/actions/runs/52236232375) passed. The 1.4.2 manifest points at its verified ZIP.
+- [Release 1.5.0](https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.5.0) follows [1.5.0-rc.1](https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.5.0-rc.1). [GitHub Actions](https://github.com/sayhiben/foundry-paste-eater/actions/runs/52468519258) passed for `459b82a`. Both public manifests and the ZIP matched the local release files by SHA-256.
 
 ## Open Threads
 
+- [#126](https://github.com/sayhiben/foundry-paste-eater/issues/126) adds game system support to the registry. [#115](https://github.com/sayhiben/foundry-paste-eater/issues/115) can exercise the existing creation callbacks with Tagger independently.
 - Track pending module and system checks in [#137](https://github.com/sayhiben/foundry-paste-eater/issues/137). The [comparison plan](../TESTING.md#module-and-system-combinations) describes expected outcomes.
 - Run the Finder cases on macOS and record native clipboard and touch checks in [client verification](../docs/attachment-verification.md). See [#20](https://github.com/sayhiben/foundry-paste-eater/issues/20).
 - Possible future PDF enhancements: compendium curation/export, deduplication, page-range links, stronger thumbnail generation through bundled PDF.js, and text extraction.
@@ -187,7 +199,7 @@ The later documentation and packaging pass verified 30 targeted unit cases, two 
 
 ## Immediate Next Step For A New Agent
 
-Check the current main revision, issue assignments, open PRs and worktrees before starting new work. Use the compatibility plan in #137 for relevant adapter changes.
+Refresh main, worktrees, issue assignments and open PRs. Use #137 for integration checks. Prioritize #126 for system adapters and #115 for Tagger. Recheck the Quick Insert subtype filter limitation in #114.
 
 ## Files To Read First
 - src/paste/chat-audience.js
@@ -278,3 +290,4 @@ Recommended budgeting heuristics:
 - Reviewed #125, reproduced and fixed the page permission change, and merged after CI passed. Main reached fc3861a.
 - Recorded the verification tools, module and system test plan and inventory links on codex/verification-guidance. Issue #113 closed after the #125 merge.
 - Reconciled the verification guidance with PR #138 at 793fd6c. The resulting tree at 973bc60 matches the verified cleanup at b8b7b7c.
+- Released 1.5.0 for Foundry 14 after the RC browser checks, extracted ZIP checks and main CI. Verified the public installation files.

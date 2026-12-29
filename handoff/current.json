@@ -4,10 +4,10 @@
     "name": "foundry-paste-eater",
     "module_id": "foundry-paste-eater",
     "repo_path": ".",
-    "foundry_target": "v13-v14.371"
+    "foundry_target": "v14 (verified 14.371)"
   },
   "conversation": {
-    "intent": "Publish the verification and inventory updates in one PR, merge after CI passes and update local main.",
+    "intent": "Release 1.5.0 on Foundry 14 and prepare for the remaining enhancements and integrations.",
     "tags": {
       "domain": [
         "foundry",
@@ -36,7 +36,6 @@
         "code-review"
       ],
       "platform": [
-        "foundry-v13",
         "foundry-v14",
         "macos",
         "finder",
@@ -87,51 +86,51 @@
   ],
   "repo_state": {
     "branch": "main",
-    "package_version": "1.4.2",
-    "latest_tag": "1.4.2",
-    "head_commit": "973bc60",
-    "head_commit_subject": "Merge main and retain the compatibility checks from #138",
+    "package_version": "1.5.0",
+    "latest_tag": "1.5.0",
+    "head_commit": "459b82a",
+    "head_commit_subject": "Release 1.5.0",
     "worktree_clean": true,
     "modified_files": [],
     "untracked_paths": [],
-    "note": "The verification update at 973bc60 incorporates PR #138 from main at 793fd6c. Commit 26433b0 adds the offline guide check, scoped hooks and Playwright discovery. Commit c1b90c7 adds 174 issue links across the two inventories. The combination matrix and pending checks for #137 remain in the testing guide."
+    "note": "Release snapshot before the handoff commit. The runtime, styles and templates are identical to 1.5.0-rc.1."
   },
   "release_state": {
-    "released_version": "1.4.2",
-    "release_commit": "90580fd",
-    "release_title": "Foundry Paste Eater 1.4.2",
-    "release_url": "https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.4.2",
+    "released_version": "1.5.0",
+    "release_commit": "459b82a",
+    "release_title": "Foundry Paste Eater 1.5.0",
+    "release_url": "https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.5.0",
     "manifest_url": "https://github.com/sayhiben/foundry-paste-eater/releases/latest/download/module.json",
-    "download_url": "https://github.com/sayhiben/foundry-paste-eater/releases/download/1.4.2/foundry-paste-eater_1.4.2.zip",
-    "post_release_note": "Published Foundry Paste Eater 1.4.2 for Foundry 13 and 14 with 14.371 verified. GitHub Actions passed. The public installation manifest and ZIP matched the local release assets by SHA-256.",
+    "download_url": "https://github.com/sayhiben/foundry-paste-eater/releases/download/1.5.0/foundry-paste-eater_1.5.0.zip",
+    "post_release_note": "Published 1.5.0 from 459b82a after main CI passed. The public latest manifest, tagged manifest and ZIP matched the local assets by SHA-256.",
     "sha256": {
-      "module.json": "d297d004a5b46fc484c1d3b9664afd12c187e70c444526454eecff3a3a5ec9e6",
-      "foundry-paste-eater_1.4.2.zip": "5044a7f58cad45f05b25cb424dfbf3f9ab27d70105b2017d8b06a1e09419a88e"
+      "module.json": "6df618bf5751e93b533c41b0eb6c45cadfe718246b208bec375ff95ddeab8f91",
+      "foundry-paste-eater_1.5.0.zip": "a4002d22d0740a211e5b66f0a09d59ed6a47c8e528faa5324d33d1b566694974"
     }
   },
   "validation_state": {
     "latest_local_release_pass": {
-      "command": "Individual release checks with npm.cmd and Git Bash on Windows",
+      "command": "npm.cmd run verify:release, node scripts/check-paste-targets.js and npm.cmd run zip",
       "lint": "passed",
-      "unit_tests": "696 passed",
+      "unit_tests": "1641 passed in 53 files",
       "typecheck": "passed",
       "build_runtime": "passed",
       "verify_bundle": "passed",
-      "copy_package_zip": "All 16 ZIP entries matched the release commit. The offline guide loaded all six screenshots at 390 and 1120 px.",
-      "smoke": "On Foundry 14.371 with Windows Chrome 159, 104 of 108 Playwright cases passed with zero failures and four macOS Finder skips. The three-account private PDF test passed. Live S3 upload, metadata and rendering passed, and the QA prefix was empty after cleanup.",
-      "verify_release": "The wrapper failed to spawn npm on Windows (ENOENT). Ran the checks individually.",
+      "copy_package_zip": "58 files checked. All six README screenshots loaded offline at 390 and 1120 px.",
+      "smoke": "Published 1.5.0-rc.1 from d75deb7 with a separate manifest. Updated packaged guides and corrected two Playwright fixtures. The full Windows Chrome run and rerun passed 185 distinct cases including S3. Four Finder cases skipped on Windows. Five Firefox checks passed.",
+      "verify_release": "Offline gate passed during QA redeployment. Live checks ran separately. The extracted stable ZIP loaded as 1.5.0 in Foundry 14.371. Recommended defaults, restricted Player PDF denial, animated Tile and PDF upload passed.",
       "foundry_target": "14.371",
-      "note": "Published Foundry Paste Eater 1.4.2 for Foundry 13 and 14 with 14.371 verified. GitHub Actions passed. The public installation manifest and ZIP matched the local release assets by SHA-256.",
-      "inventory": "133 paste targets and 42 attachment and policy groups passed. Both offline views passed search and reset checks."
+      "note": "Published 1.5.0 from 459b82a after main CI passed. The public latest manifest, tagged manifest and ZIP matched the local assets by SHA-256.",
+      "inventory": "133 paste targets and 42 attachment and policy groups passed."
     },
     "latest_local_unit": {
-      "tests_passed": 1553,
+      "tests_passed": 1641,
       "coverage": {
-        "statements": 99.66,
+        "statements": 99.68,
         "functions": 100,
-        "branches": 90.47
+        "branches": 90.97
       },
-      "source": "582dadd"
+      "source": "459b82a"
     },
     "latest_manual_v14_exercises": [
       "The QA server reported Foundry 14.371 and module 1.4.2 with the canvas active. A live UI pass saved Alt through Configure Settings, verified it after reload, tested URL insertion and Escape cancellation in chat, and restored the original setting.",
@@ -141,12 +140,12 @@
     ],
     "latest_handoff_validation": {
       "script": "npm run handoff:validate",
-      "status": "passed for the local verification and inventory changes"
+      "status": "passed for the 1.5.0 release snapshot"
     },
     "ci": {
-      "latest_successful_run": 52439093488,
+      "latest_successful_run": 52468519258,
       "latest_status": "success",
-      "latest_head_commit": "fc3861a",
+      "latest_head_commit": "459b82a",
       "historical_coverage_margin_fix_commit": "f5ac610",
       "historical_handoff_validator_lint_fix_commit": "2dd3643"
     },
@@ -650,6 +649,10 @@
     {
       "type": "chat",
       "summary": "Resolve private recipients before upload. Keep the draft intact and omit the selected token speaker for explicit whispers. Capture the chat mode before asynchronous work. Limit new private PDF Journals to sender and recipients under standard Foundry permissions. Storage permissions do not change."
+    },
+    {
+      "type": "compatibility",
+      "summary": "Foundry Paste Eater 1.5.0 targets Foundry 14 only. Verified on 14.371. Use 1.4.2 for Foundry 13."
     }
   ],
   "implemented_changes": [
@@ -703,12 +706,13 @@
     "Claimed ten open issues before implementation. Opened one PR per issue in a stack based on 796be44 after the 1.4.2 release. All ten remain assigned to sayhiben. No PR was approved or merged. Shared build and QA reservations are released.",
     "Submitted placement, Playlist, PDF, Scene and Token field changes plus link privacy, file validation, SVG, paste fallback and item choice in #72 through #81.",
     "Merged PRs for reaction links, captions, reviewed imports, Scene links, exact Placeables rows, upload rules, portrait and map scaling, preview budgets and GM usage reporting.",
-    "Added integration actions, lazy uploads and creation observers in #125. Guard both page and entry permissions while Paste As is open."
+    "Added integration actions, lazy uploads and creation observers in #125. Guard both page and entry permissions while Paste As is open.",
+    "Ship tracked guides, images and release-tag source links. Check packaged guides offline and use a Windows-compatible release command."
   ],
   "open_threads": [
     "The compatibility plan in #137 tracks module and system checks. Record results separately as the adapters become available.",
     "Run Finder tests on macOS. Record physical device, keyboard and menu verification per #20 and docs/attachment-verification.md.",
-    "The enhancement backlog includes active work outside 1.4.2. Verify active reservations before starting. Consult #18, #19, #21, #41, #42 and #55 for shared decisions.",
+    "Refresh main, worktrees, issue assignments and open PRs. Use #137 for integration checks. Prioritize #126 for system adapters and #115 for Tagger. Recheck the Quick Insert subtype filter limitation in #114.",
     "Possible future setting: only allow token replacement for tokens owned by the user.",
     "Possible future feature: scene drag/drop from Finder or Explorer.",
     "Possible future PDF enhancements: compendium curation/export, deduplication, page-range links, stronger thumbnail generation through bundled PDF.js, and text extraction."
@@ -781,21 +785,11 @@
     "npm run handoff:validate",
     "npm run check:docs",
     "npm run test:list -- chat-drafts.spec.js -g \"only the intended player\"",
-    "npm exec -- vitest run test/unit/integration-registry.spec.js test/unit/paste-pipeline.spec.js test/unit/gesture-uploads.spec.js test/unit/paste-routing.spec.js test/unit/ui-and-hooks.spec.js"
+    "npm exec -- vitest run test/unit/integration-registry.spec.js test/unit/paste-pipeline.spec.js test/unit/gesture-uploads.spec.js test/unit/paste-routing.spec.js test/unit/ui-and-hooks.spec.js",
+    "npm.cmd run verify:release",
+    "npm.cmd run zip"
   ],
   "recent_turns": [
-    {
-      "speaker": "user",
-      "summary": "Mark #68 ready for review and complete the remaining verification for #67, then mark it ready if it passes."
-    },
-    {
-      "speaker": "user",
-      "summary": "Claim the ten highest-impact open unclaimed issues before implementing them and open PRs. Leave approvals and merges for a separate conversation."
-    },
-    {
-      "speaker": "user",
-      "summary": "Complete remaining verification for #80 and mark ready only if everything passes. Do not approve or merge."
-    },
     {
       "speaker": "user",
       "summary": "Fix all four findings on #80, push, verify #80 and the dependent #81 and mark #80 ready if the checks pass. Do not approve or merge."
@@ -823,6 +817,18 @@
     {
       "speaker": "user",
       "summary": "Push the branch, open a PR and merge once CI passes. Then switch back to main and bring it up to date."
+    },
+    {
+      "speaker": "user",
+      "summary": "Evaluate all open Issues and PRs and determine our next course of action."
+    },
+    {
+      "speaker": "user",
+      "summary": "Prepare the 1.5.0 release candidate, address the documentation and packaging gaps, and run the full release verification. Publish a RC if all passes."
+    },
+    {
+      "speaker": "user",
+      "summary": "Prior Foundry versions can use old releases. If the RC passes checks, publish it so we can continue with the remaining enhancements and start with integration features."
     }
   ],
   "summary_lineage": [
@@ -985,6 +991,16 @@
       "id": "integrate-verification-guidance",
       "kind": "verification",
       "note": "Reconciled the verification guidance with PR #138 at 793fd6c. The resulting tree at 973bc60 matches the verified cleanup at b8b7b7c."
+    },
+    {
+      "id": "release-1-5-0-rc-1",
+      "kind": "verification",
+      "note": "Published 1.5.0-rc.1 from d75deb7 with a separate manifest. Updated packaged guides and corrected two Playwright fixtures. The full Windows Chrome run and rerun passed 185 distinct cases including S3. Four Finder cases skipped on Windows. Five Firefox checks passed."
+    },
+    {
+      "id": "release-1-5-0",
+      "kind": "release",
+      "note": "Published 1.5.0 from 459b82a after main CI passed. The public latest manifest, tagged manifest and ZIP matched the local assets by SHA-256."
     }
   ],
   "compaction_protocol": {
@@ -999,5 +1015,5 @@
       "Preserve facts, decisions, preferences, open questions, and risks as distinct categories."
     ]
   },
-  "resume_prompt": "Check the current main revision, issue assignments, open PRs and worktrees before starting new work. Use the compatibility plan in #137 for relevant adapter changes."
+  "resume_prompt": "Refresh main, worktrees, issue assignments and open PRs. Use #137 for integration checks. Prioritize #126 for system adapters and #115 for Tagger. Recheck the Quick Insert subtype filter limitation in #114."
 }
