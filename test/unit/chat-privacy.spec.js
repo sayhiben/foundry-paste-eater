@@ -119,6 +119,64 @@ describe("chat attachment privacy", () => {
     expect(confirmSend).not.toHaveBeenCalled();
   });
 
+  it.each(["giphy.com/search/cats", "gph.is/abc", "media4.giphy.com/media/42/giphy.gif",
+    "tenor.com/view/removed-123", "tenor.com/search/test", "media.tenor.com/key/sticker.webp", "tenor.co/abc",
+  ])("URL05 protects %s even with an accompanying file or an approved host", async path => {
+    const url = "https://" + path;
+    env.settingsValues.set("foundry-paste-eater.public-link-checks", "approved");
+    env.settingsValues.set("foundry-paste-eater.public-link-hosts", new URL(url).hostname);
+    const transfer = {data: {"text/plain": url, "text/html": '<img src="https://example.org/sample.png">'}, files: [image()]};
+    paste(transfer);
+    await flush();
+    expect(editor.textContent).toBe(url);
+    editor.textContent = "/w A ";
+    expect(paste(transfer).preventDefault).not.toHaveBeenCalled();
+    expect(paste(transfer, document.querySelector(".game")).preventDefault).not.toHaveBeenCalled();
+    expectNoPublication();
+  });
+
+  it.each(["consent", "private", "switch", "reduced", "native", "expired"])("URL05 gates a single transient reaction (%s)", async mode => {
+    const id = "abcXYZ123";
+    const url = "https://giphy.com/stickers/cats-" + id;
+    const media = "https://media.giphy.com/key.gif?t=1";
+    const getById = vi.fn().mockResolvedValue(mode === "expired" ? null : {id, images: {fixed_height: {url: media}}});
+    game.modules.set("test-gifs", {active: true, api: {giphy: {mark: "logo.png", compliant: true, getById}}});
+    const rules = {giphy: "test-gifs", chat: mode === "native" ? "native" : "normal"};
+    env.settingsValues.set("foundry-paste-eater.paste-rules", JSON.stringify(rules));
+    if (mode === "private") env.settingsValues.set("core.messageMode", "gm");
+    vi.stubGlobal("matchMedia", () => ({matches: mode === "reduced"}));
+    try {
+      const e = paste({data: {"text/plain": url}});
+      await flush();
+      const dialog = document.querySelector('[aria-label="GIPHY reaction"]');
+      expect(getById).not.toHaveBeenCalled();
+      if (mode === "native") expect(e.preventDefault).not.toHaveBeenCalled();
+      else expect(editor.textContent).toBe(url);
+      if (["native", "private", "reduced"].includes(mode)) expect(dialog).toBeNull();
+      else {
+        if (mode === "switch") env.settingsValues.set("core.messageMode", "gm");
+        dialog.querySelector("button").click();
+        await flush();
+        expect(getById).toHaveBeenCalledTimes(mode === "switch" ? 0 : 1);
+        if (mode === "consent") {
+          expect(dialog.querySelector('img[alt="GIPHY reaction"]').getAttribute("src")).toBe(media);
+          editor.dispatchEvent(new Event("input"));
+        }
+        expect(dialog.isConnected).toBe(false);
+      }
+      expectNoPublication();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("URL05 keeps separately supplied GIF files on the local chat route", async () => {
+    paste({files: [new File(["gif"], "sample.gif", {type: "image/gif"})]});
+    await flush();
+    expect(env.MockFilePicker.upload).toHaveBeenCalledTimes(1);
+    expect(chat.create).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps the original invitation instead of its public thumbnail", async () => {
     const url = "https://discord.gg/secret-code";
     paste({data: {"text/plain": url, "text/html": '<a href="' + url + '"><img src="https://example.org/a.png"></a>'}, files: [image()]});
@@ -366,6 +424,18 @@ describe("chat attachment privacy", () => {
     expect(event.preventDefault).not.toHaveBeenCalled();
     expect(event.stopPropagation).not.toHaveBeenCalled();
     expect(textarea.value).toBe(draft);
+  });
+
+  it("URL05 cancels a companion image drop while leaving ordinary link drops native", () => {
+    const data = {"text/plain": "https://tenor.com/view/test"};
+    const event = {currentTarget: controls, target: controls, dataTransfer: createDataTransfer({data}),
+      preventDefault: vi.fn(), stopPropagation: vi.fn()};
+    api._clipboardOnChatDrop(event);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    event.dataTransfer = createDataTransfer({data, files: [image()]});
+    api._clipboardOnChatDrop(event);
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+    expectNoPublication();
   });
 
   it("limits dropped PDF journal access to the sender and confirmed recipients", async () => {

@@ -80,6 +80,9 @@ function renderRules() {
     <p>For ordinary paste. Native editing, permissions, draft privacy and confirmation before replacing recordings still apply. Explicit tools keep their own behavior.</p>
     <input type="search" aria-label="Filter rules" placeholder="Find a target or media type">
     <div class="pe-rule-list"></div>
+    <label>GIPHY preview module ID (blank keeps links only)
+      <input type="text" maxlength="80" data-provider="giphy" autocomplete="off">
+    </label>
     <output aria-live="polite"></output>
     <footer><button type="button" data-action="recommend">Preview recommended</button>
     <button type="button" data-action="cancel">Cancel</button>
@@ -92,9 +95,17 @@ function renderRules() {
     if (value === "inherit") delete draft[key];
     else draft[key] = value;
   };
+  const provider = /** @type {HTMLInputElement} */ (dialog.querySelector("[data-provider]"));
+  provider.value = draft.giphy || "";
+  provider.oninput = () => {
+    const id = provider.value.trim();
+    if (id) draft.giphy = id;
+    else delete draft.giphy;
+    refresh();
+  };
   function refresh() {
     const query = filter.value.trim().toLowerCase();
-    let changes = 0;
+    let changes = Number(original.giphy !== draft.giphy);
     for (const {key, target, kind, row, select, result, search} of rows) {
       row.hidden = !search.includes(query) && (kind || !targets[target][1].some(k => k.includes(query)));
       select.value = optionsFor(target, kind).includes(draft[key]) ? draft[key] : "inherit";
@@ -108,7 +119,7 @@ function renderRules() {
         (changed ? (labels[original[key]] || "Inherit") + " → " + labels[select.value] : targets[target][2]);
     }
     dialog.querySelector("output").textContent = changes + (changes === 1 ? " pending change" : " pending changes") + " across all targets";
-    button("save").disabled = !changes;
+    button("save").disabled = !changes || (draft.giphy && !/^[\w-]{1,80}$/.test(draft.giphy));
   }
   for (const [target, [name, kinds, example]] of Object.entries(targets)) {
     for (const kind of [null, ...kinds]) {

@@ -691,10 +691,12 @@ test("URL02 refuses a redirect without following the private destination", async
   }
 });
 
-test("URL06 keeps a gallery link instead of importing its companion PNG", async ({foundryPage: page}, testInfo) => {
+for (const [kind, link] of [
+  ["URL06 gallery", "https://reddit.com/gallery/42"],
+  ["URL05 reaction", "https://media.tenor.com/example/reaction.gif"],
+]) test(kind + " keeps a link instead of importing its companion PNG", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
-  const previous = await setModuleSettings(page, {"public-link-checks": "approved", "public-link-hosts": "reddit.com"});
-  const link = "https://reddit.com/gallery/42";
+  const previous = await setModuleSettings(page, {"public-link-checks": "approved", "public-link-hosts": new URL(link).hostname});
   const preview = "https://preview.example.test/image.png";
   let requests = 0;
   const intercept = route => { requests++; return route.abort(); };

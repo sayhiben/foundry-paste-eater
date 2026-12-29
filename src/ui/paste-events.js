@@ -359,6 +359,8 @@ function _clipboardOnPaste(event) {
   if (protectedUrl) {
     if (protectedUrl === true || !isChatTarget || !_clipboardCanUseChatMedia() || _clipboardHasPasteConflict({respectCopiedObjects: false})) return;
     if (_clipboardGetChatDraft(target) !== "") return;
+    if (require("../storage/link-policy").isReactionLink(protectedUrl) &&
+        explainPasteRule("chat", "image").action === "native") return;
     void _clipboardRunChatWorkflow(target, audience =>
       _clipboardHandleChatImageInputWithTextFallback({url: protectedUrl}, target, audience), event);
     return;

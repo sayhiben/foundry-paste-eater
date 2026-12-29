@@ -122,7 +122,13 @@ function _clipboardOnChatDrop(event) {
     event.preventDefault();
     return;
   }
-  if (require("../storage/link-policy").protectedTransferLink(event.dataTransfer)) return;
+  if (require("../storage/link-policy").protectedTransferLink(event.dataTransfer)) {
+    if (event.dataTransfer.files?.length) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    return;
+  }
   const choices = _clipboardTransferChoices(event.dataTransfer);
   if (choices) return _clipboardChooseChatFile(root, choices, event);
 
@@ -329,6 +335,7 @@ async function _clipboardWithChatUrlFallback(imageInput, target, action, audienc
       owner.activeElement === target && owner.hasFocus() && (target.value ?? target.innerHTML) === original &&
       !target.closest("[readonly], :disabled, [hidden], [inert], [contenteditable=false]");
     if (unchanged && _clipboardInsertTextAtTarget(target, imageInput.text || imageInput.url)) {
+      require("./reaction-preview").offerReactionPreview(target, imageInput.url, audience);
       _clipboardLog("info", "Inserted the original URL into chat after media handling failed", {
         imageInput: _clipboardDescribeImageInput(imageInput),
         error: _clipboardSerializeError(error),

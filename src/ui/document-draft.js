@@ -87,8 +87,9 @@ function openDraft(button, {title, destination, action, name, current, kinds, sa
     update();
     if (!data || !allowTransfer(data)) return;
     const plain = _clipboardReadDataTransferText(data, "text/plain") || _clipboardReadDataTransferText(data, "text/uri-list");
-    if (/https?:\/\//i.test(plain)) {
-      if (kinds.includes("text")) input.value = plain;
+    const protectedUrl = require("../storage/link-policy").protectedTransferLink(data);
+    if (protectedUrl || /https?:\/\//i.test(plain)) {
+      if (kinds.includes("text")) input.value = plain || (typeof protectedUrl === "string" ? protectedUrl : "");
       else status.textContent = "Copy the original file instead of a web link.";
     } else if (data.files?.length || Array.from(data.types || []).includes("Files")) {
       const candidate = data.files?.length === 1 && documentFile(data.files[0]);

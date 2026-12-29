@@ -81,6 +81,14 @@ describe("DI01–07 FILE03 FILE07 directory artwork", () => {
     expect(env.dialogInstances).toHaveLength(0);
   });
 
+  it("URL05 refuses a companion PNG when the only reaction link is in HTML", () => {
+    cls.TYPES = ["a"];
+    render("Actor").click();
+    paste("preview.png", "image/png", {"text/html": '<a href="https://giphy.com/gifs/test"><img src="https://example.org/1.png"></a>'});
+    expect(create().disabled).toBe(true);
+    expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+  });
+
   it("requires an explicit Actor type when no configured default is valid", async () => {
     render("Actor", true).click();
     expect(dialog().textContent).toContain("Atlas");

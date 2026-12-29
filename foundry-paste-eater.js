@@ -886,6 +886,9 @@ var FoundryPasteEaterRuntime = (() => {
     <p>For ordinary paste. Native editing, permissions, draft privacy and confirmation before replacing recordings still apply. Explicit tools keep their own behavior.</p>
     <input type="search" aria-label="Filter rules" placeholder="Find a target or media type">
     <div class="pe-rule-list"></div>
+    <label>GIPHY preview module ID (blank keeps links only)
+      <input type="text" maxlength="80" data-provider="giphy" autocomplete="off">
+    </label>
     <output aria-live="polite"></output>
     <footer><button type="button" data-action="recommend">Preview recommended</button>
     <button type="button" data-action="cancel">Cancel</button>
@@ -901,9 +904,20 @@ var FoundryPasteEaterRuntime = (() => {
           if (value === "inherit") delete draft[key];
           else draft[key] = value;
         };
+        const provider = (
+          /** @type {HTMLInputElement} */
+          dialog.querySelector("[data-provider]")
+        );
+        provider.value = draft.giphy || "";
+        provider.oninput = () => {
+          const id = provider.value.trim();
+          if (id) draft.giphy = id;
+          else delete draft.giphy;
+          refresh();
+        };
         function refresh() {
           const query = filter.value.trim().toLowerCase();
-          let changes = 0;
+          let changes = Number(original.giphy !== draft.giphy);
           for (const { key, target, kind, row, select, result, search } of rows) {
             row.hidden = !search.includes(query) && (kind || !targets[target][1].some((k) => k.includes(query)));
             select.value = optionsFor(target, kind).includes(draft[key]) ? draft[key] : "inherit";
@@ -916,7 +930,7 @@ var FoundryPasteEaterRuntime = (() => {
             result.textContent = kind ? previous + labels[action] + " \xB7 " + source : changed ? (labels[original[key]] || "Inherit") + " \u2192 " + labels[select.value] : targets[target][2];
           }
           dialog.querySelector("output").textContent = changes + (changes === 1 ? " pending change" : " pending changes") + " across all targets";
-          button("save").disabled = !changes;
+          button("save").disabled = !changes || draft.giphy && !/^[\w-]{1,80}$/.test(draft.giphy);
         }
         for (const [target, [name, kinds, example]] of Object.entries(targets)) {
           for (const kind of [null, ...kinds]) {
@@ -3196,7 +3210,16 @@ var FoundryPasteEaterRuntime = (() => {
         "slack-files.com",
         "slack-edge.com"
       ];
+      var REACTION_HOSTS = ["giphy.com", "gph.is", "giphy.app.link", "tenor.com", "tenor.co", "tenor.gif", "riffsy.com"];
+      function isReactionLink(value) {
+        try {
+          return matchesHost(new URL(value).hostname.replace(/\.$/, ""), REACTION_HOSTS);
+        } catch {
+          return false;
+        }
+      }
       var SERVICE_HOSTS = [
+        ...REACTION_HOSTS,
         "youtube.com",
         "youtu.be",
         "youtube-nocookie.com",
@@ -3286,7 +3309,7 @@ var FoundryPasteEaterRuntime = (() => {
         }
         return link;
       }
-      module.exports = { isPrivateLink, publicLinkAction, protectedTransferLink };
+      module.exports = { isReactionLink, isPrivateLink, publicLinkAction, protectedTransferLink };
     }
   });
 
@@ -11428,6 +11451,64 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/ui/reaction-preview.js
+  var require_reaction_preview = __commonJS({
+    "src/ui/reaction-preview.js"(exports, module) {
+      var { readPasteRules, explainPasteRule } = require_paste_rules();
+      var { _clipboardCanUseChatMedia } = require_policy();
+      var { _clipboardGetChatAudience, _clipboardGetChatDraft } = require_chat_audience();
+      function offerReactionPreview(target, link, audience) {
+        const match = /^https:\/\/(?:www\.)?giphy\.com\/(?:gifs|stickers)\/(?:[\w-]+-)?([a-zA-Z0-9]{6,64})\/?$/.exec(link);
+        if (!match || audience?.whisper || !["ic", "public"].includes(audience?.options?.messageMode)) return;
+        const pkg = readPasteRules().giphy;
+        if (!pkg || !/^[\w-]{1,80}$/.test(pkg)) return;
+        const client = game.modules.get(pkg)?.api?.giphy;
+        const doc = target.ownerDocument;
+        const allowed = () => {
+          const mod = game.modules.get(pkg);
+          return mod?.active && client && mod.api?.giphy === client && client.compliant === true && typeof client.getById === "function" && readPasteRules().giphy === pkg && explainPasteRule("chat", "image").action !== "native" && _clipboardCanUseChatMedia() && target.isConnected && _clipboardGetChatDraft(target) === link && _clipboardGetChatAudience().options?.messageMode === audience.options.messageMode && !doc.defaultView.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+        };
+        if (!allowed() || !/^[\w-]+\.(png|webp)$/.test(client.mark)) return;
+        const dialog = doc.createElement("dialog");
+        dialog.className = "foundry-paste-eater-chat-link";
+        dialog.setAttribute("aria-label", "GIPHY reaction");
+        dialog.innerHTML = '<img alt="Powered By GIPHY"><button type="button">Preview on GIPHY</button><button type="button">Dismiss</button>';
+        dialog.querySelector("img").src = "modules/" + pkg + "/" + client.mark;
+        const [show, dismiss] = dialog.querySelectorAll("button");
+        const controller = new AbortController();
+        function close() {
+          controller.abort();
+          target.removeEventListener("input", close);
+          dialog.replaceChildren();
+          dialog.remove();
+        }
+        target.addEventListener("input", close);
+        dismiss.onclick = close;
+        show.onclick = async () => {
+          show.disabled = true;
+          try {
+            if (!allowed()) return close();
+            const result = await client.getById(match[1], { signal: controller.signal });
+            const url = result?.images?.fixed_height?.url;
+            if (!dialog.isConnected || !allowed() || result?.id !== match[1] || !/^https:\/\/(?:[\w-]+\.)*giphy\.com\/\S+$/i.test(url)) return close();
+            const image = doc.createElement("img");
+            image.alt = "GIPHY reaction";
+            image.referrerPolicy = "no-referrer";
+            image.onerror = close;
+            image.src = url;
+            show.replaceWith(image);
+          } catch {
+            close();
+          }
+        };
+        dialog.open = true;
+        doc.body.append(dialog);
+        doc.defaultView.setTimeout(close, 3e4);
+      }
+      module.exports = { offerReactionPreview };
+    }
+  });
+
   // src/ui/chat.js
   var require_chat2 = __commonJS({
     "src/ui/chat.js"(exports, module) {
@@ -11535,7 +11616,13 @@ var FoundryPasteEaterRuntime = (() => {
           event.preventDefault();
           return;
         }
-        if (require_link_policy().protectedTransferLink(event.dataTransfer)) return;
+        if (require_link_policy().protectedTransferLink(event.dataTransfer)) {
+          if (event.dataTransfer.files?.length) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+          return;
+        }
         const choices = _clipboardTransferChoices(event.dataTransfer);
         if (choices) return _clipboardChooseChatFile(root, choices, event);
         const pdfInput = _clipboardExtractPdfInputFromDataTransfer(event.dataTransfer);
@@ -11724,6 +11811,7 @@ var FoundryPasteEaterRuntime = (() => {
           const current = _clipboardResolveChatComposer(target);
           const unchanged = !edited && target.isConnected && target.ownerDocument === owner && current.container === composer.container && current.editor === composer.editor && owner.activeElement === target && owner.hasFocus() && (target.value ?? target.innerHTML) === original && !target.closest("[readonly], :disabled, [hidden], [inert], [contenteditable=false]");
           if (unchanged && _clipboardInsertTextAtTarget(target, imageInput.text || imageInput.url)) {
+            require_reaction_preview().offerReactionPreview(target, imageInput.url, audience);
             _clipboardLog("info", "Inserted the original URL into chat after media handling failed", {
               imageInput: _clipboardDescribeImageInput(imageInput),
               error: _clipboardSerializeError(error)
@@ -12581,6 +12669,7 @@ var FoundryPasteEaterRuntime = (() => {
         if (protectedUrl) {
           if (protectedUrl === true || !isChatTarget || !_clipboardCanUseChatMedia() || _clipboardHasPasteConflict({ respectCopiedObjects: false })) return;
           if (_clipboardGetChatDraft(target) !== "") return;
+          if (require_link_policy().isReactionLink(protectedUrl) && explainPasteRule("chat", "image").action === "native") return;
           void _clipboardRunChatWorkflow(target, (audience) => _clipboardHandleChatImageInputWithTextFallback({ url: protectedUrl }, target, audience), event);
           return;
         }
@@ -13326,8 +13415,9 @@ var FoundryPasteEaterRuntime = (() => {
           update();
           if (!data || !allowTransfer(data)) return;
           const plain = _clipboardReadDataTransferText(data, "text/plain") || _clipboardReadDataTransferText(data, "text/uri-list");
-          if (/https?:\/\//i.test(plain)) {
-            if (kinds.includes("text")) input.value = plain;
+          const protectedUrl = require_link_policy().protectedTransferLink(data);
+          if (protectedUrl || /https?:\/\//i.test(plain)) {
+            if (kinds.includes("text")) input.value = plain || (typeof protectedUrl === "string" ? protectedUrl : "");
             else status.textContent = "Copy the original file instead of a web link.";
           } else if (data.files?.length || Array.from(data.types || []).includes("Files")) {
             const candidate = data.files?.length === 1 && documentFile(data.files[0]);
