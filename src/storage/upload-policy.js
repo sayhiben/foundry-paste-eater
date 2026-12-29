@@ -70,7 +70,7 @@ function encodingRules(profile, input, rule, sourceSize) {
       if (!error.clipboardFileRejected) throw error;
       continue;
     }
-    if (candidate.mode === "deny" || candidate.keepOriginal || candidate.minGrid || sourceSize > candidate.source ||
+    if (candidate.mode === "deny" || candidate.keepOriginal || sourceSize > candidate.source ||
         (candidate.codecs && !candidate.codecs.includes(format)) ||
         (rule.attribution && candidate.attribution !== rule.attribution)) continue;
     if (candidate.mode !== "review") candidate.mode = rule.mode;
@@ -99,7 +99,7 @@ async function prepareUpload(blob, destination, context) {
   const conversion = rule.mode !== "retain" && (blob.size > rule.output ||
     (rule.codecs && !rule.codecs.includes(input.format)));
   if (input.family === "image" && (sizing || rule.stripMetadata || rule.attribution || conversion)) {
-    if (rule.minGrid || !["png", "jpeg", "webp", "gif", "apng", "avif", "bmp"].includes(input.format)) {
+    if (!["png", "jpeg", "webp", "gif", "apng", "avif", "bmp"].includes(input.format)) {
       refuse("Cannot apply these image rules to this source. Export a compatible still.");
     }
     const candidates = encodingRules(profile, input, rule, Math.max(original.size, blob.size));

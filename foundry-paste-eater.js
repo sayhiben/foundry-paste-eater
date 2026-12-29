@@ -3139,6 +3139,62 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/storage/enlarge.js
+  var require_enlarge = __commonJS({
+    "src/storage/enlarge.js"(exports, module) {
+      function samples(input, output) {
+        const offsets = new Int32Array(output * 4);
+        const weights = new Float64Array(output * 4);
+        for (let i = 0; i < output; i++) {
+          const position = (i + 0.5) * input / output - 0.5;
+          const base = Math.floor(position);
+          const t = position - base;
+          const t2 = t * t;
+          const t3 = t2 * t;
+          for (let k = 0; k < 4; k++) offsets[4 * i + k] = Math.max(0, Math.min(input - 1, base + k - 1));
+          weights.set([
+            -0.5 * t + t2 - 0.5 * t3,
+            1 - 2.5 * t2 + 1.5 * t3,
+            0.5 * t + 2 * t2 - 1.5 * t3,
+            -0.5 * t2 + 0.5 * t3
+          ], i * 4);
+        }
+        return { offsets, weights };
+      }
+      async function enlargeBicubic(source, width, height, output, signal) {
+        const x = samples(width, output.width);
+        const y = samples(height, output.height);
+        const data = output.data;
+        for (let row = 0; row < output.height; row++) {
+          if (row && row % 64 === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+          signal.throwIfAborted();
+          for (let col = 0; col < output.width; col++) {
+            let r = 0, g = 0, b = 0, alpha = 0;
+            for (let j = 4 * row; j < 4 * row + 4; j++) {
+              const start = width * y.offsets[j];
+              for (let i = 4 * col; i < 4 * col + 4; i++) {
+                const pos = 4 * (start + x.offsets[i]);
+                const weight = y.weights[j] * x.weights[i] * source[pos + 3];
+                r += weight * source[pos];
+                g += weight * source[pos + 1];
+                b += weight * source[pos + 2];
+                alpha += weight;
+              }
+            }
+            const index = 4 * (row * output.width + col);
+            if (alpha > 0) {
+              data[index] = r / alpha;
+              data[index + 1] = g / alpha;
+              data[index + 2] = b / alpha;
+              data[index + 3] = alpha;
+            }
+          }
+        }
+      }
+      module.exports = { enlargeBicubic };
+    }
+  });
+
   // src/storage/optimize.js
   var require_optimize = __commonJS({
     "src/storage/optimize.js"(exports, module) {
@@ -3146,17 +3202,30 @@ var FoundryPasteEaterRuntime = (() => {
       var { rasterHeader } = require_preflight();
       var { readBytes, verifyLocalFile } = require_media_response();
       var { compatibleFormat } = require_media_capabilities();
+      function gridBounds(rule, grid) {
+        if (!rule.minGrid) return rule;
+        if (!grid || ![grid.columns, grid.rows].every((n) => Number.isFinite(n) && n > 0)) {
+          refuse("Cannot verify the grid for this artwork. Check its scale with the GM before uploading.");
+        }
+        return {
+          ...rule,
+          minWidth: Math.max(rule.minWidth || 0, Math.ceil(rule.minGrid * grid.columns)),
+          minHeight: Math.max(rule.minHeight || 0, Math.ceil(rule.minGrid * grid.rows))
+        };
+      }
       function imageSizes(width, height, rule) {
         const edge = rule.edge ?? Infinity;
         const pixels = rule.pixels ?? Infinity;
         const max = Math.min(Math.min(edge, pixels) / Math.max(width, height), Math.sqrt(pixels / (width * height)));
         const min = Math.max((rule.minWidth || 0) / width, (rule.minHeight || 0) / height);
-        const fixed = rule.mode === "retain" || rule.scale === "none";
-        if (min > 1 || max < min || fixed && max < 1) {
+        const allowUp = rule.mode !== "retain" && ["up", "both"].includes(rule.scale);
+        const allowDown = rule.mode !== "retain" && ["down", "both"].includes(rule.scale ?? "down") && !rule.pixelArt;
+        const requested = rule.pixelArt ? Math.ceil(min) : min;
+        if (requested > (allowUp ? rule.maxScale ?? 1 : 1) || max < requested || !allowDown && max < 1) {
           refuse("The image cannot meet the required dimensions without losing detail. Check the scale and legibility limits.");
         }
         const sizes = [];
-        let factor = Math.min(1, max);
+        let factor = Math.max(requested, Math.min(1, max));
         for (let attempt = 0; attempt < 4; attempt++) {
           let w = Math.max(1, Math.round(width * factor));
           let h = Math.max(1, Math.round(height * factor));
@@ -3165,7 +3234,7 @@ var FoundryPasteEaterRuntime = (() => {
             h = Math.max(1, Math.floor(height * factor));
           }
           if (w * h <= pixels && w >= (rule.minWidth || 1) && h >= (rule.minHeight || 1) && !sizes.some(([x, y]) => x === w && y === h)) sizes.push([w, h]);
-          if (fixed || factor === min || w === 1 && h === 1) break;
+          if (!allowDown || factor <= min || w === 1 && h === 1) break;
           factor = Math.max(min, factor * 0.8);
         }
         return sizes;
@@ -3184,18 +3253,33 @@ var FoundryPasteEaterRuntime = (() => {
         view.setUint32(chunk.length - 4, ~crc);
         return new Blob([blob.slice(0, -12), chunk, blob.slice(-12)], { type: blob.type });
       }
-      function pixelsOf(bitmap, width, height) {
+      function surface(width, height) {
         const canvas2 = document.createElement("canvas");
         canvas2.width = width;
         canvas2.height = height;
-        const ctx = canvas2.getContext("2d", { willReadFrequently: true });
-        ctx.imageSmoothingEnabled = true;
+        return canvas2.getContext("2d", { willReadFrequently: true });
+      }
+      function pixelsOf(bitmap, width, height, pixelArt = false) {
+        const ctx = surface(width, height);
+        ctx.imageSmoothingEnabled = !pixelArt;
         ctx.imageSmoothingQuality = "high";
         ctx.drawImage(bitmap, 0, 0, width, height);
         const pixels = ctx.getImageData(0, 0, width, height).data;
-        return { canvas: canvas2, pixels };
+        return { canvas: ctx.canvas, pixels };
       }
-      async function verifyResult(file, canvas2, pixels) {
+      async function render(source, width, height, rule, signal) {
+        if (rule.pixelArt || width <= source.width && height <= source.height) {
+          return pixelsOf(source, width, height, rule.pixelArt);
+        }
+        const input = pixelsOf(source, source.width, source.height);
+        input.canvas.width = 0;
+        const ctx = surface(width, height);
+        const output = ctx.createImageData(width, height);
+        await require_enlarge().enlargeBicubic(input.pixels, source.width, source.height, output, signal);
+        ctx.putImageData(output, 0, 0);
+        return { canvas: ctx.canvas, pixels: ctx.getImageData(0, 0, width, height).data };
+      }
+      async function verifyResult(file, canvas2, pixels, exact) {
         await verifyLocalFile(file);
         const result = await createImageBitmap(file);
         try {
@@ -3203,7 +3287,7 @@ var FoundryPasteEaterRuntime = (() => {
           if (result.width !== width || result.height !== height) return false;
           const decoded = pixelsOf(result, width, height);
           decoded.canvas.width = 0;
-          for (let i = 3; i < pixels.length; i += 4) {
+          for (let i = exact ? 0 : 3; i < pixels.length; i += exact ? 1 : 4) {
             if (pixels[i] !== decoded.pixels[i]) return false;
           }
           return true;
@@ -3214,8 +3298,17 @@ var FoundryPasteEaterRuntime = (() => {
       async function encode(source, width, height, rule, signal) {
         checkDimensions(width, height);
         const { memory } = limits();
-        check(source.width * source.height * 4 + width * height * 24, memory, "image working memory bytes");
-        const { canvas: canvas2, pixels } = pixelsOf(source, width, height);
+        const enlarging = width > source.width || height > source.height;
+        const work = source.width * source.height * (enlarging ? 12 : 4) + width * height * 24;
+        check(work + (enlarging ? 48 * (width + height) : 0), memory, "image working memory bytes");
+        const { canvas: canvas2, pixels } = await render(source, width, height, rule, signal);
+        try {
+          return await encodeCanvas(canvas2, pixels, rule, signal);
+        } finally {
+          canvas2.width = 0;
+        }
+      }
+      async function encodeCanvas(canvas2, pixels, rule, signal) {
         let transparent = false;
         for (let i = 3; i < pixels.length; i += 4) {
           if (pixels[i] !== 255) {
@@ -3223,9 +3316,10 @@ var FoundryPasteEaterRuntime = (() => {
             break;
           }
         }
+        const exact = rule.lossless || rule.pixelArt;
         const qualities = (rule.qualities ?? [0.86, 0.8, 0.72]).filter((q) => q >= (rule.quality || 0)).slice(0, 4);
         for (const codec of new Set(rule.codecs ?? ["webp", "png", "jpeg"])) {
-          if (!["webp", "png", "jpeg"].includes(codec) || codec === "jpeg" && transparent || codec !== "png" && (rule.lossless || rule.attribution)) continue;
+          if (!["webp", "png", "jpeg"].includes(codec) || codec === "jpeg" && transparent || codec !== "png" && (exact || rule.attribution)) continue;
           const type = "image/" + codec;
           const name = "pasted_image." + (codec === "jpeg" ? "jpg" : codec);
           if (!compatibleFormat({ blob: { type, name }, url: null }, "image")) continue;
@@ -3237,7 +3331,7 @@ var FoundryPasteEaterRuntime = (() => {
             if (rule.attribution) blob = addCredit(blob, rule.attribution);
             if (blob.size > rule.output) continue;
             const file = new File([blob], name, { type });
-            if (await verifyResult(file, canvas2, pixels)) return file;
+            if (await verifyResult(file, canvas2, pixels, exact)) return file;
           }
         }
         return null;
@@ -3259,12 +3353,12 @@ var FoundryPasteEaterRuntime = (() => {
           }
         }
       }
-      function encodingAttempts(width, height, rule, sizes, { candidates }) {
+      function encodingAttempts(width, height, rule, sizes, { candidates, grid }) {
         if (!candidates) return sizes.map(([x, y]) => [x, y, rule]);
         const attempts = [];
         for (const candidate of candidates.values()) {
           try {
-            for (const [x, y] of imageSizes(width, height, candidate)) attempts.push([x, y, candidate]);
+            for (const [x, y] of imageSizes(width, height, gridBounds(candidate, grid))) attempts.push([x, y, candidate]);
           } catch (error) {
             if (!error.clipboardFileRejected) throw error;
           }
@@ -3306,7 +3400,7 @@ var FoundryPasteEaterRuntime = (() => {
       async function optimizeImage(blob, rule, context = {}) {
         const caps = limits();
         const resolved = {
-          ...rule,
+          ...gridBounds(rule, context.grid),
           source: Math.min(rule.source ?? Infinity, caps.source),
           output: Math.min(rule.output ?? Infinity, caps.output, caps.stored)
         };
@@ -3317,7 +3411,7 @@ var FoundryPasteEaterRuntime = (() => {
           refuse("Could not process this image locally. Export a smaller compatible image and try again.");
         }
       }
-      module.exports = { optimizeImage, imageSizes };
+      module.exports = { optimizeImage, imageSizes, gridBounds };
     }
   });
 
@@ -3399,7 +3493,7 @@ var FoundryPasteEaterRuntime = (() => {
             if (!error.clipboardFileRejected) throw error;
             continue;
           }
-          if (candidate.mode === "deny" || candidate.keepOriginal || candidate.minGrid || sourceSize > candidate.source || candidate.codecs && !candidate.codecs.includes(format) || rule.attribution && candidate.attribution !== rule.attribution) continue;
+          if (candidate.mode === "deny" || candidate.keepOriginal || sourceSize > candidate.source || candidate.codecs && !candidate.codecs.includes(format) || rule.attribution && candidate.attribution !== rule.attribution) continue;
           if (candidate.mode !== "review") candidate.mode = rule.mode;
           candidates.set(mime, { ...candidate, codecs: [format] });
         }
@@ -3424,7 +3518,7 @@ var FoundryPasteEaterRuntime = (() => {
         const sizing = rows.some((row) => row.edge || row.pixels || row.minWidth || row.minHeight || row.minGrid);
         const conversion = rule.mode !== "retain" && (blob.size > rule.output || rule.codecs && !rule.codecs.includes(input.format));
         if (input.family === "image" && (sizing || rule.stripMetadata || rule.attribution || conversion)) {
-          if (rule.minGrid || !["png", "jpeg", "webp", "gif", "apng", "avif", "bmp"].includes(input.format)) {
+          if (!["png", "jpeg", "webp", "gif", "apng", "avif", "bmp"].includes(input.format)) {
             refuse("Cannot apply these image rules to this source. Export a compatible still.");
           }
           const candidates = encodingRules(profile, input, rule, Math.max(original.size, blob.size));

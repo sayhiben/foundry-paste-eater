@@ -4,6 +4,12 @@
 
 **Baseline on 28 December 2026.** Windows host, Foundry VTT 14.371, Universal Tabletop 1.2.1, GM account, local build of Paste Eater 1.4.2. Record newer results alongside their versions. Count a native check only for the exact producer, gesture, target, role and device tested. Keep failures and blocked cases visible. A blank platform history means pending.
 
+## Map and sprite resizing · ADM04, SC01 and CA09
+
+**28 December 2026 · Windows · browser-only.** With stubbed settings and permissions, Chrome 159.0.8154.113, Firefox 146.0.1 and Windows WebKit 26.0 ran the #46 optimizer on generated PNGs. Each reopened a 16 px sprite at 32 px with three exact colors including transparency. One blue source pixel occupied the expected 2 × 2 block. Bicubic enlargement of the same image gave nine colors. A requested 3× enlargement stopped at the configured 2× cap.
+
+The synthetic 32 × 16 grid map shrank from 4,096 × 2,048 to 2,048 × 1,024 at 64 px per square. A four-pixel-wide line became two dark pixels at positions 64 and 65, with white at 63 and 66. A 32-byte output cap stopped the same conversion. These are in-memory browser results. They do not establish readability of individual labels, Foundry placement, real device gestures or storage behavior.
+
 ## Encoded image restrictions
 
 **28 December 2026, Windows Chrome 159, Foundry 14.371, Universal Tabletop System 1.2.1, GM, User Data.** Runtime SHA-256 prefix `088d056600a1`. Two Playwright cases passed. A synthetic 128 x 64 JPEG paste with PNG as the sole output and PNG denied produced zero uploads and no chat message. Denying WebP by MIME while permitting PNG produced one message and one stored PNG. Decoding it confirmed the output-specific 64 x 32 dimensions. The large avatar case still produced one 512 x 384 image within 256 KiB. No physical gesture was tested.

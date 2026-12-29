@@ -72,9 +72,19 @@ For a custom avatar rule, use `{"field":"avatar","family":"image","mode":"optimi
 
 ## ADM04 · Maps and legibility
 
-Use separate map and document profiles. Example map ceiling of 8,192 px per axis, 32 megapixels and 16 MiB stored, subject to lower client and work limits. Preserve aspect ratio, grid alignment, offsets and existing Token or Tile geometry. Let the GM require lossless output, choose minimum pixels per grid square or block scaling. Reject a resize that would make labels unreadable. [Initial placement](https://github.com/sayhiben/foundry-paste-eater/issues/7) remains separate from file processing.
+**Current build.** Match `field` to the receiving artwork. Each entry below is an example for the GM's upload rules. Omit any rules you don't need. A matching format exception may narrow the allowed outputs. Other applicable limits still apply.
 
-Disable enlargement by default. For an explicit minimum-size rule, let the GM choose rejection or bounded enlargement, for example at most 2×. Use integer nearest-neighbor for pixel art or bicubic for continuous-tone art. Avoid implying that upscaling recovers missing detail. Preserve small originals if no minimum applies.
+| Goal | Rule |
+| --- | --- |
+| Fit a square-grid map while keeping at least 64 source pixels per grid square in the result | `{"field":"map","family":"image","mode":"optimize","edge":8192,"pixels":32000000,"output":16777216,"minGrid":64,"scale":"down","lossless":true}` |
+| Preserve a handout's exact bytes, rejecting an unreadably small image | `{"field":"handout","family":"image","mode":"retain","minWidth":800,"minHeight":600}` |
+| Fit PNG sprites on Tiles to a minimum width of 32 px with at most 2× integer enlargement | `{"field":"tile","format":"png","mode":"optimize","minWidth":32,"scale":"up","maxScale":2,"pixelArt":true}` |
+
+`minGrid` needs a known square grid on the receiving Scene or Level. Paste Eater divides the stored Scene dimensions by its grid size. It stops when the scale is unavailable. Confirm that the artwork spans that grid and save any pending grid edits before using the rule. A change to artwork leaves the existing Scene, Level, Token and Tile transforms to Foundry. [Initial placement](https://github.com/sayhiben/foundry-paste-eater/issues/7) remains separate.
+
+Choose `scale` from `none`, `down` (default), `up` or `both`. Enlargement also requires a minimum dimension and a `maxScale` above 1. The optimizer preserves compliant originals when metadata rules permit it. For resized stills, `lossless` uses PNG and checks decoded pixels. This protects the rendered output from further compression loss. Reducing dimensions can still remove detail. Set `scale` to `none` to preserve pixel dimensions.
+
+Enlarging a photo uses bicubic interpolation and cannot recover missing detail. Pixel art uses nearest-neighbor integer enlargement and PNG. A 16 px sprite can become 32 px with a 2× cap. Requiring a width of 33 px would need 3× and stops the upload. Pixel art is never automatically reduced. Keep a separate rule for art that may shrink.
 
 ## ADM05 · Animation, clips and audio
 
