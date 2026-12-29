@@ -7,7 +7,7 @@
     "foundry_target": "v14 (verified 14.371)"
   },
   "conversation": {
-    "intent": "Track the entire integration roadmap after the 1.5.0 release. Work through all 25 Phase 3 issues, starting with the seven high-priority integrations.",
+    "intent": "Track the Foundry 14 integrations and validation work after release 1.5.0. PR #142 closed 22 issues. Prioritize the remaining compatible work and defer systems without Foundry 14 support.",
     "tags": {
       "domain": [
         "foundry",
@@ -85,15 +85,15 @@
     "Avoid brittle Foundry editor helper behavior that mutates wrapper DOM instead of the real editable field."
   ],
   "repo_state": {
-    "branch": "codex/phase-3",
+    "branch": "main",
     "package_version": "1.5.0",
     "latest_tag": "1.5.0",
-    "head_commit": "3a3db4c",
-    "head_commit_subject": "Reconcile all 25 Phase 3 issues with live and local results",
+    "head_commit": "9eeb330",
+    "head_commit_subject": "Record merged Foundry 14 work and the four remaining issues",
     "worktree_clean": true,
     "modified_files": [],
     "untracked_paths": [],
-    "note": "Local Phase 3 snapshot before the handoff commit. The latest runtime is 5f5e4f4. Main is at fdb2d28. Read WORK_LOG.md first."
+    "note": "Snapshot on main before committing this handoff. The runtime merged at 21c1bd9. Read WORK_LOG.md first."
   },
   "release_state": {
     "released_version": "1.5.0",
@@ -124,13 +124,13 @@
       "inventory": "133 paste targets and 42 attachment and policy groups passed."
     },
     "latest_local_unit": {
-      "tests_passed": 2027,
+      "tests_passed": 2051,
       "coverage": {
         "statements": 99.63,
         "functions": 100,
-        "branches": 90.37
+        "branches": 90.56
       },
-      "source": "5f5e4f4"
+      "source": "3625d30"
     },
     "latest_manual_v14_exercises": [
       "The QA server reported Foundry 14.371 and module 1.4.2 with the canvas active. A live UI pass saved Alt through Configure Settings, verified it after reload, tested URL insertion and Escape cancellation in chat, and restored the original setting.",
@@ -140,12 +140,12 @@
     ],
     "latest_handoff_validation": {
       "script": "npm run handoff:validate",
-      "status": "passed for the local Phase 3 snapshot"
+      "status": "passed for the post-merge Phase 3 snapshot"
     },
     "ci": {
-      "latest_successful_run": 52468519258,
+      "latest_successful_run": 52627919470,
       "latest_status": "success",
-      "latest_head_commit": "459b82a",
+      "latest_head_commit": "21c1bd9",
       "historical_coverage_margin_fix_commit": "f5ac610",
       "historical_handoff_validator_lint_fix_commit": "2dd3643"
     },
@@ -565,10 +565,15 @@
       "summary": "Lint, the guide check and both inventories passed. The checker caught six invalid examples. Eleven hook path selections matched the YAML. One PDF upload assertion failed on the initial run, then passed in isolation and in two complete runs of 265 tests across five files. Playwright discovery selected one private PDF case, one SVG case and nine registry cases without changing the HTML report. No live tests ran for this cleanup."
     },
     "latest_phase_3": {
-      "source": "5f5e4f4",
-      "checks": "84 unit files passed. Lint, typecheck, bundle parity, both inventories, guide checks and packaging passed.",
-      "live": "23 targeted Playwright cases passed in two Windows Chrome runs on Foundry 14.371 plus focused system and module exercises. See docs/attachment-verification.md for mixed results and untested cases.",
-      "host": "Local SQLite and simulated principals only. The service is optional and requires a verified host integration."
+      "source": "3625d30",
+      "pr": 142,
+      "pr_head": "e8a2da3",
+      "pr_ci": 52627567778,
+      "merge": "21c1bd9",
+      "main_ci": 52627919470,
+      "checks": "2,051 tests in 83 files. Lint, typecheck, bundle parity, both inventories, guide checks and packaging passed.",
+      "live": "Four final Chrome cases passed on Foundry 14.371. Earlier runs on 5f5e4f4 passed 23 cases. All seven high-priority integrations ran live. See docs/attachment-verification.md for simulated inputs, tested combinations and outstanding checks.",
+      "host": "Local SQLite with fixture identities only. The optional service needs separate deployment and independent verification."
     }
   },
   "decisions": [
@@ -719,7 +724,7 @@
     "The compatibility plan in #137 tracks module and system checks. Record results separately as the adapters become available.",
     "Run Finder tests on macOS. Record physical device, keyboard and menu verification per #20 and docs/attachment-verification.md.",
     "Read WORK_LOG.md first. Reconcile all 25 Phase 3 rows against Git status, worktrees, GitHub and verification evidence. Update the log at each milestone and check it again before handoff.",
-    "Phase 3 has no remote branch or PR from this session. Track the standalone MEJ transition, a compatible LANCER release, native gestures and independent host verification before claiming completion.",
+    "PR #142 merged. Verify real host enforcement and storage for #55 and #52. Track native gestures and the Enhanced Journal transition for #137. Skip #129 until a Foundry 14 system is available.",
     "Possible future setting: only allow token replacement for tokens owned by the user.",
     "Possible future feature: scene drag/drop from Finder or Explorer.",
     "Possible future PDF enhancements: compendium curation/export, deduplication, page-range links, stronger thumbnail generation through bundled PDF.js, and text extraction."
@@ -803,10 +808,6 @@
   "recent_turns": [
     {
       "speaker": "user",
-      "summary": "Figure out what our unstaged changes include and clean them up by removing them or committing them"
-    },
-    {
-      "speaker": "user",
       "summary": "Push the branch, open a PR and merge once CI passes. Then switch back to main and bring it up to date."
     },
     {
@@ -840,6 +841,10 @@
     {
       "speaker": "user",
       "summary": "Proceed with Phase 3. Check the work log first and make sure you cover all 25 issues, starting with the high-priority integrations. Keep the work log updated as you go."
+    },
+    {
+      "speaker": "user",
+      "summary": "Skip integrations without Foundry 14 support. Investigate the open issues, implement the next batch and aim to close and merge at least half."
     }
   ],
   "summary_lineage": [
@@ -1022,6 +1027,11 @@
       "id": "phase-3-local",
       "kind": "implementation",
       "note": "Phase 2 follow-up #141 merged at fdb2d28. Phase 3 runtime 5f5e4f4 on codex/phase-3 addresses all 25 issues. Live checks covered the seven high priorities. See WORK_LOG.md for the MEJ transition error, LANCER version limit, deployment and device gaps. Local only."
+    },
+    {
+      "id": "phase-3-merged",
+      "kind": "implementation",
+      "note": "PR #142 merged the Foundry 14 batch at 21c1bd9 and closed 22 of 26 open issues. All seven high-priority integrations ran on 14.371. Read WORK_LOG.md for #52 and #55 host checks, #137 compatibility work and #129 deferred pending Foundry 14 support. The latest release remains 1.5.0."
     }
   ],
   "compaction_protocol": {
@@ -1037,5 +1047,5 @@
       "Preserve facts, decisions, preferences, open questions, and risks as distinct categories."
     ]
   },
-  "resume_prompt": "Read WORK_LOG.md first. Reconcile all 25 Phase 3 rows against Git status, worktrees, GitHub and verification evidence. Update the log at each milestone and check it again before handoff."
+  "resume_prompt": "Read WORK_LOG.md first. Reconcile all 25 Phase 3 rows and #137 with Git status, worktrees, live issues and PRs. After #142 the open issues were #52, #55, #137 and deferred #129. Update the log at each milestone and before handoff."
 }
