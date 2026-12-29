@@ -7,7 +7,7 @@
     "foundry_target": "v13-v14.371"
   },
   "conversation": {
-    "intent": "Validate and publish the tested 1.4.2 work. Keep active follow-up work separate from the release.",
+    "intent": "Review the unstaged changes and clean the checkout by removing or committing them.",
     "tags": {
       "domain": [
         "foundry",
@@ -78,7 +78,7 @@
   },
   "user_preferences": [
     "Commit and push serially, never in parallel.",
-    "Prefer strong verification and full release passes.",
+    "Take broader coverage when it costs a few seconds. Scope multi-minute runs to specific risks and reserve the full release gate for release candidates, periodic regression and explicit requests.",
     "Keep docs, tests, and runtime aligned.",
     "Prefer practical GM-facing UX and sensible defaults.",
     "Do not loosen compatibility claims without validation.",
@@ -86,15 +86,15 @@
     "Avoid brittle Foundry editor helper behavior that mutates wrapper DOM instead of the real editable field."
   ],
   "repo_state": {
-    "branch": "main",
+    "branch": "codex/verification-guidance",
     "package_version": "1.4.2",
     "latest_tag": "1.4.2",
-    "head_commit": "90580fd",
-    "head_commit_subject": "Release 1.4.2",
+    "head_commit": "c1b90c7",
+    "head_commit_subject": "Link paste targets and attachments to integration proposals",
     "worktree_clean": true,
     "modified_files": [],
     "untracked_paths": [],
-    "note": "Main contains the published 1.4.2 release. Check ongoing worktrees and issue reservations before making further changes."
+    "note": "Local branch codex/verification-guidance starts at origin/main fc3861a. Commit 26433b0 adds the offline guide check, scoped hooks, Playwright discovery and verification guidance. Commit c1b90c7 preserves 174 new issue links across the two inventories. Local main remains at 796be44. No push or release."
   },
   "release_state": {
     "released_version": "1.4.2",
@@ -125,12 +125,13 @@
       "inventory": "133 paste targets and 42 attachment and policy groups passed. Both offline views passed search and reset checks."
     },
     "latest_local_unit": {
-      "tests_passed": 696,
+      "tests_passed": 1553,
       "coverage": {
-        "statements": 99.59,
+        "statements": 99.66,
         "functions": 100,
-        "branches": 86.43
-      }
+        "branches": 90.47
+      },
+      "source": "582dadd"
     },
     "latest_manual_v14_exercises": [
       "The QA server reported Foundry 14.371 and module 1.4.2 with the canvas active. A live UI pass saved Alt through Configure Settings, verified it after reload, tested URL insertion and Escape cancellation in chat, and restored the original setting.",
@@ -140,12 +141,12 @@
     ],
     "latest_handoff_validation": {
       "script": "npm run handoff:validate",
-      "status": "passed for the 1.4.2 release"
+      "status": "passed for the local verification and inventory changes"
     },
     "ci": {
-      "latest_successful_run": 52236232375,
+      "latest_successful_run": 52439093488,
       "latest_status": "success",
-      "latest_head_commit": "90580fd",
+      "latest_head_commit": "fc3861a",
       "historical_coverage_margin_fix_commit": "f5ac610",
       "historical_handoff_validator_lint_fix_commit": "2dd3643"
     },
@@ -241,6 +242,328 @@
       "summary": "11 selected Foundry tests per Windows Chrome, Edge and Playwright Firefox for 33 passes plus 197 unit tests. Validated both offline views, 170 local references, lint, bundle and package integrity. Seven profile probes repeated identically.",
       "live": "Chrome phone profile kept the test URL editable. Windows WebKit failed to join. No real Android, iOS or macOS claims. See docs/attachment-verification.md and #20.",
       "limits": "Synthetic events and isolated mocked responses. The avatar experiment demonstrates possible size reduction only. No live provider API or automatic optimization shipped. No runtime edit or full suite rerun in this survey."
+    },
+    "focused_verification": {
+      "base": "796be44",
+      "summary": "The complete routing and UI files passed 172 cases in 5.42 seconds. Prefer that coverage over the four-case filter for routine changes. Both Playwright filters selected one case each and preserved the previous report. Local guide checks, targeted ESLint and 14 hook path selections passed.",
+      "limits": "Discovery only for Playwright. Pre-commit patterns checked from YAML without installing hooks. No change to runtime, CI or release verification."
+    },
+    "paste_routing_reviews": {
+      "base": "796be44",
+      "combined": "d8c7353",
+      "summary": "CI passed on all ten heads. Every commit reproduced its bundle. The combined branch passed lint, type checking, 825 unit tests, target inventory and diff checks. Windows Chrome 159 on Foundry 14.371 with Universal Tabletop 1.2.1 and User Data passed 35 distinct programmatic cases after corrections. Four isolated browser probes passed. Physical input and v13 remain unverified.",
+      "ordered_reviews": [
+        {
+          "issue": 1,
+          "pr": 62,
+          "url": "https://github.com/sayhiben/foundry-paste-eater/pull/62",
+          "branch": "codex/1-cancel-paste",
+          "head": "c057ab847b6c7c7040ec89f1ab36e62c611fb168",
+          "base": "main",
+          "draft": false
+        },
+        {
+          "issue": 2,
+          "pr": 63,
+          "url": "https://github.com/sayhiben/foundry-paste-eater/pull/63",
+          "branch": "codex/2-canvas-preflight",
+          "head": "9c547615a585a95b35028baad6a395cd9fa86f0b",
+          "base": "codex/1-cancel-paste",
+          "draft": false
+        },
+        {
+          "issue": 9,
+          "pr": 64,
+          "url": "https://github.com/sayhiben/foundry-paste-eater/pull/64",
+          "branch": "codex/9-actor-scope",
+          "head": "da61634cf91a8de1a2f0da2e35506531bea848a9",
+          "base": "codex/2-canvas-preflight",
+          "draft": false
+        },
+        {
+          "issue": 10,
+          "pr": 65,
+          "url": "https://github.com/sayhiben/foundry-paste-eater/pull/65",
+          "branch": "codex/10-text-policy",
+          "head": "96e337790220c4e4f4297fa4e55f2bfe5fa2bcc3",
+          "base": "codex/9-actor-scope",
+          "draft": false
+        },
+        {
+          "issue": 11,
+          "pr": 66,
+          "url": "https://github.com/sayhiben/foundry-paste-eater/pull/66",
+          "branch": "codex/11-journal-targets",
+          "head": "8d549e2005589a1f71b4ebdc19de349e6ec18d34",
+          "base": "codex/10-text-policy",
+          "draft": false
+        },
+        {
+          "issue": 19,
+          "pr": 67,
+          "url": "https://github.com/sayhiben/foundry-paste-eater/pull/67",
+          "branch": "codex/19-paste-focus",
+          "head": "fe83a2954bea2817e806a5971b2682398fedb9c8",
+          "base": "codex/11-journal-targets",
+          "draft": true
+        },
+        {
+          "issue": 21,
+          "pr": 68,
+          "url": "https://github.com/sayhiben/foundry-paste-eater/pull/68",
+          "branch": "codex/21-native-canvas",
+          "head": "b56d5a91dd29f211dd841eb5f109f68a89f52bb3",
+          "base": "codex/19-paste-focus",
+          "draft": true
+        },
+        {
+          "issue": 4,
+          "pr": 69,
+          "url": "https://github.com/sayhiben/foundry-paste-eater/pull/69",
+          "branch": "codex/4-preserve-prose",
+          "head": "06486c34f72ac2b094e57d1dd90707954b723e03",
+          "base": "codex/21-native-canvas",
+          "draft": false
+        },
+        {
+          "issue": 6,
+          "pr": 70,
+          "url": "https://github.com/sayhiben/foundry-paste-eater/pull/70",
+          "branch": "codex/6-media-kind",
+          "head": "998675180efa15af4cee9ac98f0bdea2153e4a4e",
+          "base": "codex/4-preserve-prose",
+          "draft": false
+        },
+        {
+          "issue": 3,
+          "pr": 71,
+          "url": "https://github.com/sayhiben/foundry-paste-eater/pull/71",
+          "branch": "codex/3-verify-downloads",
+          "head": "d8c735357763f163a152834e7eeb79e806550d6f",
+          "base": "codex/6-media-kind",
+          "draft": false
+        }
+      ]
+    },
+    "review_followup": {
+      "base": "2f0702f",
+      "heads": {
+        "63": "32b027e0843bdf508996c25c8c483effc2f22d15",
+        "64": "c7a011c3cc9d3ef4ab41f0b47e9b5b4ce0d6f562",
+        "65": "1b26ddf9998ba99e4bd4f6a2cd851aadfa8c1eff",
+        "66": "1b784b54f6c9d1a12c9aae97fd4d4ac24c508679",
+        "67": "a89dcf1dff6f518eebd5babf266a7bed2a9e9719",
+        "68": "61fd454c16b14e12e8ac33a284eada2508f4e6db",
+        "69": "3e2e28d038deabf9b065a74ac0d6b652bdeee5ef",
+        "70": "9c50b5d20ea50302969e32acd622a1a69ad4fe6a",
+        "71": "9cc84f6ff4ae58e7ed678115729649d10a76a151"
+      },
+      "combined": "9cc84f6",
+      "summary": "Pushed fixes for the nine open reviews (#63–#71) without rewriting branch history. Updated verification on each PR. All nine heads passed CI and were mergeable against their current bases. #67 and #68 are ready for review. No approvals or merges were performed.",
+      "evidence": "The combined branch passed 887 unit tests, coverage, lint, types, bundle parity, inventory and diff checks. Foundry 14.371 on Windows passed eight automated window checks, one Chrome menu action with a substituted PDF URL, nine native Region sequences with automated input and five targeted chat checks after correcting the initial test dispatch. No physical OS clipboard or v13 claim.",
+      "record": "https://github.com/sayhiben/foundry-paste-eater/blob/9cc84f6ff4ae58e7ed678115729649d10a76a151/docs/attachment-verification.md#review-follow-up-on-28-december-2026-utc",
+      "detached_windows": {
+        "tested": "17876d3",
+        "record": "https://github.com/sayhiben/foundry-paste-eater/blob/a89dcf1dff6f518eebd5babf266a7bed2a9e9719/docs/attachment-verification.md#review-follow-up-on-28-december-2026-utc",
+        "summary": "Three checks passed on the #67 runtime at 17876d3 in Windows Chrome 159 on Foundry 14.371. Automated Ctrl+V and Chrome’s title-bar Paste menu each staged one unmodified Windows clipboard URL in a detached PDF sheet. The adjacent title stayed native. The test left no uploads, saved changes or page errors and restored the empty clipboard. Physical keystrokes remain unverified."
+      }
+    },
+    "attachment_review_series": {
+      "base": "114c69cc1e0de4750ddd15bf0e555879e01aa19c",
+      "changes": [
+        {
+          "issue": 7,
+          "pr": 72,
+          "branch": "codex/7-tile-bounds",
+          "head": "9d587dd1afab95a68134d7c89489b16936c60e99",
+          "draft": false
+        },
+        {
+          "issue": 15,
+          "pr": 73,
+          "branch": "codex/15-playlist-tracks",
+          "head": "30446e85431f7a4c27e6741f3d95747a019bd10a",
+          "draft": false
+        },
+        {
+          "issue": 13,
+          "pr": 74,
+          "branch": "codex/13-pdf-source",
+          "head": "f753844cdbadb76324db057212557a084d577c90",
+          "draft": false
+        },
+        {
+          "issue": 17,
+          "pr": 75,
+          "branch": "codex/17-scene-fields",
+          "head": "00109c0b5824d5b08aba447cc67426cd669d8e12",
+          "draft": false
+        },
+        {
+          "issue": 27,
+          "pr": 76,
+          "branch": "codex/27-token-fields",
+          "head": "1bee8337f7cf0bd9b136d0a854dde70948b39365",
+          "draft": false
+        },
+        {
+          "issue": 41,
+          "pr": 77,
+          "branch": "codex/41-link-privacy",
+          "head": "594559c35a6978b3c046732be01585e491852c3f",
+          "draft": false
+        },
+        {
+          "issue": 61,
+          "pr": 78,
+          "branch": "codex/61-reject-unsafe-files",
+          "head": "4f13b8644ad640cd738f5fb5f998f425dc2327d6",
+          "draft": false
+        },
+        {
+          "issue": 58,
+          "pr": 79,
+          "branch": "codex/58-safe-svg",
+          "head": "1152b66630b617e971ef3faab13ff753da422b4e",
+          "draft": false
+        },
+        {
+          "issue": 20,
+          "pr": 80,
+          "branch": "codex/20-paste-fallback",
+          "head": "e1232fd27b83a166225212d50ff1b1f9604e3310",
+          "draft": true
+        },
+        {
+          "issue": 5,
+          "pr": 81,
+          "branch": "codex/5-file-choice",
+          "head": "5df4da9aa9f8250516708fe18d3e41dec8e3f3dd",
+          "draft": false
+        }
+      ],
+      "summary": "All ten PR heads passed CI. The combined source at 952d8f6 passed 1,046 unit tests, coverage, lint, types, bundle parity and inventory validation. Final documentation at 5df4da9 passed the guide check. Foundry 14.371 passed focused Chrome and Firefox cases. Automated Ctrl+V with a real Windows file list offered both files in Chrome and Edge. Firefox exposed only the first and uploaded it once. Physical input, other platforms, v13 and alternate storage remain unverified for this series.",
+      "ci": "All ten successful on the indicated heads",
+      "tests_passed": 1046,
+      "coverage": {
+        "statements": 99.79,
+        "functions": 100,
+        "branches": 89.08
+      }
+    },
+    "verify_80": {
+      "head": "e1232fd27b83a166225212d50ff1b1f9604e3310",
+      "result": "PR #80 remains in draft at e1232fd, based on 1152b66. CI and 504 existing focused tests passed. Six new tests failed on both revisions. Denied data access threw on canvas paste, chat paste and drop. An empty file list with filename text created a Journal and Note. Never mode wrote after blur and timeout. On Windows Chrome 159 in Foundry 14.371 a controlled PNG delivered after a tab blur and 10.5 seconds created one Tile. An MP3 confirmation was covered by the paste prompt. No changes to the remote PR, approval or merge.",
+      "scope": "Chrome, Edge and Firefox passed the Windows clipboard scene and protected chat cases for image, video, PDF and text. Chrome menu paste, actual read denial, cancellation, racing manual paste and fallback upload passed. X11 and nested Wayland passed 12 browser-only cases in Ubuntu WSL2. X11 PRIMARY worked. Wayland PRIMARY was unsupported. macOS, touch devices and Foundry desktop remain pending.",
+      "local_evidence": [
+        "docs/attachment-verification.md",
+        "docs/review/pr80-audio-dialog.png"
+      ],
+      "regression_tests": [
+        "test/unit/clipboard-fallback.spec.js",
+        "test/unit/transfer-access.spec.js"
+      ]
+    },
+    "verify_80_fixes": {
+      "head": "e31c4ccd64f666165ea4cf44a628537adaf586c3",
+      "runtime": "853832ed07a6d71604180b6de8dfbe843d3c47b9",
+      "result": "PR #80 is ready for review at e31c4cc on #79 (1152b66). Commit 853832e fixes denied clipboard reads, filenames without file bytes, late direct reads and the covered sound dialog. The final commit adds the report and two screenshots. CI passed. No approvals or merges. Shared runtime and QA reservations released.",
+      "scope": "All 1,028 unit tests passed on #80. Windows Foundry 14.371 passed 11 Chrome, four Edge and four Firefox cases. The #81 changes at 5df4da9 applied cleanly on top. That build passed 1,060 unit tests and five live Chrome cases including two-file cancellation and retry. Both builds passed lint, type checks, bundle parity, inventory and 13 Linux browser checks with Foundry stubbed. Physical input, file managers, macOS, native touch, Foundry desktop and Wayland PRIMARY remain open.",
+      "dependent_pr": "GitHub still showed the earlier base in the #81 preview at verification time. The actual base branch pointed to e31c4cc. A local comparison of the two published tips matched the tested tree with final evidence (cc9779d). The published #81 branch was unchanged.",
+      "evidence": "https://github.com/sayhiben/foundry-paste-eater/blob/e31c4ccd64f666165ea4cf44a628537adaf586c3/docs/attachment-verification.md#pr-80-verification-on-28-december-2026",
+      "ci": "https://github.com/sayhiben/foundry-paste-eater/actions/runs/52350044601"
+    },
+    "verify_102_112": {
+      "summary": "Claimed ten open unassigned enhancements before implementation and opened ten stacked PRs from origin/main 25561ce. All ten passed GitHub CI. The issues remain assigned to sayhiben. The review series is open with no approvals or merges. The coordinator released the runtime build and QA reservations.",
+      "base": "25561ce",
+      "order": [
+        {
+          "issue": 47,
+          "pr": 102,
+          "branch": "codex/47-reaction-links",
+          "tip": "3e6e471"
+        },
+        {
+          "issue": 59,
+          "pr": 103,
+          "branch": "codex/59-caption-tracks",
+          "tip": "1158bd1"
+        },
+        {
+          "issue": 35,
+          "pr": 104,
+          "branch": "codex/35-import-review",
+          "tip": "fee5845"
+        },
+        {
+          "issue": 39,
+          "pr": 105,
+          "branch": "codex/39-scene-links",
+          "tip": "00867e6"
+        },
+        {
+          "issue": 40,
+          "pr": 106,
+          "branch": "codex/40-placeable-rows",
+          "tip": "cd45ca8"
+        },
+        {
+          "issue": 42,
+          "pr": 108,
+          "branch": "codex/42-upload-rules",
+          "tip": "7dc1d18"
+        },
+        {
+          "issue": 45,
+          "pr": 109,
+          "branch": "codex/45-portrait-fit",
+          "tip": "753ec0a"
+        },
+        {
+          "issue": 46,
+          "pr": 110,
+          "branch": "codex/46-map-detail",
+          "tip": "07e136e"
+        },
+        {
+          "issue": 51,
+          "pr": 111,
+          "branch": "codex/51-preview-limits",
+          "tip": "2e2455d"
+        },
+        {
+          "issue": 54,
+          "pr": 112,
+          "branch": "codex/54-usage-report",
+          "tip": "af5141d"
+        }
+      ],
+      "checks": "The combined JavaScript at a0e36bd passed all 1,536 tests in 48 files with coverage of 99.68% statements, 100% functions and 90.48% branches. Lint, types, bundle parity, inventory, offline guide links and diff checks passed. Windows Foundry 14.371 with Universal Tabletop System 1.2.1 and User Data passed 20 distinct Chrome cases across the series and four Firefox cases. Follow-up checks included counting saved files on draft failures and preventing audit layout overlap. Synthetic pastes leave native gestures, mobile clients, v13, production providers and alternate storage unverified.",
+      "evidence": "https://github.com/sayhiben/foundry-paste-eater/blob/af5141d62ca24d345aa130748d47583d1740fdfe/docs/attachment-verification.md#clipboard-destinations-and-upload-policy"
+    },
+    "merge_108_112": {
+      "summary": "PRs #102 through #106 were already merged. Reproduced all three review findings. Fixed chat audio review and retained SVG bytes in #108, enforced source and output format limits in #109, then integrated both changes through #110, #111 and #112. Verified and merged each of the five remaining PRs into main. All ten issues closed as completed. No approval or release was issued.",
+      "check": "The final build at 582dadd passed 1,553 tests in 48 files with 99.66% statement coverage, 100% function coverage and 90.47% branch coverage. Lint, type checking, bundle parity, guide links, target inventory and diff checks passed. All five updated PRs and the five corresponding main merges passed CI. Nine combined Windows Chrome 159 tests passed on Foundry 14.371 with Universal Tabletop System 1.2.1, User Data and GM and Player sessions. These include chat audio cancellation and retry, blocked and permitted image conversion, avatar sizing, sprites, maps, two PDF cases and two GM audit cases. Clipboard events were synthetic. Physical input, alternate storage, v13 and mobile clients remain unverified for the fixes.",
+      "merge_commits": {
+        "108": "634de14",
+        "109": "c3d2e8f",
+        "110": "c2bc95b",
+        "111": "bf30415",
+        "112": "7096196"
+      }
+    },
+    "merge_125": {
+      "summary": "Merged PR #125 at fc3861a after CI passed on af02557. The integration registry supports scoped paste actions and lazy uploads. Pending Journal pastes now stop when either entry or page permissions change. Issue #113 remains open. No release was published.",
+      "check": "All 731 focused tests passed across 15 files. PR CI passed 1,641 tests in 53 files. Main CI also passed. In Windows Chrome 159 on Foundry 14.371 with User Data, a synthetic paste on f315134 wrote to a newly shared page. The fix cancelled that write and allowed a fresh paste. The test removed its Note and Journal. Native gestures and Foundry 13 were not retested.",
+      "head": "af02557",
+      "merge_commit": "fc3861a",
+      "pr_ci": 52438947137,
+      "main_ci": 52439093488
+    },
+    "local_cleanup": {
+      "base": "fc3861a",
+      "head": "c1b90c7",
+      "summary": "Lint, the guide check and both inventories passed. The checker caught six invalid examples. Eleven hook path selections matched the YAML. One PDF upload assertion failed on the initial run, then passed in isolation and in two complete runs of 265 tests across five files. Playwright discovery selected one private PDF case, one SVG case and nine registry cases without changing the HTML report. No live tests ran for this cleanup."
     }
   },
   "decisions": [
@@ -376,9 +699,14 @@
     "Expanded verification in #1 through #17 and filed #18 through #40. Verified all 40 enhancement bodies, URLs, labels, state and unassigned status. No implementation claimed.",
     "Indexed 14 link, 18 clipboard and file and 10 policy groups alongside 133 focus targets. Checked 14.371 and the 1.4.2 preview. Added research guides, a searchable offline attachment view and a repeatable isolated browser probe.",
     "Filed #41 through #61 and expanded #3, #4, #5, #6, #8, #13, #20, #33, #35 and #38. Verified 61 open, unassigned enhancements with current templates. These are proposals only.",
-    "Published Foundry Paste Eater 1.4.2 for Foundry 13 and 14 with 14.371 verified. GitHub Actions passed. The public installation manifest and ZIP matched the local release assets by SHA-256."
+    "Published Foundry Paste Eater 1.4.2 for Foundry 13 and 14 with 14.371 verified. GitHub Actions passed. The public installation manifest and ZIP matched the local release assets by SHA-256.",
+    "Claimed ten open issues before implementation. Opened one PR per issue in a stack based on 796be44 after the 1.4.2 release. All ten remain assigned to sayhiben. No PR was approved or merged. Shared build and QA reservations are released.",
+    "Submitted placement, Playlist, PDF, Scene and Token field changes plus link privacy, file validation, SVG, paste fallback and item choice in #72 through #81.",
+    "Merged PRs for reaction links, captions, reviewed imports, Scene links, exact Placeables rows, upload rules, portrait and map scaling, preview budgets and GM usage reporting.",
+    "Added integration actions, lazy uploads and creation observers in #125. Guard both page and entry permissions while Paste As is open."
   ],
   "open_threads": [
+    "The compatibility plan in #137 tracks module and system checks. Record results separately as the adapters become available.",
     "Run Finder tests on macOS. Record physical device, keyboard and menu verification per #20 and docs/attachment-verification.md.",
     "The enhancement backlog includes active work outside 1.4.2. Verify active reservations before starting. Consult #18, #19, #21, #41, #42 and #55 for shared decisions.",
     "Possible future setting: only allow token replacement for tokens owned by the user.",
@@ -437,7 +765,8 @@
     "docs/file-attachments.md",
     "docs/attachment-policy.md",
     "scripts/attachment-index.js",
-    "scripts/probe-attachments.js"
+    "scripts/probe-attachments.js",
+    "scripts/check-docs.js"
   ],
   "recent_commands": [
     "npm run verify:release",
@@ -449,40 +778,51 @@
     "Start-PasteEaterQA.ps1 -RunTests",
     "node scripts/check-paste-targets.js",
     "npm run zip",
-    "npm run handoff:validate"
+    "npm run handoff:validate",
+    "npm run check:docs",
+    "npm run test:list -- chat-drafts.spec.js -g \"only the intended player\"",
+    "npm exec -- vitest run test/unit/integration-registry.spec.js test/unit/paste-pipeline.spec.js test/unit/gesture-uploads.spec.js test/unit/paste-routing.spec.js test/unit/ui-and-hooks.spec.js"
   ],
   "recent_turns": [
     {
       "speaker": "user",
-      "summary": "Commit and push the changes to sayhiben and publish 1.4.1."
+      "summary": "Why are 67 and 68 drafts?"
     },
     {
       "speaker": "user",
-      "summary": "Summarize the compatibility changes in 1.4.1."
+      "summary": "Mark #68 ready for review and complete the remaining verification for #67, then mark it ready if it passes."
     },
     {
       "speaker": "user",
-      "summary": "Compare native Foundry features and identify conflicts."
+      "summary": "Claim the ten highest-impact open unclaimed issues before implementing them and open PRs. Leave approvals and merges for a separate conversation."
     },
     {
       "speaker": "user",
-      "summary": "Implement whisper preservation, safe drafts, configurable native paste and regression tests for 1.4.2. Run the full Foundry 14.371 suite."
+      "summary": "Complete remaining verification for #80 and mark ready only if everything passes. Do not approve or merge."
     },
     {
       "speaker": "user",
-      "summary": "Fix up the README and demonstrate the feature set with screenshots. Review paste behavior privately. File an issue per enhancement and adapt the sibling project skills for issues, testing depth and iteration duration."
+      "summary": "Fix all four findings on #80, push, verify #80 and the dependent #81 and mark #80 ready if the checks pass. Do not approve or merge."
     },
     {
       "speaker": "user",
-      "summary": "Explore Foundry documentation and the live default client. Maintain a superset of cross-platform paste targets, system and module boundaries, media actions, validation and GitHub proposals. Prefer sensible, easily configurable defaults without repeated prompts."
+      "summary": "Claim the next ten highest-impact open unclaimed issues before implementation, address them and open PRs without approving or merging."
     },
     {
       "speaker": "user",
-      "summary": "Index plausible attachments, URLs and media, research Foundry support, then file and enrich issues for contextual handling, incremental desktop and mobile checks and GM controls for upload size, scaling, compression, storage and quotas."
+      "summary": "Address the findings and merge the changes that pass review."
     },
     {
       "speaker": "user",
-      "summary": "Validate and publish our tested 1.4.2 work"
+      "summary": "Review PR 125. Don't be overly nitpicky. Merge it if it passes muster."
+    },
+    {
+      "speaker": "user",
+      "summary": "Apply the fix to PR 125, push it, and merge once CI passes."
+    },
+    {
+      "speaker": "user",
+      "summary": "Figure out what our unstaged changes include and clean them up by removing them or committing them"
     }
   ],
   "summary_lineage": [
@@ -575,6 +915,71 @@
       "id": "release-1.4.2",
       "kind": "release",
       "note": "Published Foundry Paste Eater 1.4.2 for Foundry 13 and 14 with 14.371 verified. GitHub Actions passed. The public installation manifest and ZIP matched the local release assets by SHA-256. On Foundry 14.371 with Windows Chrome 159, 104 of 108 Playwright cases passed with zero failures and four macOS Finder skips. The three-account private PDF test passed. Live S3 upload, metadata and rendering passed, and the QA prefix was empty after cleanup."
+    },
+    {
+      "id": "paste-routing-stack-62-71",
+      "kind": "implementation",
+      "note": "Claimed ten open issues before implementation. Opened one PR per issue in a stack based on 796be44 after the 1.4.2 release. All ten remain assigned to sayhiben. No PR was approved or merged. Shared build and QA reservations are released. CI passed on all ten heads. Every commit reproduced its bundle. The combined branch passed lint, type checking, 825 unit tests, target inventory and diff checks. Windows Chrome 159 on Foundry 14.371 with Universal Tabletop 1.2.1 and User Data passed 35 distinct programmatic cases after corrections. Four isolated browser probes passed. Physical input and v13 remain unverified."
+    },
+    {
+      "id": "focused-verification",
+      "kind": "tooling",
+      "note": "Adapted the sibling project's risk-based checks, stop rules and evidence reuse. Added check:docs, scoped optional hooks and preserved the last browser report during discovery."
+    },
+    {
+      "id": "verification-cost",
+      "kind": "guidance",
+      "note": "Default to whole relevant unit files when they run in seconds. Require a specific remaining risk before spending minutes on broader validation."
+    },
+    {
+      "id": "review-fixes-63-71",
+      "kind": "implementation",
+      "note": "Pushed fixes for the nine open reviews (#63–#71) without rewriting branch history. Updated verification on each PR. All nine heads passed CI and were mergeable against their current bases. #67 and #68 remain drafts. No approvals or merges were performed. The combined branch passed 887 unit tests, coverage, lint, types, bundle parity, inventory and diff checks. Foundry 14.371 on Windows passed eight automated window checks, one Chrome menu action with a substituted PDF URL, nine native Region sequences with automated input and five targeted chat checks after correcting the initial test dispatch. No physical OS clipboard or v13 claim."
+    },
+    {
+      "id": "ready-for-review-67-68",
+      "kind": "verification",
+      "note": "Marked #68 and then #67 ready for review. Both heads passed CI. The only new commit was the verification log on #67 at a89dcf1. A local merge check against #68 at 61fd454 was clean. No PR was approved or merged. Three checks passed on the #67 runtime at 17876d3 in Windows Chrome 159 on Foundry 14.371. Automated Ctrl+V and Chrome’s title-bar Paste menu each staged one unmodified Windows clipboard URL in a detached PDF sheet. The adjacent title stayed native. The test left no uploads, saved changes or page errors and restored the empty clipboard. Physical keystrokes remain unverified."
+    },
+    {
+      "id": "attachment-prs-72-81",
+      "kind": "implementation",
+      "note": "Claimed ten open enhancements before implementation and opened PRs #72 through #81 in order from upstream 114c69c. All ten issues remain assigned to sayhiben. #80 is a draft for remaining platform evidence. No approvals, merges or releases. Shared bundle and QA reservations released."
+    },
+    {
+      "id": "attachment-prs-windows-verification",
+      "kind": "verification",
+      "note": "All ten PR heads passed CI. The combined source at 952d8f6 passed 1,046 unit tests, coverage, lint, types, bundle parity and inventory validation. Final documentation at 5df4da9 passed the guide check. Foundry 14.371 passed focused Chrome and Firefox cases. Automated Ctrl+V with a real Windows file list offered both files in Chrome and Edge. Firefox exposed only the first and uploaded it once. Physical input, other platforms, v13 and alternate storage remain unverified for this series."
+    },
+    {
+      "id": "verify-80-native",
+      "kind": "verification",
+      "note": "PR #80 remains in draft at e1232fd, based on 1152b66. CI and 504 existing focused tests passed. Six new tests failed on both revisions. Denied data access threw on canvas paste, chat paste and drop. An empty file list with filename text created a Journal and Note. Never mode wrote after blur and timeout. On Windows Chrome 159 in Foundry 14.371 a controlled PNG delivered after a tab blur and 10.5 seconds created one Tile. An MP3 confirmation was covered by the paste prompt. No changes to the remote PR, approval or merge."
+    },
+    {
+      "id": "verify-80-fixed",
+      "kind": "verification",
+      "note": "PR #80 is ready for review at e31c4cc on #79 (1152b66). Commit 853832e fixes denied clipboard reads, filenames without file bytes, late direct reads and the covered sound dialog. The final commit adds the report and two screenshots. CI passed. No approvals or merges. Shared runtime and QA reservations released."
+    },
+    {
+      "id": "verify-102-112",
+      "kind": "verification",
+      "note": "Claimed ten open unassigned enhancements before implementation and opened ten stacked PRs from origin/main 25561ce. All ten passed GitHub CI. The issues remain assigned to sayhiben. The review series is open with no approvals or merges. The coordinator released the runtime build and QA reservations."
+    },
+    {
+      "id": "merge-108-112",
+      "kind": "verification",
+      "note": "PRs #102 through #106 were already merged. Reproduced all three review findings. Fixed chat audio review and retained SVG bytes in #108, enforced source and output format limits in #109, then integrated both changes through #110, #111 and #112. Verified and merged each of the five remaining PRs into main. All ten issues closed as completed. No approval or release was issued."
+    },
+    {
+      "id": "merge-125",
+      "kind": "verification",
+      "note": "Merged PR #125 at fc3861a after CI passed on af02557. The integration registry supports scoped paste actions and lazy uploads. Pending Journal pastes now stop when either entry or page permissions change. Issue #113 remains open. No release was published."
+    },
+    {
+      "id": "verification-guidance",
+      "kind": "tooling",
+      "note": "Recorded the verification tools, module and system test plan and inventory links on codex/verification-guidance. Issue #113 closed after the #125 merge."
     }
   ],
   "compaction_protocol": {
@@ -589,5 +994,5 @@
       "Preserve facts, decisions, preferences, open questions, and risks as distinct categories."
     ]
   },
-  "resume_prompt": "Read AGENTS.md, CONTRIBUTING.md and the handoff snapshots. Release 1.4.2 is published and verified. Refresh issue assignments, PRs and worktrees before follow-up work. Confirm the QA world is free before live tests."
+  "resume_prompt": "Compare codex/verification-guidance with origin/main before publishing or integrating it. Check current issues, PRs and worktrees before starting new work."
 }
