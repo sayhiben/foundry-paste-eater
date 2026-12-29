@@ -4,6 +4,12 @@
 
 **Baseline on 28 December 2026.** Windows host, Foundry VTT 14.371, Universal Tabletop 1.2.1, GM account, local build of Paste Eater 1.4.2. Record newer results alongside their versions. Count a native check only for the exact producer, gesture, target, role and device tested. Keep failures and blocked cases visible. A blank platform history means pending.
 
+## Upload review for shared files
+
+**28 December 2026, Windows Chrome 159, Foundry 14.371, Universal Tabletop System 1.2.1, GM, User Data.** Runtime SHA-256 prefix `5f98409169fc`. Two Playwright cases passed with synthetic WAV pastes. With the recommended audio rule and a chat review rule, canceling upload review sent no file or message. A retry with confirmation sent one file and one chat card. The ordinary audio card case passed with no new canvas objects. The first attempt found the dialog title only as a heading. The rerun located it that way. Native clipboard gestures remain unverified.
+
+Unit checks reproduced the missing confirmation and changed SVG bytes before the fix. Chat and picker tests now compare a retained viewBox-only SVG byte for byte. For a profile allowing normalization, the review shows the final stored size.
+
 ## Review fixes for paste rules and SVG drafts
 
 **28 December 2026 · Windows · Chrome 159.0.8154.113 · Foundry 14.371 · Universal Tabletop System 1.2.1.** One Playwright worker used a GM in the disposable world with User Data. The browser loaded the candidate JavaScript and CSS locally. Paste events were synthetic. The checks below cover five distinct cases. They do not verify a physical clipboard gesture.
