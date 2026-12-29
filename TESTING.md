@@ -53,6 +53,8 @@ Link the shared result from each PR with the base, ordered commits, combined rev
 
 **Test the combinations that can change the outcome of this paste.** Start with the adapter issue and the [compatibility matrix in #137](https://github.com/sayhiben/foundry-paste-eater/issues/137). Identify the [target](docs/paste-targets.md), [input](docs/attachments.md), expected handler and nearest control that should keep its native behavior. Prioritize packages that share focus, accept the same format, upload to the same destination or observe the same new document.
 
+See the [Phase 3 results](docs/attachment-verification.md#phase-3-integration-checks) for the exact combinations tested. The [system guide](docs/system-imports.md) lists eligible receivers and known limits. Exercise the [trusted upload service](docs/trusted-uploads.md) separately. Run `npm exec -- vitest run test/unit/authority.spec.js test/unit/host-service.spec.js` on Node 24 for the client and SQLite checks. A deployment also needs a local test of its own authentication, authorization and file inspection callbacks.
+
 ### Choose the level
 
 | Level | What to compare | When |

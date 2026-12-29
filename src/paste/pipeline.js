@@ -88,7 +88,7 @@ function eligible(owner, context, kind, checkJournal, drop) {
   const ruleKind = text ? "text" : kind;
   // Maps have no per-kind rule. Ordinary paste inherits the canvas default,
   // while an explicit board drop keeps its own handling.
-  const rule = kind === "uvtt" ? (drop ? "normal" : readPasteRules().canvas)
+  const rule = kind === "uvtt" ? (drop ? "normal" : readPasteRules().canvas || "normal")
     : explainPasteRule(pasteTarget(owner, context, ruleKind), ruleKind).action;
   if (rule === "native" || (context?.pasteAction && rule !== context.pasteAction)) return false;
   const journal = text || kind === "pdf";
@@ -141,7 +141,8 @@ async function executeAdapter(action, plan) {
   const {entry} = action;
   const {metadata, internal, current} = plan;
   const structured = entry.builtIn && entry.identity.systems.length > 0 && ["text", "json"].includes(metadata.kind);
-  const valid = importer => registry.active(entry) && current(structured ? importer : undefined) &&
+  const handoff = structured || (entry.builtIn && metadata.kind === "uvtt");
+  const valid = importer => registry.active(entry) && current(handoff ? importer : undefined) &&
     (!action.isCurrent || action.isCurrent() === true);
   const uploads = gestureUploads(internal.files, entry.subfolders, valid);
   try {
@@ -213,7 +214,7 @@ function planCanvasFiles(event, owner, context, choices, modifiers) {
   }
   const plans = new Map();
   for (const [kind, files] of groups) {
-    const current = targetCheck(owner, context, kind);
+    const current = targetCheck(owner, context, kind, event.type === "drop");
     plans.set(kind, {current});
     if (!current() || !registry.entries.size) continue;
     const {metadata, internal} = snapshot(event, owner, context, kind, files, modifiers);
@@ -227,14 +228,19 @@ function planCanvasFiles(event, owner, context, choices, modifiers) {
     const {input} = choice;
     const kind = choice.kind === "media" ? _clipboardVisualKind(input) : choice.kind;
     const plan = plans.get(kind);
-    if (!plan) return runCore();
+    if (!plan) return kind !== "uvtt" && runCore();
     const {current, entries} = plan;
     if (!current()) return false;
-    if (!entries?.length) return runCore();
+    if (!entries?.length) return kind !== "uvtt" && runCore();
     const index = plan.internal.files.indexOf(input.blob);
     if (index < 0) return false;
     const metadata = Object.freeze({...plan.metadata, files: Object.freeze([plan.metadata.files[index]])});
     const internal = Object.freeze({...plan.internal, files: Object.freeze([input.blob]), text: null, html: null});
+    if (kind === "uvtt") {
+      const maps = registry.resolve(entries.map(({entry}) => ({entry, view: entry.builtIn ? internal : metadata})));
+      const selected = maps.length && await choose(maps, owner.target);
+      return selected ? executeAdapter(selected, {current, metadata, internal}) : false;
+    }
     const actions = registry.resolve(entries.filter(({entry}) => entry.builtIn && !entry.identity.systems.length)
       .map(({entry}) => ({entry, view: internal})));
     if (!actions.length) return runCore();
@@ -250,7 +256,7 @@ function planCanvasFiles(event, owner, context, choices, modifiers) {
 function dispatchPaste(event, owner, context, kind, input, workflow, modifiers) {
   if (event.defaultPrevented || event.cancelable === false || registry.inspecting ||
       _clipboardHasPasteConflict({respectCopiedObjects: owner.isCanvasTarget === true})) return;
-  let text = owner.surface ? input.text ?? null : undefined;
+  let text = owner.surface || kind === "uvtt" ? input.text ?? null : undefined;
   if (!owner.surface && kind === "text" && registry.entries.size && !input.url) {
     text = _clipboardReadDataTransferText(event.clipboardData, "text/plain");
     if (!text && _clipboardReadDataTransferText(event.clipboardData, "text/html")) kind = "html";
@@ -303,6 +309,7 @@ function transferFiles(data) {
 }
 
 function systemPaste(event, owner, modifiers) {
+  if (owner.surface === "card") return sheetPaste(event, owner, modifiers);
   const data = event.clipboardData;
   const input = systemInput(data, transferFiles(data), owner.surface !== "editor");
   if (input) return dispatchPaste(event, owner, null, input.kind, input, null, modifiers);
@@ -314,13 +321,14 @@ function sheetPaste(event, owner, modifiers) {
   if (["text/plain", "text/html", "text/uri-list"].some(type => _clipboardReadDataTransferText(data, type, null) !== "")) return;
   const files = transferFiles(data);
   const kind = files[0] && documentFile(files[0])?.kind;
+  if (owner.surface === "card" && (files.length !== 1 || kind !== "image")) return;
   if (!kind || files.some(file => !file || documentFile(file)?.kind !== kind)) return;
   return dispatchPaste(event, owner, null, kind, {files}, null, modifiers);
 }
 
 function mapFiles(data) {
   const files = transferFiles(data);
-  return files.length && files.every(file => file?.size && /\.(dd2vtt|df2vtt|uvtt)$/i.test(file.name)) ? files : null;
+  return files.length && files.some(require("../integrations/adapters/dd-import").isUvttFile) ? files : null;
 }
 
 // File names may be withheld until drop. Never opt into a Foundry document
@@ -342,7 +350,19 @@ function onMapDrag(event) {
     return;
   }
   if (!files || !require("../storage/budgets").allowTransfer(data)) return;
-  return dispatchPaste(event, {target: root, isCanvasTarget: true}, _clipboardResolvePasteContext(), "uvtt", {files}, null, event);
+  const owner = {target: root, isCanvasTarget: true};
+  const context = _clipboardResolvePasteContext();
+  const {isUvttFile} = require("../integrations/adapters/dd-import");
+  if (files.every(isUvttFile)) return dispatchPaste(event, owner, context, "uvtt", {files}, null, event);
+  const choices = files.map(file => isUvttFile(file) ? {kind: "uvtt", input: {blob: file}} : {name: file?.name, type: file?.type});
+  const apply = planCanvasFiles(event, owner, context, choices, event);
+  if (!apply) return;
+  event.preventDefault();
+  event.stopPropagation();
+  return _clipboardExecutePasteWorkflow(async () => {
+    const choice = await require("./file-choice")._clipboardChooseFile(choices, {owner, context});
+    return choice && apply(choice);
+  });
 }
 
 module.exports = {dispatchPaste, planCanvasFiles, sheetPaste, systemPaste, mapFiles, onMapDrag};

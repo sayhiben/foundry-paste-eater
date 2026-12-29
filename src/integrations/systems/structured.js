@@ -48,7 +48,10 @@ function systemInput(transfer, files, allowFile, text = read(transfer, "text/pla
     if (allowFile && !text && files.length === 1 && isJsonFile(files[0])) return {kind: "json", files};
     return;
   }
-  if (!text || text.length > maxText || !text.trim() || /(?:https?:\/\/|<[^>]+>)/i.test(text)) return;
+  if (!text || text.length > maxText || !text.trim() || /https?:\/\//i.test(text)) return;
+  // Shadowland posts use five angle brackets as punctuation, never markup.
+  const chatter = game.system?.id === "shadowrun2e" && /^\s*>>>>>\[/.test(text) && text.includes("]<<<<<");
+  if (/<[^>]+>/.test(chatter ? text.replaceAll("]<<<<<", "]") : text)) return;
   if (/^\s*[[{]/.test(text)) {
     if (parseJson(text)) return {kind: "json", text};
     return;

@@ -166,6 +166,7 @@ function _clipboardIsCurrentFieldTarget(targetInfo, resolve) {
     current.placeableArt === targetInfo.placeableArt && samePalette(current.palette, targetInfo.palette) &&
     current.worldSetting === targetInfo.worldSetting && current.marker === targetInfo.marker &&
     current.immediate === targetInfo.immediate && current.originalPortrait === targetInfo.originalPortrait &&
+    current.side === targetInfo.side && current.orientation === targetInfo.orientation &&
     current.dialog === targetInfo.dialog;
 }
 
@@ -276,6 +277,12 @@ function journalMediaSource(field, picker) {
 }
 
 function _clipboardGetFocusedArtFieldTarget(target = document.activeElement) {
+  if (target?.matches?.('tr[data-result-id] img[data-edit]') ||
+      (_clipboardIsWritableField(target) && target.closest('file-picker[name="img"], file-picker[name="back.img"], file-picker[name^="faces."]'))) {
+    const {app, appRoot} = _clipboardGetAppFromElement(target);
+    const exact = require("./ui/typed-fields").exactArt(target, app, appRoot);
+    if (exact) return exact;
+  }
   if (target?.matches?.("img.foundry-paste-eater-portrait")) {
     const {app, appRoot} = _clipboardGetAppFromElement(target);
     return portraitTarget(target, app, appRoot);

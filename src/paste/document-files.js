@@ -23,6 +23,7 @@ function canUpload() {
 
 async function uploadDocumentFile({blob, kind, original = blob}, current, field = "handout", route = "", sequence = 0, options) {
   if (!validUploadRoute(route)) return null;
+  const access = options?.access;
   const uploadContext = ["image", "video"].includes(kind) ? "document-art" : kind;
   const resolve = () => {
     const folder = _clipboardGetUploadDestination({uploadContext});
@@ -33,6 +34,7 @@ async function uploadDocumentFile({blob, kind, original = blob}, current, field 
   };
   const destination = resolve();
   const valid = () => {
+    access?.checkAccess();
     const now = resolve();
     return canUpload() && current() && ["source", "target", "bucket", "endpoint"].every(key => destination[key] === now[key]);
   };
@@ -46,7 +48,7 @@ async function uploadDocumentFile({blob, kind, original = blob}, current, field 
     if (!file || !valid()) return null;
   }
   const also = options?.frame === "portrait" ? "adapter" : ["pdf", "audio"].includes(kind) ? kind : null;
-  file = await require("../storage/upload-policy").prepareUpload(file, destination, {field, original, also});
+  file = await require("../storage/upload-policy").prepareUpload(file, destination, {field, original, also, ...access});
   if (!valid()) return null;
   checkOutput(file);
   await _clipboardCreateFolderIfMissing(destination);

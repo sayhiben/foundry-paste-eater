@@ -24,7 +24,7 @@ function _clipboardExtractTextFromHtml(html) {
   for (const list of body.querySelectorAll("ol")) {
     let index = list.start;
     for (const item of list.querySelectorAll(":scope > li")) {
-      if (item.hasAttribute("value")) index = item.value;
+      if (item.hasAttribute("value")) index = /** @type {HTMLLIElement} */ (item).value;
       item.prepend(String(index++) + ". ");
     }
   }

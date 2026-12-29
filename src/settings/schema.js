@@ -80,7 +80,12 @@ const CLIPBOARD_IMAGE_SHIPPED_DEFAULTS = Object.freeze({
   "public-link-hosts": Object.freeze({scope: "world", config: true, value: ""}),
   "upload-rules": Object.freeze({scope: "world", config: false, value: "{}"}),
   "paste-rules": Object.freeze({scope: "world", config: false, value: "{}"}),
+  "track-limits": Object.freeze({scope: "world", config: true, value: "[]"}),
+  "host-policy": Object.freeze({scope: "world", config: true, value: "{}"}),
   "attachment-limits": Object.freeze({scope: "world", config: true, value: "{}"}),
+  "system-prose": Object.freeze({scope: "client", config: true, value: false}),
+  "dnd5e-conditions": Object.freeze({scope: "client", config: true, value: false}),
+  "dnd5e-awards": Object.freeze({scope: "client", config: true, value: false}),
   "svg-upload-mode": Object.freeze({scope: "world", config: true, value: "svg"}),
   [CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_SETTING]: Object.freeze({scope: "world", config: true, value: CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_THUMBNAIL}),
   [CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_SETTING]: Object.freeze({scope: "world", config: true, value: CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_SCENE_NOTES}),
@@ -337,7 +342,7 @@ const CLIPBOARD_IMAGE_SETTINGS_SCHEMA = Object.freeze([
   {
     key: "public-link-checks",
     name: "Public chat web links",
-    hint: "Check ordinary links for downloadable images or videos only in empty public chat. Private links stay text. Direct files keep their normal handling.",
+    hint: "Check ordinary links for media or an optional source card in empty public chat. Private links stay text. Direct files keep their normal handling.",
     scope: "world", config: true, type: String,
     choices: {link: "Keep links editable", ask: "Ask before checking", approved: "Check approved hosts"},
   },
@@ -348,10 +353,35 @@ const CLIPBOARD_IMAGE_SETTINGS_SCHEMA = Object.freeze([
     scope: "world", config: true, type: String,
   },
   {
+    key: "track-limits", name: "Audio, video and animation limits",
+    hint: "Optional JSON list of rules by field and format. Compatible files stay unchanged. Files that cannot be verified must be exported locally.",
+    scope: "world", config: true, type: String,
+  },
+  {
+    key: "host-policy", name: "Trusted upload service",
+    hint: "Optional host policy in JSON. The default is advisory. Required mode needs a same-origin approval service and never retries through native storage.",
+    scope: "world", config: true, type: String,
+  },
+  {
     key: "attachment-limits",
     name: "Attachment limits",
     hint: 'Set per-paste limits as JSON, for example {"files":4,"source":16777216,"output":262144}. Sizes are bytes. Use {} to restore defaults. See the guide for all keys.',
     scope: "world", config: true, type: String,
+  },
+  {
+    key: "system-prose", name: "Convert pasted rules text",
+    hint: "Insert interactive links for English D&D 5e or Pathfinder 2e prose in supported editors.",
+    scope: "client", config: true, type: Boolean,
+  },
+  {
+    key: "dnd5e-conditions", name: "Link D&D conditions",
+    hint: "Also link recognized conditions when converting D&D 5e rules text.",
+    scope: "client", config: true, type: Boolean,
+  },
+  {
+    key: "dnd5e-awards", name: "Link D&D awards in GM Journals",
+    hint: "Also insert award links when converting D&D 5e Journal text as GM. Pasting never grants an award.",
+    scope: "client", config: true, type: Boolean,
   },
   {
     key: "svg-upload-mode",

@@ -66,7 +66,9 @@ function addSceneLink({app, doc, rule, field, name}, writable) {
         ? "Use Paste reference beside the selector for an existing document." : "",
       async save({file, text, name}, valid) {
         if (!valid() || (audio ? file?.kind !== "audio" : file && file.kind !== "pdf")) return false;
-        const src = file && await uploadDocumentFile(file, valid, audio ? "audio" : "handout");
+        const access = file && !audio ? require("../paste/journal-access").journalAccess(parent) : null;
+        const src = file && await uploadDocumentFile(file, valid, audio ? "audio" : "handout", "", 0, {access});
+        access?.checkAccess();
         if ((file && !src) || !valid()) return false;
         const data = audio ? {name, path: src, playing: false} :
           file ? {name, type: "pdf", src} : _clipboardCreateTextPageData(text, name);

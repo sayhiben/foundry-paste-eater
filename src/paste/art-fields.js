@@ -65,6 +65,8 @@ async function _clipboardHandleArtFieldImageInput(imageInput, target) {
 
   const artFieldTarget = target?.field ? target : _clipboardGetFocusedArtFieldTarget(target);
   if (!artFieldTarget) return false;
+  const access = artFieldTarget.document?.documentName === "JournalEntryPage"
+    ? require("./journal-access").journalAccess(artFieldTarget.document) : null;
 
   const destination = _clipboardGetUploadDestination({
     uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_DOCUMENT_ART,
@@ -113,18 +115,26 @@ async function _clipboardHandleArtFieldImageInput(imageInput, target) {
       if (!blob) return false;
     }
 
+    const {prepareUpload, artContext} = require("../storage/upload-policy");
+    const policy = artContext(artFieldTarget);
     if (_clipboardFieldRequiresStaticTexture(artFieldTarget.fieldName) &&
         _clipboardIsGifMedia({blob, filename: blob?.name, mimeType: blob?.type})) {
+      blob = await require("./animated-gif").prepareGif(blob, {
+        field: policy.field, video: artFieldTarget.mediaKinds.includes("video"), target: artFieldTarget,
+      });
+      if (!blob || imageInput.actionForBlob?.(blob) === "native") return false;
       blob = await _clipboardConvertGifToStaticPng(blob);
       mediaKind = _clipboardGetMediaKind({blob, filename: blob.name}) || mediaKind;
     }
 
     _clipboardCheckArtField(artFieldTarget, mediaKind, blob);
-    const {prepareUpload, artContext} = require("../storage/upload-policy");
-    blob = await prepareUpload(blob, destination, {...artContext(artFieldTarget), original});
+    access?.checkAccess();
+    blob = await prepareUpload(blob, destination, {...policy, original, ...access});
+    access?.checkAccess();
     _clipboardCheckArtField(artFieldTarget, mediaKind, blob);
     require("../storage/budgets").checkOutput(blob);
     await _clipboardCreateFolderIfMissing(destination);
+    access?.checkAccess();
     _clipboardCheckArtField(artFieldTarget, mediaKind, blob);
     const uploadPath = await _clipboardUploadBlob(blob, destination, texture ? {coerceMedia: false, expected: "texture"} : {});
     fieldValue = _clipboardCreateFreshMediaPath(uploadPath);
@@ -147,7 +157,7 @@ async function _clipboardHandleArtFieldImageInput(imageInput, target) {
       return _clipboardHandleArtFieldImageInput({blob: imageInput.fallbackBlob, actionForBlob: imageInput.actionForBlob}, artFieldTarget);
     }
 
-    if (artFieldTarget.fieldName === "src" ||
+    if (require("../storage/authority").policy() || artFieldTarget.fieldName === "src" ||
         _clipboardGetFilenameExtension(_clipboardGetFilenameFromUrl(imageInput.url)) === "svg") {
       throw directMediaUrlFailure;
     }
@@ -161,6 +171,7 @@ async function _clipboardHandleArtFieldImageInput(imageInput, target) {
   }
 
   try {
+    access?.checkAccess();
     _clipboardCheckArtField(artFieldTarget, mediaKind);
     return await _clipboardPopulateArtFieldTarget(artFieldTarget, fieldValue, imageInput);
   } catch (error) {

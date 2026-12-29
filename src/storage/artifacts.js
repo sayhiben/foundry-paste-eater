@@ -31,6 +31,7 @@ function startUploads() {
 function finishUploads(completed) {
   const operation = active;
   active = null;
+  if (operation?.host) void require("./authority").finish(operation.host);
   if (!operation?.attempts) return;
   const {files, attempts} = operation;
   const incomplete = files.length > 0 && (!completed || attempts > files.length);
@@ -58,12 +59,13 @@ async function writeArtifact(file, destination, kind, write) {
     operation.attemptedBytes += file.size;
   }
   try {
-    const result = await write();
+    const result = await require("./authority").write(file, operation, write);
     if (operation && result?.path && !result.error) {
       const {source, bucket = "", target} = destination;
       // Match against visible references in memory. Never retain a signed query.
       const path = String(result.path).split(/[?#]/, 1)[0];
-      operation.files.push({...artifact, source, bucket, target, path});
+      operation.files.push(result.vault ? {...artifact, source: "vault", bucket: "", target: "", path: ""}
+        : {...artifact, source, bucket, target, path});
     }
     return result;
   } finally {
@@ -71,4 +73,8 @@ async function writeArtifact(file, destination, kind, write) {
   }
 }
 
-module.exports = {startUploads, finishUploads, recentUploads, writeArtifact, checkArtifacts, markDerivative, artifactKind};
+function approveStorage(blob, context) {
+  return require("./authority").authorize(blob, context, active);
+}
+
+module.exports = {startUploads, finishUploads, recentUploads, writeArtifact, checkArtifacts, markDerivative, artifactKind, approveStorage};

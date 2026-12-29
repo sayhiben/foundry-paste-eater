@@ -159,18 +159,35 @@ async function _clipboardApplyPasteResult(path, context, preferredDimensions = n
   return true;
 }
 
-async function _clipboardPasteBlob(blob, targetFolder, {contextOptions = {}, context = null, replacementBehavior = null, framed} = {}) {
+async function _clipboardPasteBlob(blob, targetFolder, {contextOptions = {}, context = null, replacementBehavior = null, framed, actionForBlob} = {}) {
   if (!canvas?.ready || !canvas.scene) return false;
   if (!_clipboardCanUseCanvasMedia()) return false;
 
   const resolvedContext = context || _clipboardResolvePasteContext(contextOptions);
-  const mediaKind = _clipboardGetMediaKind({blob, filename: blob?.name}) || "image";
+  let mediaKind = _clipboardGetMediaKind({blob, filename: blob?.name}) || "image";
   if (!_clipboardCanStartCanvasMedia(resolvedContext, mediaKind)) return false;
   const type = resolvedContext.replacementTarget?.documentName || resolvedContext.createStrategy?.documentName;
+  const field = type === "Token" ? "token" : type === "Note" ? "icon" : "tile";
+  const original = blob;
   const {asksForFrame, canvasFrame} = require("../ui/image-framing");
-  const frame = !framed && type === "Token" && mediaKind === "image" && asksForFrame(blob, "token")
-    ? await canvasFrame(blob) : null;
-  const resolvedReplacementBehavior = replacementBehavior ||
+  const gif = _clipboardIsGifMedia({blob, filename: blob?.name, mimeType: blob?.type});
+  const review = !framed && type === "Token" && mediaKind === "image" && asksForFrame(blob, "token");
+  if (review || gif) {
+    blob = await prepareVisualFile(framed || blob);
+    if (!blob) return false;
+  }
+  let converted = false;
+  if (gif && _clipboardIsGifMedia({blob, filename: blob.name})) {
+    const result = await require("./animated-gif").prepareGif(blob, {field, video: field !== "icon"});
+    if (!result) return false;
+    converted = result !== blob;
+    blob = result;
+    mediaKind = _clipboardGetMediaKind({blob, filename: blob.name});
+    if (mediaKind === "video" && actionForBlob?.(blob) === "native") return false;
+    if (!_clipboardCanStartCanvasMedia(resolvedContext, mediaKind)) return false;
+  }
+  const frame = review && !converted ? await canvasFrame(blob) : null;
+  const resolvedReplacementBehavior = (mediaKind !== "video" && replacementBehavior) ||
     await _clipboardResolveTokenReplacementBehavior(resolvedContext, mediaKind, frame);
   if (!resolvedReplacementBehavior) return false;
   const destination = targetFolder || _clipboardGetUploadDestination({
@@ -189,7 +206,6 @@ async function _clipboardPasteBlob(blob, targetFolder, {contextOptions = {}, con
   }
   const checkDecision = () => _clipboardCheckCanvasDecision(resolvedContext, mediaKind, creationChoice, resolvedReplacementBehavior);
   checkDecision();
-  const original = blob;
   if (frame && !frame.file) {
     const count = resolvedContext.replacementTarget?.documents.length;
     const actorArt = resolvedReplacementBehavior.mode === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART;
@@ -203,9 +219,8 @@ async function _clipboardPasteBlob(blob, targetFolder, {contextOptions = {}, con
     if (!frame.file) return false;
     checkDecision();
   }
-  blob = frame?.file || await prepareVisualFile(framed || blob);
+  blob = frame?.file || (review || gif ? blob : await prepareVisualFile(framed || blob));
   if (!blob) return false;
-  const field = type === "Token" ? "token" : type === "Note" ? "icon" : "tile";
   const sharedPortrait = field === "token" && mediaKind === "image" &&
     (creationChoice?.createBackingActor || resolvedReplacementBehavior.mode === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART);
   const normalizedBlob = await require("../storage/upload-policy").prepareUpload(
@@ -302,7 +317,7 @@ async function _clipboardHandleImageInput(imageInput, options = {}) {
     context.pasteAction = imageInput.actionForBlob(blob);
     if (context.pasteAction === "native") return false;
   }
-  return _clipboardHandleImageBlob(blob, {...options, context});
+  return _clipboardHandleImageBlob(blob, {...options, context, actionForBlob: imageInput.actionForBlob});
 }
 
 async function _clipboardHandleImageInputWithTextFallback(imageInput, options = {}) {

@@ -57,7 +57,9 @@ function handout(doc, {kind, text, blob}, check) {
     message: scope + " " + effect,
     async run() {
       guard();
-      const resource = pdf && await _clipboardResolvePdfResource({blob}, {beforeUpload: guard, preview: false});
+      const access = pdf && require("./journal-access").linkedJournalAccess([doc]);
+      const resource = pdf && await _clipboardResolvePdfResource({blob}, {beforeUpload: guard, preview: false, access});
+      if (pdf) access?.checkAccess();
       if (pdf && !resource?.src) return false;
       return _clipboardApplyJournalSelection([doc], guard, (target, pages, beforePin) => {
         if (pdf) return note ? _clipboardAppendPdfPageToSceneNote(target, resource, pages, beforePin)

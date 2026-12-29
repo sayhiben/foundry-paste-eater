@@ -279,6 +279,9 @@ async function _clipboardCreateAudioChatMessage({audioData = {}, playOnceNow = f
 }
 
 function _clipboardOnRenderChatMessageHTML(message, html) {
+  if (message?.flags?.[CLIPBOARD_IMAGE_MODULE_ID]?.sourceCard) {
+    require("./ui/chat-article").renderArticlePreview(message, _clipboardResolveChatHtmlRoot(html));
+  }
   if (!_clipboardShouldAutoplayChatAudio(message)) return;
 
   const root = _clipboardResolveChatHtmlRoot(html);
@@ -306,7 +309,7 @@ function _clipboardOnRenderChatMessageHTML(message, html) {
   }
 }
 
-async function _clipboardStoreChatImage(blob, check) {
+async function _clipboardStoreChatImage(blob, check, audience) {
   const destination = _clipboardGetUploadDestination({
     uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CHAT,
   });
@@ -314,7 +317,9 @@ async function _clipboardStoreChatImage(blob, check) {
   blob = await prepareVisualFile(blob);
   if (!blob) return false;
   check?.();
-  blob = await require("./storage/upload-policy").prepareUpload(blob, destination, {field: "chat", original});
+  blob = await require("./storage/upload-policy").prepareUpload(blob, destination, {
+    field: "chat", original, readers: require("./paste/chat-audience")._clipboardGetChatJournalReaders(audience),
+  });
   check?.();
   require("./storage/budgets").checkOutput(blob);
   await _clipboardCreateFolderIfMissing(destination);
@@ -323,7 +328,7 @@ async function _clipboardStoreChatImage(blob, check) {
 }
 
 async function _clipboardPostChatImage(blob, audience, check) {
-  const path = await _clipboardStoreChatImage(blob, check);
+  const path = await _clipboardStoreChatImage(blob, check, audience);
   if (!path) return false;
   check?.();
   await _clipboardCreateChatMessage(path, audience);

@@ -36,6 +36,8 @@ Hooks.once("init", function() {
   Hooks.on("renderPlaceableTab", require("./ui/placeable-rows").bindPlaceableRows);
   Hooks.on("renderDrawingPalette", fieldTargets._clipboardOnRenderDrawingPalette);
   Hooks.on("renderDocumentSheetV2", fieldTargets._clipboardOnRenderPortrait);
+  Hooks.on("renderRollTableSheet", require("./ui/table-results").bindResults);
+  Hooks.on("renderRollTableSheet", require("./ui/typed-fields").tableIcons);
   Hooks.on("renderChatInput", uiHandlers._clipboardOnRenderChatInput);
   Hooks.on("openDetachedWindow", uiHandlers._clipboardOnOpenDetachedWindow);
   Hooks.on("closeDetachedWindow", uiHandlers._clipboardOnCloseDetachedWindow);

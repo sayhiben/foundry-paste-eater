@@ -73,8 +73,10 @@ function systemReceiver(target) {
   if (receiver.surface !== "editor" && target.closest("input, textarea, [contenteditable], .ProseMirror, prose-mirror")) return;
   const rule = receiver.surface === "editor" ? "editor" : "system";
   try {
-    if ((!receiver.directory || hasDirectoryAdapter()) &&
-        _clipboardCanUseCanvasText() && explainPasteRule(rule, "text").action !== "native" &&
+    const allowed = receiver.surface === "card"
+      ? require("../../paste/document-files").canUpload() && explainPasteRule("field", "image").action !== "native"
+      : _clipboardCanUseCanvasText() && explainPasteRule(rule, "text").action !== "native";
+    if ((!receiver.directory || hasDirectoryAdapter()) && allowed &&
         receiver.current()) return receiver;
   } catch {
     // Closed applications and lost permissions stop before reading the paste.

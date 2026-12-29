@@ -26,7 +26,10 @@ function textureExtension({blob = null, url = null}) {
 
 // Use the effective output name. An untyped URL can still be an ordinary
 // link, so recheck its actual type after content and decoder verification.
-function compatibleFormat({blob, url}, expected = "media", target = null) {
+function compatibleFormat({blob, url = null}, expected = "media", target = null) {
+  if (require("./photo-formats").photoFormat(blob)) {
+    return compatibleFormat({blob: {type: "image/png", name: "still.png"}}, expected, target);
+  }
   const inline = url?.match(/^data:([^;,]+)/i);
   const source = blob || (inline && {type: inline[1]});
   const mime = _clipboardNormalizeMimeType(source?.type);
@@ -45,7 +48,7 @@ function compatibleFormat({blob, url}, expected = "media", target = null) {
       includesExtension(CONST.UPLOADABLE_FILE_EXTENSIONS, compressed) && textureDecoder(compressed));
   }
   if (!source && !images.has(extension) && !videos.has(extension) && !sounds.has(extension) && extension !== "pdf") {
-    return !/^(?:woff2?|ttf|otf|fbx|glb|gltf|obj|stl|mtl|usdz|json|xml|csv|mov|mkv|avi|3gp|heic|psd)$/.test(extension);
+    return !/^(?:woff2?|ttf|otf|fbx|glb|gltf|obj|stl|mtl|usdz|json|xml|csv|mov|mkv|avi|3gp|heic|heif|psd|jxl|raw|dng|arw|cr[23]|nef|orf|raf|rw2)$/.test(extension);
   }
 
   const kind = extension === "pdf" ? "PDF" : sounds.has(extension) && (extension !== "webm" || expected === "audio")

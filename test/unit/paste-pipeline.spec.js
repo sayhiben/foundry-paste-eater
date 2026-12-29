@@ -340,6 +340,35 @@ describe("CA04 WI04 EX03 FILE03 • scope the integration pipeline to the winnin
     expect(wait).not.toHaveBeenCalled();
   });
 
+  it.each(["paste", "drop"])("requires a deliberate map selection for mixed %s transfers", async type => {
+    const proto = window.HTMLDialogElement.prototype;
+    proto.showModal = function() { this.open = true; };
+    proto.close = function() { this.open = false; };
+    onTestFinished(() => { delete proto.showModal; delete proto.close; });
+    CONFIG.Scene = {documentClass: {canUserCreate: () => true}};
+    register({kinds: ["uvtt"]});
+    const map = new File(["map"], "keep.uvtt");
+    const files = [image, map];
+    if (type === "paste") await route(paste(files));
+    else {
+      const board = document.createElement("canvas");
+      board.id = "board";
+      document.body.append(board);
+      env.api._clipboardBindEventDocument(document);
+      const event = new Event("drop", {bubbles: true, cancelable: true});
+      Object.assign(event, {dataTransfer: {...createDataTransfer({files}), types: ["Files"]}});
+      board.dispatchEvent(event);
+    }
+    expect(execute).not.toHaveBeenCalled();
+    const buttons = document.querySelectorAll(".foundry-paste-eater-file-choice div button");
+    expect(buttons).toHaveLength(2);
+    buttons[1].click();
+    await flush();
+    expect(execute).toHaveBeenCalledOnce();
+    expect(execute.mock.calls[0][0].files).toEqual([map]);
+    expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+  });
+
   it("accepts UVTT file batches only on the focused canvas with Scene creation rights", async () => {
     register({kinds: ["uvtt"]});
     const map = new File(["map"], "map.DD2VTT");

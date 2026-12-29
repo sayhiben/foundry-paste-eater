@@ -702,3 +702,36 @@
 .pe-uploads .pe-upload-rows label { flex: 1; min-width: 0; }
 .pe-uploads .pe-upload-rows > div:not([hidden]), .pe-upload-tools { display: flex; gap: .5rem; align-items: center; }
 .pe-uploads .pe-upload-rows button, .pe-upload-tools button { width: auto; white-space: nowrap; }
+.pe-table-results {
+  width: min(38rem, 95vw);
+  max-height: 90vh;
+  overflow: auto;
+}
+.pe-table-results textarea {
+  display: block;
+  width: 100%;
+  margin-block: .75rem;
+}
+.pe-table-results pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 30vh;
+  overflow: auto;
+}
+
+.foundry-paste-eater-source {
+  display: grid;
+  gap: 0.35rem;
+  margin-block: 0.4rem;
+  padding-inline-start: 0.65rem;
+  border-inline-start: 3px solid var(--color-border-highlight, currentColor);
+  overflow-wrap: anywhere;
+}
+
+.foundry-paste-eater-source :is(header, footer) {
+  font-size: 0.9em;
+}
+
+.foundry-paste-eater-source p {
+  margin: 0;
+}

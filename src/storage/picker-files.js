@@ -9,6 +9,9 @@ const {artifactKind, markDerivative} = require("./artifacts");
 // compressed texture or font needs the matching filter to establish intent.
 function pickerKind(file, picker) {
   if (!file?.size || /[\\/:?#\p{Cc}]/u.test(file.name || "")) return null;
+  if (require("./photo-formats").photoFormat(file)) {
+    return pickerKind({name: "still.png", type: "image/png", size: file.size}, picker);
+  }
   const ext = _clipboardGetFilenameExtension(file.name) || _clipboardGetFileExtension(file);
   const categories = CONST.FILE_CATEGORIES;
   if (!categories || !Object.hasOwn(CONST.UPLOADABLE_FILE_EXTENSIONS || {}, ext) ||
@@ -88,7 +91,7 @@ async function preparePickerFile(file, kind, destination) {
   else output = await bounded(() => validateSpecialist(file, kind, _clipboardGetFilenameExtension(file.name)));
   if (destination) {
     output = await require("./upload-policy").prepareUpload(output, destination,
-      {field: "picker", original: file, family: kind === "media" ? undefined : kind.toLowerCase()});
+      {field: "picker", original: file, picker: true, family: kind === "media" ? undefined : kind.toLowerCase()});
   }
   if (kind === "media") output = await require("./upload-policy").finalUploadBlob(output);
   checkOutput(output);

@@ -180,7 +180,7 @@ function _clipboardSyncChatUploadButton(root) {
   const mountRoot = chatControls || form || root;
   const existingButtons = Array.from(mountRoot?.querySelectorAll?.(`[data-action="${CLIPBOARD_IMAGE_CHAT_UPLOAD_ACTION}"]`) || []);
   if (!_clipboardCanUseChatUploadButton()) {
-    for (const button of ownerDocument.querySelectorAll(`[data-action="${CLIPBOARD_IMAGE_CHAT_UPLOAD_ACTION}"], .foundry-paste-eater-attach`)) {
+    for (const button of ownerDocument.querySelectorAll(`[data-action="${CLIPBOARD_IMAGE_CHAT_UPLOAD_ACTION}"], .foundry-paste-eater-attach, .pe-download`)) {
       button.remove();
     }
     const temporaryContainers = Array.from(ownerDocument.querySelectorAll(".foundry-paste-eater-chat-buttons"));
@@ -205,7 +205,7 @@ function _clipboardSyncChatUploadButton(root) {
   }
 
   if (existingButtons.length) {
-    mount.append(...existingButtons, ...chatControls.querySelectorAll(".foundry-paste-eater-attach"));
+    mount.append(...existingButtons, ...chatControls.querySelectorAll(".foundry-paste-eater-attach, .pe-download"));
     return;
   }
 
@@ -223,6 +223,7 @@ function _clipboardSyncChatUploadButton(root) {
   attach.title = attach.ariaLabel = "Attach to draft";
   attach.addEventListener("click", () => openDraftAttachment(attach));
   mount.append(button, attach);
+  require("../paste/downloads").chatDownload(mount);
 }
 
 function _clipboardAttachChatUploadButton(root) {
@@ -287,6 +288,11 @@ async function _clipboardWithChatUrlFallback(imageInput, target, action, audienc
   const {_clipboardHasCoreFileUploadPermissions} = require("../storage");
   const controller = new AbortController();
   const decision = publicLinkAction(imageInput);
+  let preview;
+  const onPage = html => {
+    check();
+    preview = require("../paste/chat-article").parseArticle(html, imageInput.url, decision === "check");
+  };
   const originalMode = JSON.stringify(audience);
   const linkOnly = () => Object.assign(new Error("Keep this link editable."), {clipboardDownloadFailure: true});
   const owner = target.ownerDocument;
@@ -327,7 +333,7 @@ async function _clipboardWithChatUrlFallback(imageInput, target, action, audienc
       if (confirmed !== true) throw linkOnly();
       check();
     }
-    return await action({...imageInput, checkPage: decision !== "file", check, signal: controller.signal});
+    return await action({...imageInput, checkPage: decision !== "file", onPage, check, signal: controller.signal});
   } catch (error) {
     if (!/^https?:/i.test(imageInput.url)) throw error;
     const current = _clipboardResolveChatComposer(target);
@@ -336,6 +342,7 @@ async function _clipboardWithChatUrlFallback(imageInput, target, action, audienc
       owner.activeElement === target && owner.hasFocus() && (target.value ?? target.innerHTML) === original &&
       !target.closest("[readonly], :disabled, [hidden], [inert], [contenteditable=false]");
     if (unchanged && _clipboardInsertTextAtTarget(target, imageInput.text || imageInput.url)) {
+      if (preview) require("./chat-article").offerArticlePreview(target, imageInput.url, preview, audience, decision);
       require("./reaction-preview").offerReactionPreview(target, imageInput.url, audience);
       _clipboardLog("info", "Inserted the original URL into chat after media handling failed", {
         imageInput: _clipboardDescribeImageInput(imageInput),

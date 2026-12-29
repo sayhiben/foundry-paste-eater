@@ -1158,13 +1158,24 @@ describe("ui and hook integration helpers", () => {
       expect(controls.tiles.tools["foundry-paste-eater-upload"].visible).toBe(false);
     });
 
-    it("invokes scene control callbacks", async () => {
+    it("invokes scene control callbacks and releases both cancelled actions", async () => {
       const controls = {tiles: {tools: {}}, tokens: {tools: {}}};
       api._clipboardAddSceneControlButtons(controls);
       controls.tiles.tools["foundry-paste-eater-paste"].onChange();
-      controls.tokens.tools["foundry-paste-eater-upload"].onChange();
       await flush();
       api._clipboardCloseScenePastePrompt();
+      await flush();
+      const cancel = vi.fn(input => input.dispatchEvent(new Event("cancel")));
+      const restoreClick = setInputClickBehavior(cancel);
+      try {
+        controls.tokens.tools["foundry-paste-eater-upload"].onChange();
+        await flush();
+        expect(cancel).toHaveBeenCalledOnce();
+        expect(document.querySelector('input[type="file"]')).toBeNull();
+        expect(api._clipboardGetLocked()).toBe(false);
+      } finally {
+        restoreClick();
+      }
     });
 
     it("toggles chat drop-target styling", () => {
@@ -2977,7 +2988,12 @@ describe("ui and hook integration helpers", () => {
         "lock-pasted-token-rotation": {scope: "world", config: true, default: true, type: Boolean},
         "public-link-checks": {scope: "world", config: true, default: "link", type: String},
         "public-link-hosts": {scope: "world", config: true, default: "", type: String},
+        "track-limits": {scope: "world", config: true, default: "[]", type: String},
+        "host-policy": {scope: "world", config: true, default: "{}", type: String},
         "attachment-limits": {scope: "world", config: true, default: "{}", type: String},
+        "system-prose": {scope: "client", config: true, default: false, type: Boolean},
+        "dnd5e-awards": {scope: "client", config: true, default: false, type: Boolean},
+        "dnd5e-conditions": {scope: "client", config: true, default: false, type: Boolean},
         "svg-upload-mode": {
           scope: "world", config: true, default: "svg", type: String,
           choices: {svg: "Keep SVG", png: "Transparent PNG", ask: "Ask each time", disabled: "Disable SVG paste"},
