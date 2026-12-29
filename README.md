@@ -174,6 +174,8 @@ Use the clipboard button beside a Scene's Journal or Playlist selector, a Note's
 
 For a document-type RollTable result, or a Region behavior that takes a destination, Active Effect or Macro, paste into the empty document tag input. The referenced document must be readable. Paste Eater stages the reference without running a Macro, importing a pack entry, playing audio or triggering a behavior. Chat, rich text, code, formulas and the hotbar keep native paste.
 
+For new material, a GM can use the paperclip beside the Scene page or sound selector. Choose **Attach handout** for text or a PDF, or **Attach recording** for a local audio file on an inactive Scene. Select a parent first to use its existing permissions. An empty pair creates a new Journal or Playlist with the same name as the page or track and no default access. Creating the named page or stopped track is immediate. Saving the Scene keeps the link. Closing the sheet leaves the created document available for reuse.
+
 ## Review a document export
 
 From an editable world Item, Actor, Journal, Macro, RollTable, Playlist or Cards directory entry, choose **Import Data** in Foundry 14. In the extra box, paste JSON or one UTF-8 JSON file up to 2 MiB. Use a world export of the same type and subtype from the current Foundry build and system version. Other exports still have Foundry’s native chooser.
