@@ -42,7 +42,8 @@ class IntegrationRegistry {
       targets: new Set(adapter.targets), kinds: new Set(adapter.kinds),
     };
     this.entries.set(moduleId, entry);
-    this.initialize(entry);
+    if (this.ready) this.active(entry);
+    else this.initialize(entry);
     return () => {
       if (this.entries.get(moduleId) === entry) this.entries.delete(moduleId);
     };
@@ -66,21 +67,26 @@ class IntegrationRegistry {
     }
   }
 
-  active(entry) {
-    return this.entries.get(entry.moduleId) === entry && game.modules.get(entry.moduleId)?.active &&
-      this.call(entry, "isAvailable") === true;
+  enabled(entry) {
+    return this.entries.get(entry.moduleId) === entry && game.modules.get(entry.moduleId)?.active;
   }
 
   initialize(entry) {
-    if (!this.initialized || !game.modules.get(entry.moduleId)?.active) return;
-    if (!entry.initialized) {
-      entry.initialized = true;
-      this.call(entry, "onInit");
-    }
-    if (this.ready && !entry.ready && this.active(entry)) {
+    if (!this.initialized || entry.initialized || !this.enabled(entry)) return;
+    entry.initialized = true;
+    this.call(entry, "onInit");
+  }
+
+  active(entry) {
+    this.initialize(entry);
+    if (!this.enabled(entry) || this.call(entry, "isAvailable") !== true) return false;
+    // Foundry only fires ready once. An API that appeared later still needs
+    // its ready hook before its first veto, action or document callback.
+    if (this.ready && !entry.ready && this.enabled(entry)) {
       entry.ready = true;
       this.call(entry, "onReady");
     }
+    return this.enabled(entry);
   }
 
   initAll() {
@@ -90,7 +96,7 @@ class IntegrationRegistry {
 
   readyAll() {
     this.ready = true;
-    for (const entry of this.entries.values()) this.initialize(entry);
+    for (const entry of this.entries.values()) this.active(entry);
   }
 
   matches(entry, {target, kind, activeWindow = null}) {
@@ -102,14 +108,26 @@ class IntegrationRegistry {
     return Array.from(this.entries.values()).filter(entry => this.matches(entry, scope) && this.active(entry));
   }
 
-  /** null yields the whole event, [] means no adapter action. */
-  inspect(metadata, internal) {
+  // File selection needs the same vetoes without resolving actions for
+  // files the user may never choose.
+  checkVetoes(metadata, internal) {
     const entries = [];
     for (const entry of Array.from(this.entries.values())) {
       if (!this.matches(entry, metadata) || !this.active(entry)) continue;
       if (this.call(entry, "shouldYield", entry.builtIn ? internal : metadata) === true) return null;
       entries.push(entry);
     }
+    return entries;
+  }
+
+  shouldYield(metadata, internal) {
+    return this.checkVetoes(metadata, internal) === null;
+  }
+
+  /** null yields the whole event, [] means no adapter action. */
+  inspect(metadata, internal) {
+    const entries = this.checkVetoes(metadata, internal);
+    if (!entries) return null;
     const actions = new Map();
     for (const entry of entries) {
       try {

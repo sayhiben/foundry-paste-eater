@@ -21,7 +21,7 @@ function canUpload() {
   return _clipboardCanUseCanvasMedia() && _clipboardHasCoreFileUploadPermissions();
 }
 
-async function uploadDocumentFile({blob, kind}, current, field = "handout", route = "") {
+async function uploadDocumentFile({blob, kind}, current, field = "handout", route = "", sequence = 0) {
   if (!validUploadRoute(route)) return null;
   const uploadContext = ["image", "video"].includes(kind) ? "document-art" : kind;
   const resolve = () => {
@@ -46,7 +46,7 @@ async function uploadDocumentFile({blob, kind}, current, field = "handout", rout
   await _clipboardCreateFolderIfMissing(destination);
   if (!valid()) return null;
   const upload = kind === "pdf" ? _clipboardUploadPdfBlob : kind === "audio" ? _clipboardUploadAudioBlob : _clipboardUploadBlob;
-  const path = await upload(file, destination);
+  const path = await upload(file, destination, {sequence});
   return valid() ? path : null;
 }
 

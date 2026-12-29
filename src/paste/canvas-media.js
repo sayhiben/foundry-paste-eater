@@ -1,4 +1,4 @@
-const {recordCreated} = require("./created-documents");
+const {recordCreated, recordCreationKind} = require("./created-documents");
 const {prepareVisualFile} = require("./svg");
 const {
   CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_SCENE_ONLY,
@@ -201,6 +201,7 @@ async function _clipboardPasteBlob(blob, targetFolder, {contextOptions = {}, con
   checkDecision();
   const uploadPath = await _clipboardUploadBlob(normalizedBlob, destination);
   checkDecision();
+  recordCreationKind(mediaKind);
   _clipboardPrepareCreateLayer(resolvedContext);
   return _clipboardApplyPasteResult(_clipboardCreateFreshMediaPath(uploadPath), resolvedContext, preferredDimensions, {
     replacementBehavior: resolvedReplacementBehavior,
@@ -306,6 +307,7 @@ async function _clipboardHandleImageInputWithTextFallback(imageInput, options = 
       const target = pasteTarget({isCanvasTarget: true}, options.context, "text");
       if (explainPasteRule(target, "text").action === "native") return false;
     }
+    recordCreationKind("text");
     return _clipboardHandleTextInput({text: fallbackText}, options);
   }
 }

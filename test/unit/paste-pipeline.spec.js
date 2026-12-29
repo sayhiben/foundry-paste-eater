@@ -189,6 +189,33 @@ describe("CA04 WI04 EX03 FILE03 • scope the integration pipeline to the winnin
     expect(execute).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    ["text", "relink", "core"], ["text", "readers", "core"], ["pdf", "relink", "core"],
+    ["pdf", "readers", "adapter"], ["text", "relink", "adapter"], ["text", "unchanged", "core"],
+  ])("CA13 guards %s against a Journal change (%s) before the %s action", async (kind, change, choice) => {
+    const original = env.createJournalEntry({ownership: {default: 0}, pages: [{id: "a"}]});
+    const other = env.createJournalEntry({ownership: {default: 2}, pages: [{id: "b"}]});
+    const pin = env.createControlledPlaceable("Note", {entryId: original.id, pageId: "a"});
+    canvas.activeLayer = canvas.notes;
+    canvas.notes.controlled = [pin];
+    register({kinds: [kind]});
+    wait.mockImplementationOnce(async ({buttons}) => {
+      if (change === "relink") Object.assign(pin.document, {entryId: other.id, pageId: "b"});
+      if (change === "readers") original.ownership.default = 2;
+      return buttons[choice === "core" ? 1 : 0].callback();
+    });
+    await route(kind === "pdf" ? paste([new File(["pdf"], "notes.pdf", {type: "application/pdf"})])
+      : paste([], {"text/plain": "Reminder"}));
+    expect(wait).toHaveBeenCalledOnce();
+    expect(original.pages.get("a").text.content).toBe(change === "unchanged" ? "<p>Reminder</p>" : "");
+    expect(other.pages.get("b").update).not.toHaveBeenCalled();
+    expect(original.pages.contents).toHaveLength(1);
+    expect(other.pages.contents).toHaveLength(1);
+    expect(execute).not.toHaveBeenCalled();
+    expect(created).not.toHaveBeenCalled();
+    expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+  });
+
   it("selects the highest exclusive and never retries another action after a failed write", async () => {
     register({});
     const other = vi.fn();
@@ -297,6 +324,11 @@ describe("CA04 WI04 EX03 FILE03 • scope the integration pipeline to the winnin
     await route(denied);
     expect(denied.preventDefault).not.toHaveBeenCalled();
     CONFIG.Scene.documentClass.canUserCreate = () => true;
+    env.settingsValues.set("foundry-paste-eater.paste-rules", JSON.stringify({canvas: "native"}));
+    const native = paste([map]);
+    await route(native);
+    expect(native.preventDefault).not.toHaveBeenCalled();
+    expect(resolve).not.toHaveBeenCalled();
     expect(drag("dragover", [])).toBe(true);
     expect(drag("drop", [map], ["Files", "text/plain"])).toBe(false);
     expect(drag("drop", [image])).toBe(false);
@@ -306,6 +338,7 @@ describe("CA04 WI04 EX03 FILE03 • scope the integration pipeline to the winnin
     expect(foundryDrop).not.toHaveBeenCalled();
     await flush();
     expect(execute.mock.calls[0][0].files).toEqual([map, other]);
+    env.settingsValues.set("foundry-paste-eater.paste-rules", "{}");
     const item = {kind: "file", type: "", getAsFile: () => map};
     const event = paste([]);
     event.clipboardData.items = [item];

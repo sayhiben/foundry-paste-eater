@@ -40,14 +40,31 @@ describe("EX01 EX03 FILE03 • integration registry", () => {
     expect(hooks.resolveActions).not.toHaveBeenCalled();
 
     hooks.isAvailable.mockReturnValue(true);
-    registry.readyAll();
-    registry.readyAll();
-    expect(hooks.onReady).toHaveBeenCalledOnce();
     registry.inspect(scope);
+    expect(hooks.onReady).toHaveBeenCalledOnce();
+    expect(hooks.onReady).toHaveBeenCalledBefore(hooks.resolveActions);
     game.modules.get("paint").active = false;
     registry.inspect(scope);
     expect(hooks.resolveActions).toHaveBeenCalledOnce();
     for (const hook of Object.values(inactive)) expect(hook).not.toHaveBeenCalled();
+  });
+
+  it("catches up once before a late observer runs and honors teardown during onReady", async () => {
+    const calls = [];
+    let available = false;
+    const observe = {
+      isAvailable: () => available,
+      onReady: () => calls.push("ready"),
+      onDocumentsCreated: () => calls.push("created"),
+    };
+    registry.register(adapter("paint", observe));
+    const remove = registry.register(adapter("second", {...observe, onReady: () => remove()}));
+    registry.initAll();
+    registry.readyAll();
+    available = true;
+    await registry.notifyDocumentsCreated([{uuid: "Tile.a"}], scope);
+    await registry.notifyDocumentsCreated([{uuid: "Tile.b"}], scope);
+    expect(calls).toEqual(["ready", "created", "created"]);
   });
 
   it("catches up late registrations once and protects replacements from stale teardown", () => {

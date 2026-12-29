@@ -15,7 +15,17 @@
 | FILE13, EX02 | The board handed a synthetic external `.uvtt` file to the test action with no upload. The test stopped at handoff and did not import a map. |
 | CH03, WI01, WI03, EX01 | A cancelled whisper kept its draft private. The exact field in a detached Scene sheet received one preview and cancellation. Neither reached canvas inspection. A Player below the canvas role could not trigger the integration. |
 
-The [integration suite](../test/playwright/integration-registry.spec.js) covers seven cases. Five companion checks exercised a whispered PDF with two Players, Region mode, ordinary Tile creation, chat audio review and existing exact-field registration and teardown.
+The original [integration suite](../test/playwright/integration-registry.spec.js) covered seven cases. Five companion checks exercised a whispered PDF with two Players, Region mode, ordinary Tile creation, chat audio review and existing exact-field registration and teardown.
+
+### PR 125 review fixes
+
+**28 December 2026 · Windows · Chrome 159.0.8154.113 · Foundry 14.371 · GM and Player · User Data.** All nine integration cases passed on the [updated branch](https://github.com/sayhiben/foundry-paste-eater/pull/125) in the same disposable world. Playwright served the rebuilt runtime and stylesheet to the browser. These checks used synthetic events and a test adapter.
+
+- Changing Journal readers while Paste As… was open prevented the pending append. A fresh paste to the same Note succeeded.
+- A veto on two PNGs ran once and left the paste event untouched. No chooser opened, no upload started and no Tile appeared.
+- With the native canvas paste rule, the browser kept the `.uvtt` paste. Dropping the same file invoked the adapter once without uploading or importing it.
+
+The fixed-clock filename checks used a mocked S3 destination. Live S3, native clipboard gestures, Foundry 13 and third-party modules remain unverified.
 
 ## Clipboard destinations and upload policy
 

@@ -2,7 +2,7 @@ import {createRequire} from "node:module";
 import {readFileSync} from "node:fs";
 import {beforeEach, describe, expect, it, onTestFinished, vi} from "vitest";
 import {loadRuntime} from "./runtime-env.js";
-import {withMockImage} from "./spec-helpers.js";
+import {mockImageCanvas, withMockImage} from "./spec-helpers.js";
 
 const require = createRequire(import.meta.url);
 const png = readFileSync("test/assets/test-token.png");
@@ -19,28 +19,7 @@ describe("ADM03 AR10 AR02 CA07 CT09 JO05 local image optimization", () => {
     onTestFinished(() => expect(env.MockFilePicker.upload).not.toHaveBeenCalled());
   });
 
-  function mockCanvas({width = 4000, height = 3000, transparent = true} = {}) {
-    const source = {width, height, close: vi.fn()};
-    const verified = {close: vi.fn()};
-    const context = {
-      drawImage: vi.fn(function() { return this.imageSmoothingEnabled; }),
-      createImageData: vi.fn((w, h) => ({width: w, height: h, data: new Uint8ClampedArray(w * h * 4)})),
-      putImageData: vi.fn(),
-      getImageData: vi.fn(() => ({data: [100, 120, 10, transparent ? 0 : 255]})),
-    };
-    const decode = vi.fn(async (_file, options) => options ? source : verified);
-    vi.stubGlobal("createImageBitmap", decode);
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function() {
-      return {...context, canvas: this,
-        set imageSmoothingQuality(level) { context.imageSmoothingQuality = level; },
-      };
-    });
-    const encoder = vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(function(done) {
-      Object.assign(verified, {width: this.width, height: this.height});
-      done(new Blob([png], {type: "image/png"}));
-    });
-    return {source, verified, context, decode, encoder};
-  }
+  const mockCanvas = options => mockImageCanvas(png, options);
 
   function jpeg(rules) {
     const header = new Uint8Array([255, 216, 255, 192, 0, 8, 8, 0, 80, 0, 100, 1, 2, 3]);

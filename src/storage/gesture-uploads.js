@@ -9,12 +9,11 @@ async function writeSelected(file, route, current, sequence) {
   const item = documentFile(file);
   if (!item) throw new Error("Unsupported upload.");
   // Parallel destinations need independent policy approvals (keyed by Blob).
-  // Also distinguish same-name files written in the same millisecond in flat mode.
   if (sequence) {
     const {blob} = item;
-    item.blob = new File([blob], sequence + "-" + blob.name, {type: blob.type});
+    item.blob = new File([blob], blob.name, {type: blob.type});
   }
-  const path = await uploadDocumentFile(item, current, "adapter", route);
+  const path = await uploadDocumentFile(item, current, "adapter", route, sequence);
   if (typeof path !== "string" || !path.trim() || /^\s*(?:blob|data|javascript):/i.test(path)) {
     throw new Error("Upload unavailable.");
   }

@@ -2,7 +2,7 @@ import {readFileSync} from "node:fs";
 import {createRequire} from "node:module";
 import {beforeEach, describe, expect, it, onTestFinished, vi} from "vitest";
 import {loadRuntime} from "./runtime-env.js";
-import {withMockImage, withMockVideo} from "./spec-helpers.js";
+import {mockImageCanvas, withMockImage, withMockVideo} from "./spec-helpers.js";
 
 const require = createRequire(import.meta.url);
 const png = readFileSync("test/assets/test-token.png");
@@ -131,11 +131,21 @@ describe("EX01 EX03 FILE02 ADM10 · per-gesture integration uploads", () => {
     expect(picker.upload).toHaveBeenCalledOnce();
   });
 
-  it.each(["flat", "context-user-month"])("distinguishes identical names and independent routes with %s S3 storage", async mode => {
+  it.each([
+    ["flat", "retain"], ["context-user-month", "retain"],
+    ["flat", "optimize"], ["context-user-month", "optimize"],
+  ])("keeps identical names and independent routes distinct with %s S3 storage and %s policy", async (mode, policy) => {
     set("image-location-source", "s3");
     set("image-location-bucket", "art-bucket");
     set("upload-path-organization", mode);
-    set("upload-rules", JSON.stringify({rules: [{field: "adapter", mode: "retain"}]}));
+    const rule = {field: "adapter", mode: policy};
+    let encoder;
+    if (policy === "optimize") {
+      ({encoder} = mockImageCanvas(png, {width: 256, height: 256}));
+      onTestFinished(() => vi.unstubAllGlobals());
+      Object.assign(rule, {codecs: ["png"], stripMetadata: true});
+    }
+    set("upload-rules", JSON.stringify({rules: [rule]}));
     const now = vi.spyOn(Date, "now").mockReturnValue(123);
     onTestFinished(() => now.mockRestore());
     const other = image();
@@ -146,6 +156,7 @@ describe("EX01 EX03 FILE02 ADM10 · per-gesture integration uploads", () => {
       uploads.ensureUploaded(file, "effects"),
       uploads.ensureUploaded(other, "portraits"),
     ]);
+    if (encoder) expect(encoder).toHaveBeenCalledTimes(3);
     expect(new Set(paths).size).toBe(3);
     expect(picker.upload).toHaveBeenCalledTimes(3);
     expect(picker.browse).not.toHaveBeenCalled();

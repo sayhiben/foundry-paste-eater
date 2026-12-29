@@ -1,23 +1,23 @@
 const {test: base, expect} = require("@playwright/test");
 const {
   beginClipboardRun, buildSharedFoundryTest, cleanupClipboardRun, closeOwnedContext,
-  createAuthenticatedPage, dispatchFilePaste, focusCanvas, focusChatInput, getChatInputText,
+  controlPlaceable, createAuthenticatedPage, dispatchFilePaste, dispatchTextPaste, focusCanvas, focusChatInput, getChatInputText,
   getNewDocuments, getSafeCanvasPoint, getStateSnapshot, resetFoundryUiState,
   restoreModuleSettings, setCanvasMousePosition, setModuleSettings,
 } = require("./helpers/foundry");
 
 const image = {filename: "test-token.png", mimeType: "image/png"};
 
-async function registerTestAdapter(page) {
-  await page.evaluate(() => {
+async function registerTestAdapter(page, kinds = ["image"]) {
+  await page.evaluate(kinds => {
     // Use an active package in the QA world without installing an external dependency.
     const moduleId = "foundry-paste-eater";
     const state = window.peAdapter = {inspections: 0, attempts: 0, paths: [], created: []};
     state.unregister = game.modules.get(moduleId).api.registerIntegration({
-      moduleId, label: "Test integration", targets: ["canvas", "chat"], kinds: ["image"], subfolders: ["test"],
+      moduleId, label: "Test integration", targets: ["canvas", "chat"], kinds, subfolders: ["test"],
       shouldYield() {
         state.inspections++;
-        return false;
+        return state.yield === true;
       },
       resolveActions() {
         return [{
@@ -35,7 +35,7 @@ async function registerTestAdapter(page) {
         })));
       },
     });
-  });
+  }, kinds);
 }
 
 async function waitForWorkflow(page) {
@@ -125,8 +125,62 @@ test("ADM01 FILE03 waits for upload review to release focus before writing once"
   }
 });
 
-test("CA04 FILE03 hands an external UVTT drop to one adapter ahead of the board handler", async ({integration}) => {
+test("CA13 cancels a Journal write if its readers change during Paste As", async ({integration}) => {
+  const {page, run, uploads} = integration;
+  await registerTestAdapter(page, ["text"]);
+  const point = await getSafeCanvasPoint(page, 3);
+  const {id, entryId} = await page.evaluate(async ({point, name}) => {
+    const entry = await foundry.documents.JournalEntry.create({
+      name, ownership: {default: 0}, pages: [{name, type: "text", text: {content: "<p>Seed</p>"}}],
+    });
+    const [note] = await canvas.scene.createEmbeddedDocuments("Note", [{
+      ...point, entryId: entry.id, pageId: entry.pages.contents[0].id,
+      text: name, texture: {src: CONFIG.JournalEntry.noteIcons.Book},
+    }]);
+    return {id: note.id, entryId: entry.id};
+  }, {point, name: run.prefix + " Journal"});
+  await focusCanvas(page);
+  await setCanvasMousePosition(page, point);
+  await controlPlaceable(page, "Note", id);
+  const paste = () => dispatchTextPaste(page, {targetSelector: ".game", text: "New paragraph"});
+  const submit = page.getByRole("button", {name: "Paste as Journal text"});
+  const content = () => page.evaluate(id => game.journal.get(id).pages.contents[0].text.content, entryId);
+  await paste();
+  await expect(submit).toBeVisible();
+  await page.evaluate(id => game.journal.get(id).update({"ownership.default": 2}).then(() => true), entryId);
+  await submit.click();
+  await waitForWorkflow(page);
+  expect(await content()).not.toContain("New paragraph");
+  // The same Note should accept a fresh gesture for the new audience.
+  await focusCanvas(page);
+  await paste();
+  await submit.click();
+  await waitForWorkflow(page);
+  expect(await content()).toContain("New paragraph");
+  expect(uploads).toHaveLength(0);
+});
+
+test("WI04 FILE02 leaves a multi-file paste untouched on a synchronous veto", async ({integration}) => {
+  const {page, uploads, before} = integration;
+  await focusCanvas(page);
+  await setCanvasMousePosition(page, await getSafeCanvasPoint(page, 3));
+  const result = await page.evaluate(() => {
+    window.peAdapter.yield = true;
+    const transfer = new DataTransfer();
+    for (const name of ["one.png", "two.png"]) transfer.items.add(new File(["image"], name, {type: "image/png"}));
+    const event = new ClipboardEvent("paste", {bubbles: true, cancelable: true, clipboardData: transfer});
+    document.querySelector(".game").dispatchEvent(event);
+    return {claimed: event.defaultPrevented, calls: window.peAdapter.inspections};
+  });
+  expect(result).toEqual({claimed: false, calls: 1});
+  await expect(page.locator(".foundry-paste-eater-file-choice")).toHaveCount(0);
+  expect(uploads).toHaveLength(0);
+  expect((await getStateSnapshot(page)).tiles).toEqual(before.tiles);
+});
+
+test("CA04 FILE13 leaves UVTT paste native while accepting an explicit board drop", async ({integration}) => {
   const {page, uploads} = integration;
+  await setModuleSettings(page, {"paste-rules": JSON.stringify({canvas: "native"})});
   await focusCanvas(page);
   await setCanvasMousePosition(page, await getSafeCanvasPoint(page, 3));
   const result = await page.evaluate(async () => {
@@ -142,15 +196,17 @@ test("CA04 FILE03 hands an external UVTT drop to one adapter ahead of the board 
     try {
       const transfer = new DataTransfer();
       transfer.items.add(new File(["{}"], "test.uvtt", {type: "application/json"}));
+      const paste = new ClipboardEvent("paste", {bubbles: true, cancelable: true, clipboardData: transfer});
+      document.querySelector(".game").dispatchEvent(paste);
       const event = new DragEvent("drop", {bubbles: true, cancelable: true, dataTransfer: transfer});
       document.querySelector("#board").dispatchEvent(event);
-      return {claimed: event.defaultPrevented, files};
+      return {paste: paste.defaultPrevented, drop: event.defaultPrevented, files};
     } finally {
       remove();
     }
   });
   await waitForWorkflow(page);
-  expect(result).toEqual({claimed: true, files: ["test.uvtt"]});
+  expect(result).toEqual({paste: false, drop: true, files: ["test.uvtt"]});
   expect(uploads).toHaveLength(0);
 });
 

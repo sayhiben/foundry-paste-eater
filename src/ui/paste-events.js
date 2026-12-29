@@ -56,7 +56,7 @@ const {
 const {_clipboardGetMediaKind} = require("../media");
 const {_clipboardHandleChatImageInputWithTextFallback, _clipboardWithChatUrlFallback, _clipboardChooseChatFile} = require("./chat");
 const {registry, runCoreAction} = require("../integrations");
-const {dispatchPaste, sheetPaste, mapFiles, onMapDrag} = require("../paste/pipeline");
+const {dispatchPaste, sheetPaste, mapFiles, onMapDrag, planCanvasFiles} = require("../paste/pipeline");
 const {_clipboardTransferChoices, _clipboardChooseFile} = require("../paste/file-choice");
 const {resolveFilePicker, pastePickerFile} = require("./file-picker");
 const {documentSelector, pasteDocumentReference} = require("./document-references");
@@ -413,13 +413,18 @@ function _clipboardOnPaste(event) {
     if (choices.every(choice => !choice.input && choice.kind)) return;
     if (_clipboardHasPasteConflict({respectCopiedObjects: isCanvasTarget})) return;
     if (isChatTarget) return _clipboardChooseChatFile(target, choices, event);
+    const current = isCanvasTarget && planCanvasFiles(event, owner, context, choices, modifiers);
+    if (isCanvasTarget && !current) return;
     _clipboardConsumePasteEvent(event);
     const original = target.value;
     void _clipboardExecutePasteWorkflow(async () => {
       const choice = await _clipboardChooseFile(choices, {owner, context});
       if (!choice || !target.isConnected || target.value !== original) return false;
       const {kind, input} = choice;
-      if (context) context.pasteAction = input.pasteAction;
+      if (context) {
+        context.pasteAction = input.pasteAction;
+        if (!current(choice)) return false;
+      }
       if (artFieldTarget) return _clipboardHandleArtFieldImageInput(input, artFieldTarget);
       if (pdfFieldTarget) return _clipboardHandlePdfFieldInput(input, pdfFieldTarget);
       if (audioFieldTarget) return _clipboardHandleAudioFieldInput(input, audioFieldTarget);

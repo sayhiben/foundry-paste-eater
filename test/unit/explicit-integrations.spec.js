@@ -1,6 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it, onTestFinished, vi} from "vitest";
 import {loadRuntime} from "./runtime-env.js";
 import {createClipboardItem, createDataTransfer, flush, setInputClickBehavior, withMockImage, withMockVideo} from "./spec-helpers.js";
+import {downloadFixture} from "./download-fixtures.js";
 
 describe("EX01 CA17 JO02 CH01 CH03 • explicit workflows decorate only confirmed creations", () => {
   let env, api, created, inspect, editor;
@@ -67,6 +68,46 @@ describe("EX01 CA17 JO02 CH01 CH03 • explicit workflows decorate only confirme
     await flush();
     expect(created).toHaveReturnedWith(true);
     expect(created).toHaveBeenCalledExactlyOnceWith([canvas.scene.tiles.contents[0]], {target: "canvas", kind: "video"});
+  });
+
+  it("notifies only image observers for a pasted WebM link that falls back to a PNG", async () => {
+    onTestFinished(withMockImage());
+    const observers = {image: vi.fn(), video: vi.fn()};
+    for (const [kind, onDocumentsCreated] of Object.entries(observers)) {
+      game.modules.set(kind, {active: true});
+      api._clipboardRegisterRuntimeApi().registerIntegration({
+        moduleId: kind, label: kind, targets: ["canvas"], kinds: [kind], onDocumentsCreated,
+      });
+    }
+    globalThis.fetch.mockRejectedValueOnce(new TypeError("offline"));
+    const data = {"text/html": '<video src="https://media.example.test/clip.webm"></video>'};
+    await api._clipboardOnPaste({
+      target: document.activeElement, clipboardData: createDataTransfer({files: [image()], data}),
+      preventDefault: vi.fn(), stopPropagation: vi.fn(),
+    });
+    expect(globalThis.fetch).toHaveBeenCalledOnce();
+    expect(env.MockFilePicker.upload.mock.calls[0][2].type).toBe("image/png");
+    expect(canvas.scene.tiles.contents).toHaveLength(1);
+    expect(observers.image).toHaveBeenCalledExactlyOnceWith(canvas.scene.tiles.contents, {target: "canvas", kind: "image"});
+    expect(observers.video).not.toHaveBeenCalled();
+  });
+
+  it("reports a WebM downloaded from a PNG link by the scene paste tool as video", async () => {
+    onTestFinished(withMockVideo());
+    navigator.clipboard.read.mockResolvedValueOnce([createClipboardItem({"text/plain": "https://media.example.test/clip.png"})]);
+    globalThis.fetch.mockResolvedValueOnce(downloadFixture("test-video.webm", "video/webm"));
+    await expect(api._clipboardReadAndPasteImage()).resolves.toBe(true);
+    expect(env.MockFilePicker.upload.mock.calls[0][2].type).toBe("video/webm");
+    expect(created).toHaveBeenCalledExactlyOnceWith([canvas.scene.tiles.contents[0]], {target: "canvas", kind: "video"});
+  });
+
+  it("scopes a media link that falls back to a Journal note to text observers", async () => {
+    const input = {url: "https://example.org/article"};
+    await expect(api._clipboardApplySceneInput({kind: "media", input}, {})).resolves.toBe(true);
+    const [entry] = game.journal.contents;
+    expect(created).toHaveBeenCalledExactlyOnceWith([entry, entry.pages.contents[0], canvas.scene.notes.contents[0]],
+      {target: "canvas", kind: "text"});
+    expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
   });
 
   it("decorates a manual scene image paste and still closes the prompt", async () => {

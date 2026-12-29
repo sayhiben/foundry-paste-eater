@@ -89,7 +89,7 @@ function _clipboardCreateVersionedFilename(filename, version = Date.now()) {
   return extension ? `${baseName}-${suffix}.${extension}` : `${baseName}-${suffix}`;
 }
 
-function _clipboardCreateUploadFile(blob, version = Date.now(), {coerceMedia = true, fallbackBaseName = "pasted_image"} = {}) {
+function _clipboardCreateUploadFile(blob, version = Date.now(), {coerceMedia = true, fallbackBaseName = "pasted_image", sequence = 0} = {}) {
   const sourceName = blob instanceof File && blob.name
     ? blob.name
     : `${fallbackBaseName}.${_clipboardGetFileExtension(blob)}`;
@@ -100,7 +100,9 @@ function _clipboardCreateUploadFile(blob, version = Date.now(), {coerceMedia = t
   const resolvedName = normalizedFile?.name || _clipboardEnsureFilenameExtension(sourceName, blob);
   const resolvedType = _clipboardNormalizeMimeType(normalizedFile?.type || blob?.type)
     || _clipboardGetMimeTypeFromFilename(resolvedName);
-  const filename = _clipboardCreateVersionedFilename(resolvedName, version);
+  // Encoders can replace every input name with the same generic name. Apply
+  // the per-gesture sequence here so simultaneous writes stay distinct.
+  const filename = _clipboardCreateVersionedFilename(sequence ? sequence + "-" + resolvedName : resolvedName, version);
   return new File([normalizedFile || blob], filename, {type: resolvedType});
 }
 
@@ -177,21 +179,23 @@ function _clipboardCreateAudioUploadFile(blob, version = Date.now()) {
   });
 }
 
-async function _clipboardUploadPdfBlob(blob, targetFolder) {
+async function _clipboardUploadPdfBlob(blob, targetFolder, {sequence = 0} = {}) {
   return _clipboardUploadBlob(blob, targetFolder, {
+    sequence,
     expected: "PDF",
     coerceMedia: false,
     fallbackBaseName: "pasted_pdf",
   });
 }
 
-async function _clipboardUploadAudioBlob(blob, targetFolder) {
+async function _clipboardUploadAudioBlob(blob, targetFolder, {sequence = 0} = {}) {
   const normalizedFile = _clipboardCoerceAudioFile(blob, {
     filename: blob instanceof File ? blob.name : "",
     mimeType: blob?.type,
     explicitAudioContext: true,
   });
   return _clipboardUploadBlob(normalizedFile || blob, targetFolder, {
+    sequence,
     prepared: blob,
     expected: "audio",
     coerceMedia: false,

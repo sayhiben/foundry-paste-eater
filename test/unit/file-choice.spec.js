@@ -63,6 +63,70 @@ describe("WI04 WI06 FILE02 FILE18 choose one file", () => {
     expect(globalThis.fetch).not.toHaveBeenCalled();
   }
 
+  function imageIntegration(veto) {
+    const hooks = {shouldYield: vi.fn(() => veto), resolveActions: vi.fn(), onDocumentsCreated: vi.fn()};
+    env.onceHandlers.init();
+    game.modules.set("paint", {active: true});
+    game.modules.get("foundry-paste-eater").api.registerIntegration({
+      moduleId: "paint", label: "Paint", targets: ["canvas"], kinds: ["image"], ...hooks,
+    });
+    return hooks;
+  }
+
+  it.each(["image", "unsupported"])("honors a canvas veto before choosing or uploading a PNG with another %s file", async kind => {
+    const hooks = imageIntegration(true);
+    const other = kind === "image" ? png("two") : new File(["zip"], "extra.zip", {type: "application/zip"});
+    const event = paste(document.querySelector(".game"), [png("one"), other]);
+    expect(hooks.shouldYield).toHaveBeenCalledOnce();
+    expect(hooks.shouldYield.mock.calls[0][0].files).toHaveLength(kind === "image" ? 2 : 1);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(event.stopPropagation).not.toHaveBeenCalled();
+    expect(dialog()).toBeNull();
+    await flush();
+    expect(hooks.resolveActions).not.toHaveBeenCalled();
+    expect(hooks.onDocumentsCreated).not.toHaveBeenCalled();
+    noWrites();
+  });
+
+  it("scopes the veto to matching files and keeps the file chooser when no one yields", async () => {
+    const hooks = imageIntegration(false);
+    const event = paste(document.querySelector(".game"), [pdf, png("one")]);
+    expect(hooks.shouldYield).toHaveBeenCalledOnce();
+    expect(hooks.shouldYield.mock.calls[0][0].files).toEqual([{size: 5, type: "image/png", extension: "png"}]);
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+    button(1).click();
+    await flush();
+    expect(hooks.resolveActions).not.toHaveBeenCalled();
+    expect(hooks.onDocumentsCreated).toHaveBeenCalledExactlyOnceWith(
+      [canvas.scene.tiles.contents[0]], {target: "canvas", kind: "image"});
+    expect(env.MockFilePicker.upload).toHaveBeenCalledOnce();
+  });
+
+  it("excludes native image choices from vetoes while retaining the other file", async () => {
+    const hooks = imageIntegration(true);
+    env.settingsValues.set("foundry-paste-eater.paste-rules", JSON.stringify({"canvas.image": "native"}));
+    paste(document.querySelector(".game"), [png("one"), pdf]);
+    await flush();
+    expect(hooks.shouldYield).not.toHaveBeenCalled();
+    expect(hooks.onDocumentsCreated).not.toHaveBeenCalled();
+    expect(env.MockFilePicker.upload).toHaveBeenCalledOnce();
+    expect(canvas.scene.createEmbeddedDocuments).toHaveBeenCalledWith("Note", expect.anything());
+  });
+
+  it("CA13 stops a PDF chosen after the selected Note was relinked", async () => {
+    const original = env.createJournalEntry({pages: [{id: "first"}]});
+    const other = env.createJournalEntry({pages: [{id: "second"}]});
+    const note = env.createControlledPlaceable("Note", {entryId: original.id, pageId: "first"});
+    canvas.activeLayer = canvas.notes;
+    canvas.notes.controlled = [note];
+    paste(document.querySelector(".game"), [pdf, png("icon")]);
+    Object.assign(note.document, {entryId: other.id, pageId: "second"});
+    button(0).click();
+    await flush();
+    expect(other.pages.contents).toHaveLength(1);
+    noWrites();
+  });
+
   it("keeps one GIF URL with only its own PNG representation and skips unrelated text", async () => {
     const url = "https://example.org/motion.gif";
     const item = createClipboardItem({"image/png": png("preview"), "text/plain": url,

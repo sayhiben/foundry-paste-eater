@@ -3749,7 +3749,7 @@ var FoundryPasteEaterRuntime = (() => {
         const suffix = encodeURIComponent(String(version));
         return extension ? `${baseName}-${suffix}.${extension}` : `${baseName}-${suffix}`;
       }
-      function _clipboardCreateUploadFile(blob, version = Date.now(), { coerceMedia = true, fallbackBaseName = "pasted_image" } = {}) {
+      function _clipboardCreateUploadFile(blob, version = Date.now(), { coerceMedia = true, fallbackBaseName = "pasted_image", sequence = 0 } = {}) {
         const sourceName = blob instanceof File && blob.name ? blob.name : `${fallbackBaseName}.${_clipboardGetFileExtension(blob)}`;
         const normalizedFile = coerceMedia ? _clipboardCoerceMediaFile(blob, {
           filename: sourceName,
@@ -3757,7 +3757,7 @@ var FoundryPasteEaterRuntime = (() => {
         }) : null;
         const resolvedName = normalizedFile?.name || _clipboardEnsureFilenameExtension(sourceName, blob);
         const resolvedType = _clipboardNormalizeMimeType(normalizedFile?.type || blob?.type) || _clipboardGetMimeTypeFromFilename(resolvedName);
-        const filename = _clipboardCreateVersionedFilename(resolvedName, version);
+        const filename = _clipboardCreateVersionedFilename(sequence ? sequence + "-" + resolvedName : resolvedName, version);
         return new File([normalizedFile || blob], filename, { type: resolvedType });
       }
       function _clipboardCreateFreshMediaPath(path, version = Date.now()) {
@@ -3824,20 +3824,22 @@ var FoundryPasteEaterRuntime = (() => {
           fallbackBaseName: "pasted_audio"
         });
       }
-      async function _clipboardUploadPdfBlob(blob, targetFolder) {
+      async function _clipboardUploadPdfBlob(blob, targetFolder, { sequence = 0 } = {}) {
         return _clipboardUploadBlob(blob, targetFolder, {
+          sequence,
           expected: "PDF",
           coerceMedia: false,
           fallbackBaseName: "pasted_pdf"
         });
       }
-      async function _clipboardUploadAudioBlob(blob, targetFolder) {
+      async function _clipboardUploadAudioBlob(blob, targetFolder, { sequence = 0 } = {}) {
         const normalizedFile = _clipboardCoerceAudioFile(blob, {
           filename: blob instanceof File ? blob.name : "",
           mimeType: blob?.type,
           explicitAudioContext: true
         });
         return _clipboardUploadBlob(normalizedFile || blob, targetFolder, {
+          sequence,
           prepared: blob,
           expected: "audio",
           coerceMedia: false,
@@ -6567,30 +6569,33 @@ var FoundryPasteEaterRuntime = (() => {
   var require_created_documents = __commonJS({
     "src/paste/created-documents.js"(exports, module) {
       var active;
+      function recordCreationKind(kind) {
+        if (active) active.kind = kind;
+      }
       function recordCreated(created) {
         if (!active) return created;
         for (const doc of Array.isArray(created) ? created : [created]) {
           if (!doc?.id) continue;
           const key = doc.uuid || doc;
-          if (!active.has(key)) active.set(key, doc);
+          if (!active.documents.has(key)) active.documents.set(key, doc);
         }
         return created;
       }
       async function collectCreatedDocuments(workflow) {
         if (active) throw new Error("A paste is already collecting document results.");
-        active = /* @__PURE__ */ new Map();
+        active = { documents: /* @__PURE__ */ new Map(), kind: void 0 };
         try {
           const result = await workflow();
           if (result === false || result === null) return { result, documents: [] };
           if (Array.isArray(result)) {
             recordCreated(result.filter((doc) => typeof doc?.uuid === "string" && doc.uuid && typeof doc.documentName === "string" && doc.documentName));
           }
-          return { result, documents: Array.from(active.values()) };
+          return { result, documents: Array.from(active.documents.values()), kind: active.kind };
         } finally {
           active = null;
         }
       }
-      module.exports = { collectCreatedDocuments, recordCreated };
+      module.exports = { collectCreatedDocuments, recordCreated, recordCreationKind };
     }
   });
 
@@ -7412,7 +7417,7 @@ var FoundryPasteEaterRuntime = (() => {
   // src/paste/canvas-media.js
   var require_canvas_media = __commonJS({
     "src/paste/canvas-media.js"(exports, module) {
-      var { recordCreated } = require_created_documents();
+      var { recordCreated, recordCreationKind } = require_created_documents();
       var { prepareVisualFile } = require_svg2();
       var {
         CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_SCENE_ONLY,
@@ -7603,6 +7608,7 @@ var FoundryPasteEaterRuntime = (() => {
         checkDecision();
         const uploadPath = await _clipboardUploadBlob(normalizedBlob, destination);
         checkDecision();
+        recordCreationKind(mediaKind);
         _clipboardPrepareCreateLayer(resolvedContext);
         return _clipboardApplyPasteResult(_clipboardCreateFreshMediaPath(uploadPath), resolvedContext, preferredDimensions, {
           replacementBehavior: resolvedReplacementBehavior,
@@ -7699,6 +7705,7 @@ var FoundryPasteEaterRuntime = (() => {
             const target = pasteTarget({ isCanvasTarget: true }, options.context, "text");
             if (explainPasteRule(target, "text").action === "native") return false;
           }
+          recordCreationKind("text");
           return _clipboardHandleTextInput({ text: fallbackText }, options);
         }
       }
@@ -10201,7 +10208,7 @@ var FoundryPasteEaterRuntime = (() => {
       function canUpload() {
         return _clipboardCanUseCanvasMedia() && _clipboardHasCoreFileUploadPermissions();
       }
-      async function uploadDocumentFile({ blob, kind }, current, field = "handout", route = "") {
+      async function uploadDocumentFile({ blob, kind }, current, field = "handout", route = "", sequence = 0) {
         if (!validUploadRoute(route)) return null;
         const uploadContext = ["image", "video"].includes(kind) ? "document-art" : kind;
         const resolve = () => {
@@ -10225,7 +10232,7 @@ var FoundryPasteEaterRuntime = (() => {
         await _clipboardCreateFolderIfMissing(destination);
         if (!valid()) return null;
         const upload = kind === "pdf" ? _clipboardUploadPdfBlob : kind === "audio" ? _clipboardUploadAudioBlob : _clipboardUploadBlob;
-        const path = await upload(file, destination);
+        const path = await upload(file, destination, { sequence });
         return valid() ? path : null;
       }
       module.exports = { documentFile, canUpload, uploadDocumentFile };
@@ -10244,9 +10251,9 @@ var FoundryPasteEaterRuntime = (() => {
         if (!item) throw new Error("Unsupported upload.");
         if (sequence) {
           const { blob } = item;
-          item.blob = new File([blob], sequence + "-" + blob.name, { type: blob.type });
+          item.blob = new File([blob], blob.name, { type: blob.type });
         }
-        const path = await uploadDocumentFile(item, current, "adapter", route);
+        const path = await uploadDocumentFile(item, current, "adapter", route, sequence);
         if (typeof path !== "string" || !path.trim() || /^\s*(?:blob|data|javascript):/i.test(path)) {
           throw new Error("Upload unavailable.");
         }
@@ -10339,7 +10346,8 @@ var FoundryPasteEaterRuntime = (() => {
             kinds: new Set(adapter.kinds)
           };
           this.entries.set(moduleId, entry);
-          this.initialize(entry);
+          if (this.ready) this.active(entry);
+          else this.initialize(entry);
           return () => {
             if (this.entries.get(moduleId) === entry) this.entries.delete(moduleId);
           };
@@ -10361,19 +10369,22 @@ var FoundryPasteEaterRuntime = (() => {
             this.inspecting = previous;
           }
         }
-        active(entry) {
-          return this.entries.get(entry.moduleId) === entry && game.modules.get(entry.moduleId)?.active && this.call(entry, "isAvailable") === true;
+        enabled(entry) {
+          return this.entries.get(entry.moduleId) === entry && game.modules.get(entry.moduleId)?.active;
         }
         initialize(entry) {
-          if (!this.initialized || !game.modules.get(entry.moduleId)?.active) return;
-          if (!entry.initialized) {
-            entry.initialized = true;
-            this.call(entry, "onInit");
-          }
-          if (this.ready && !entry.ready && this.active(entry)) {
+          if (!this.initialized || entry.initialized || !this.enabled(entry)) return;
+          entry.initialized = true;
+          this.call(entry, "onInit");
+        }
+        active(entry) {
+          this.initialize(entry);
+          if (!this.enabled(entry) || this.call(entry, "isAvailable") !== true) return false;
+          if (this.ready && !entry.ready && this.enabled(entry)) {
             entry.ready = true;
             this.call(entry, "onReady");
           }
+          return this.enabled(entry);
         }
         initAll() {
           this.initialized = true;
@@ -10381,7 +10392,7 @@ var FoundryPasteEaterRuntime = (() => {
         }
         readyAll() {
           this.ready = true;
-          for (const entry of this.entries.values()) this.initialize(entry);
+          for (const entry of this.entries.values()) this.active(entry);
         }
         matches(entry, { target, kind, activeWindow = null }) {
           return entry.targets.has(target) && entry.kinds.has(kind) && (target !== "sheet" || entry.builtIn || entry.application === activeWindow);
@@ -10389,14 +10400,24 @@ var FoundryPasteEaterRuntime = (() => {
         scoped(scope) {
           return Array.from(this.entries.values()).filter((entry) => this.matches(entry, scope) && this.active(entry));
         }
-        /** null yields the whole event, [] means no adapter action. */
-        inspect(metadata, internal) {
+        // File selection needs the same vetoes without resolving actions for
+        // files the user may never choose.
+        checkVetoes(metadata, internal) {
           const entries = [];
           for (const entry of Array.from(this.entries.values())) {
             if (!this.matches(entry, metadata) || !this.active(entry)) continue;
             if (this.call(entry, "shouldYield", entry.builtIn ? internal : metadata) === true) return null;
             entries.push(entry);
           }
+          return entries;
+        }
+        shouldYield(metadata, internal) {
+          return this.checkVetoes(metadata, internal) === null;
+        }
+        /** null yields the whole event, [] means no adapter action. */
+        inspect(metadata, internal) {
+          const entries = this.checkVetoes(metadata, internal);
+          if (!entries) return null;
           const actions = /* @__PURE__ */ new Map();
           for (const entry of entries) {
             try {
@@ -10472,11 +10493,13 @@ var FoundryPasteEaterRuntime = (() => {
         return {
           id: "core:" + target + "-" + kind,
           label,
+          kind,
           priority: 10,
           icon: "fa-solid fa-paste",
           async execute() {
-            const { result, documents } = await collectCreatedDocuments(workflow);
+            const { result, documents, kind: resolvedKind } = await collectCreatedDocuments(workflow);
             this.result = result;
+            this.kind = resolvedKind ?? kind;
             return documents;
           }
         };
@@ -10487,7 +10510,7 @@ var FoundryPasteEaterRuntime = (() => {
         if (links?.some(require_link_policy().isPrivateLink)) return workflow();
         const action = coreAction(target, kind, "Paste", workflow);
         const docs = await action.execute();
-        await registry.notifyDocumentsCreated(docs, { target, kind });
+        await registry.notifyDocumentsCreated(docs, { target, kind: action.kind });
         return action.result;
       }
       module.exports = { registry, initIntegrations, registerIntegration, uploadFile, coreAction, runCoreAction };
@@ -13591,9 +13614,16 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardIsMouseWithinCanvas
       } = require_context();
       var { _clipboardCanUseCanvasMedia, _clipboardCanUseCanvasText } = require_settings();
-      var { explainPasteRule, pasteTarget } = require_paste_rules();
+      var { explainPasteRule, pasteTarget, readPasteRules } = require_paste_rules();
       var { _clipboardHasCoreFileUploadPermissions } = require_permissions();
-      var { _clipboardCheckTextDestination, _clipboardRequireJournalCreation, _clipboardRequireNoteCreation } = require_journal_targets();
+      var {
+        _clipboardCheckTextDestination,
+        _clipboardRequireJournalCreation,
+        _clipboardRequireNoteCreation,
+        _clipboardJournalSelectionGuard
+      } = require_journal_targets();
+      var { compatible } = require_file_choice();
+      var { _clipboardVisualKind } = require_scene_tools();
       var {
         checkHandoutTarget,
         _clipboardGetControlledSceneNoteDocuments,
@@ -13645,27 +13675,26 @@ var FoundryPasteEaterRuntime = (() => {
         });
         return { metadata, internal };
       }
-      function journalEligible(context, pdf) {
+      function journalGuard(context, pdf) {
         if (pdf) {
           const notes = _clipboardGetControlledSceneNoteDocuments();
-          if (!_clipboardCanPastePdfToCanvasContext(context, notes)) return false;
-          if (notes.length) return _clipboardGetEligiblePdfSceneNoteDocuments(notes).length > 0;
+          if (notes.length) return _clipboardJournalSelectionGuard(notes, (note) => _clipboardGetEligiblePdfSceneNoteDocuments([note]));
         }
         const selected = context.replacementTarget;
         if (selected) {
           const docs = selected.selectedDocuments ?? selected.documents;
-          if (!docs.length || docs.length !== selected.requestedCount) return false;
-          docs.forEach(pdf ? checkHandoutTarget : _clipboardCheckTextDestination);
-        } else {
+          if (!docs.length || docs.length !== selected.requestedCount) return null;
+          return _clipboardJournalSelectionGuard(docs, pdf ? checkHandoutTarget : _clipboardCheckTextDestination);
+        }
+        return () => {
           _clipboardRequireJournalCreation();
           _clipboardRequireNoteCreation();
-        }
-        return true;
+        };
       }
-      function eligible(owner, context, kind) {
+      function eligible(owner, context, kind, checkJournal, drop) {
         const text = ["text", "html", "json"].includes(kind);
         const ruleKind = text ? "text" : kind;
-        const rule = explainPasteRule(pasteTarget(owner, context, ruleKind), ruleKind).action;
+        const rule = kind === "uvtt" ? drop ? "normal" : readPasteRules().canvas : explainPasteRule(pasteTarget(owner, context, ruleKind), ruleKind).action;
         if (rule === "native" || context?.pasteAction && rule !== context.pasteAction) return false;
         const journal = text || kind === "pdf";
         if (journal ? !_clipboardCanUseCanvasText() : !_clipboardCanUseCanvasMedia()) return false;
@@ -13677,7 +13706,12 @@ var FoundryPasteEaterRuntime = (() => {
         if (!_clipboardIsCurrentCanvasContext(context, { kind })) return false;
         if (kind === "uvtt") return CONFIG.Scene?.documentClass?.canUserCreate?.(game.user) === true;
         if (kind === "audio") return _clipboardCanPasteAudioToCanvasContext(context);
-        if (journal) return journalEligible(context, kind === "pdf");
+        if (journal) {
+          if (kind === "pdf" && !_clipboardCanPastePdfToCanvasContext(context, _clipboardGetControlledSceneNoteDocuments())) return false;
+          if (!checkJournal) return false;
+          checkJournal();
+          return true;
+        }
         return _clipboardCanStartCanvasMedia(context, kind);
       }
       async function choose(actions, element) {
@@ -13736,6 +13770,45 @@ var FoundryPasteEaterRuntime = (() => {
           await uploads.close();
         }
       }
+      function targetCheck(owner, context, kind, drop = false) {
+        const user = game.user;
+        const element = owner.target;
+        const originalDocument = element.ownerDocument;
+        let checkJournal;
+        return () => {
+          try {
+            if (game.user !== user || element.ownerDocument !== originalDocument || _clipboardTokenizerOpen()) return false;
+            const live = require_paste_events()._clipboardResolvePasteTarget({ target: element });
+            if (live?.target !== element || live.app !== owner.app || live.doc !== owner.doc || live.isCanvasTarget !== owner.isCanvasTarget) return false;
+            if (owner.isCanvasTarget && ["text", "html", "json", "pdf"].includes(kind)) {
+              checkJournal ??= journalGuard(context, kind === "pdf");
+            }
+            return eligible(owner, context, kind, checkJournal, drop);
+          } catch {
+            return false;
+          }
+        };
+      }
+      function planCanvasFiles(event, owner, context, choices, modifiers) {
+        if (registry.inspecting || event.cancelable === false) return null;
+        const groups = /* @__PURE__ */ new Map();
+        for (const choice of choices) {
+          if (!registry.entries.size && choice.kind !== "pdf") continue;
+          if (!compatible(choice, { owner, context })) continue;
+          const kind = choice.kind === "media" ? _clipboardVisualKind(choice.input) : choice.kind;
+          if (!groups.has(kind)) groups.set(kind, []);
+          groups.get(kind).push(choice.input.blob);
+        }
+        const checks = /* @__PURE__ */ new Map();
+        for (const [kind, files] of groups) {
+          const current = targetCheck(owner, context, kind);
+          checks.set(kind, current);
+          if (!current() || !registry.entries.size) continue;
+          const { metadata, internal } = snapshot(event, owner, context, kind, files, modifiers);
+          if (registry.shouldYield(metadata, internal)) return null;
+        }
+        return ({ kind, input }) => checks.get(kind === "media" ? _clipboardVisualKind(input) : kind)?.() ?? true;
+      }
       function dispatchPaste(event, owner, context, kind, input, workflow, modifiers) {
         if (event.defaultPrevented || event.cancelable === false || registry.inspecting || _clipboardHasPasteConflict({ respectCopiedObjects: owner.isCanvasTarget === true })) return;
         if (kind === "text" && registry.entries.size && !input.url) {
@@ -13749,19 +13822,8 @@ var FoundryPasteEaterRuntime = (() => {
             }
           }
         }
-        const user = game.user;
         const element = owner.target;
-        const originalDocument = element.ownerDocument;
-        const current = () => {
-          try {
-            if (game.user !== user || element.ownerDocument !== originalDocument || _clipboardTokenizerOpen()) return false;
-            const live = require_paste_events()._clipboardResolvePasteTarget({ target: element });
-            if (live?.target !== element || live.app !== owner.app || live.doc !== owner.doc || live.isCanvasTarget !== owner.isCanvasTarget) return false;
-            return eligible(owner, context, kind);
-          } catch {
-            return false;
-          }
-        };
+        const current = targetCheck(owner, context, kind, event.type === "drop");
         const core = workflow && coreAction("canvas", kind, coreLabel(kind, context), workflow);
         let plan;
         let candidates = [];
@@ -13782,7 +13844,7 @@ var FoundryPasteEaterRuntime = (() => {
           if (candidates.length > 1 && !current()) return false;
           if (!registry.entries.size) return workflow();
           const docs = await core.execute();
-          await registry.notifyDocumentsCreated(docs, { target: "canvas", kind });
+          await registry.notifyDocumentsCreated(docs, { target: "canvas", kind: core.kind });
           return core.result;
         }, { respectCopiedObjects: false });
       }
@@ -13817,7 +13879,7 @@ var FoundryPasteEaterRuntime = (() => {
         if (!files || !require_budgets().allowTransfer(data)) return;
         return dispatchPaste(event, { target: root, isCanvasTarget: true }, _clipboardResolvePasteContext(), "uvtt", { files }, null, event);
       }
-      module.exports = { dispatchPaste, sheetPaste, mapFiles, onMapDrag };
+      module.exports = { dispatchPaste, planCanvasFiles, sheetPaste, mapFiles, onMapDrag };
     }
   });
 
@@ -14637,7 +14699,7 @@ var FoundryPasteEaterRuntime = (() => {
       var { _clipboardGetMediaKind } = require_media();
       var { _clipboardHandleChatImageInputWithTextFallback, _clipboardWithChatUrlFallback, _clipboardChooseChatFile } = require_chat2();
       var { registry, runCoreAction } = require_integrations();
-      var { dispatchPaste, sheetPaste, mapFiles, onMapDrag } = require_pipeline();
+      var { dispatchPaste, sheetPaste, mapFiles, onMapDrag, planCanvasFiles } = require_pipeline();
       var { _clipboardTransferChoices, _clipboardChooseFile } = require_file_choice();
       var { resolveFilePicker, pastePickerFile } = require_file_picker();
       var { documentSelector, pasteDocumentReference } = require_document_references();
@@ -14958,13 +15020,18 @@ var FoundryPasteEaterRuntime = (() => {
           if (choices.every((choice) => !choice.input && choice.kind)) return;
           if (_clipboardHasPasteConflict({ respectCopiedObjects: isCanvasTarget })) return;
           if (isChatTarget) return _clipboardChooseChatFile(target, choices, event);
+          const current = isCanvasTarget && planCanvasFiles(event, owner, context, choices, modifiers);
+          if (isCanvasTarget && !current) return;
           _clipboardConsumePasteEvent(event);
           const original = target.value;
           void _clipboardExecutePasteWorkflow(async () => {
             const choice = await _clipboardChooseFile(choices, { owner, context });
             if (!choice || !target.isConnected || target.value !== original) return false;
             const { kind, input } = choice;
-            if (context) context.pasteAction = input.pasteAction;
+            if (context) {
+              context.pasteAction = input.pasteAction;
+              if (!current(choice)) return false;
+            }
             if (artFieldTarget) return _clipboardHandleArtFieldImageInput(input, artFieldTarget);
             if (pdfFieldTarget) return _clipboardHandlePdfFieldInput(input, pdfFieldTarget);
             if (audioFieldTarget) return _clipboardHandleAudioFieldInput(input, audioFieldTarget);

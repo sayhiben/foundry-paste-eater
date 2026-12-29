@@ -9,9 +9,12 @@ const {
   _clipboardIsCurrentCanvasContext, _clipboardIsMouseWithinCanvas,
 } = require("../context");
 const {_clipboardCanUseCanvasMedia, _clipboardCanUseCanvasText} = require("../settings");
-const {explainPasteRule, pasteTarget} = require("../settings/paste-rules");
+const {explainPasteRule, pasteTarget, readPasteRules} = require("../settings/paste-rules");
 const {_clipboardHasCoreFileUploadPermissions} = require("../storage/permissions");
-const {_clipboardCheckTextDestination, _clipboardRequireJournalCreation, _clipboardRequireNoteCreation} = require("./journal-targets");
+const {_clipboardCheckTextDestination, _clipboardRequireJournalCreation, _clipboardRequireNoteCreation,
+  _clipboardJournalSelectionGuard} = require("./journal-targets");
+const {compatible} = require("./file-choice");
+const {_clipboardVisualKind} = require("./scene-tools");
 const {checkHandoutTarget, _clipboardGetControlledSceneNoteDocuments, _clipboardGetEligiblePdfSceneNoteDocuments,
   _clipboardCanPastePdfToCanvasContext} = require("./pdf-workflows");
 const {_clipboardGetTransferFile, _clipboardReadDataTransferText} = require("../transfer-text");
@@ -54,30 +57,32 @@ function snapshot(event, owner, context, kind, files, modifiers) {
   return {metadata, internal};
 }
 
-// Don't offer a competing action for a blocked Journal target. The core
-// workflow still owns any permission message and destination confirmation.
-function journalEligible(context, pdf) {
+// A selected Note can keep its identity while its link or readers change.
+// Capture the destination once, before any integration or chooser can run.
+function journalGuard(context, pdf) {
   if (pdf) {
     const notes = _clipboardGetControlledSceneNoteDocuments();
-    if (!_clipboardCanPastePdfToCanvasContext(context, notes)) return false;
-    if (notes.length) return _clipboardGetEligiblePdfSceneNoteDocuments(notes).length > 0;
+    if (notes.length) return _clipboardJournalSelectionGuard(notes, note => _clipboardGetEligiblePdfSceneNoteDocuments([note]));
   }
   const selected = context.replacementTarget;
   if (selected) {
     const docs = selected.selectedDocuments ?? selected.documents;
-    if (!docs.length || docs.length !== selected.requestedCount) return false;
-    docs.forEach(pdf ? checkHandoutTarget : _clipboardCheckTextDestination);
-  } else {
+    if (!docs.length || docs.length !== selected.requestedCount) return null;
+    return _clipboardJournalSelectionGuard(docs, pdf ? checkHandoutTarget : _clipboardCheckTextDestination);
+  }
+  return () => {
     _clipboardRequireJournalCreation();
     _clipboardRequireNoteCreation();
-  }
-  return true;
+  };
 }
 
-function eligible(owner, context, kind) {
+function eligible(owner, context, kind, checkJournal, drop) {
   const text = ["text", "html", "json"].includes(kind);
   const ruleKind = text ? "text" : kind;
-  const rule = explainPasteRule(pasteTarget(owner, context, ruleKind), ruleKind).action;
+  // Maps have no per-kind rule. Ordinary paste inherits the canvas default,
+  // while an explicit board drop keeps its own handling.
+  const rule = kind === "uvtt" ? (drop ? "normal" : readPasteRules().canvas)
+    : explainPasteRule(pasteTarget(owner, context, ruleKind), ruleKind).action;
   if (rule === "native" || (context?.pasteAction && rule !== context.pasteAction)) return false;
   const journal = text || kind === "pdf";
   if (journal ? !_clipboardCanUseCanvasText() : !_clipboardCanUseCanvasMedia()) return false;
@@ -91,7 +96,12 @@ function eligible(owner, context, kind) {
   if (!_clipboardIsCurrentCanvasContext(context, {kind})) return false;
   if (kind === "uvtt") return CONFIG.Scene?.documentClass?.canUserCreate?.(game.user) === true;
   if (kind === "audio") return _clipboardCanPasteAudioToCanvasContext(context);
-  if (journal) return journalEligible(context, kind === "pdf");
+  if (journal) {
+    if (kind === "pdf" && !_clipboardCanPastePdfToCanvasContext(context, _clipboardGetControlledSceneNoteDocuments())) return false;
+    if (!checkJournal) return false;
+    checkJournal();
+    return true;
+  }
   return _clipboardCanStartCanvasMedia(context, kind);
 }
 
@@ -147,6 +157,55 @@ async function executeAdapter(action, plan) {
   }
 }
 
+function targetCheck(owner, context, kind, drop = false) {
+  const user = game.user;
+  const element = owner.target;
+  const originalDocument = element.ownerDocument;
+  let checkJournal;
+  return () => {
+    try {
+      if (game.user !== user || element.ownerDocument !== originalDocument || _clipboardTokenizerOpen()) return false;
+      // Reuse the native ownership rules after dialogs and as uploads progress.
+      // The original event is already consumed and its composed path may be gone.
+      const live = require("../ui/paste-events")._clipboardResolvePasteTarget({target: element});
+      if (live?.target !== element || live.app !== owner.app || live.doc !== owner.doc ||
+          live.isCanvasTarget !== owner.isCanvasTarget) return false;
+      if (owner.isCanvasTarget && ["text", "html", "json", "pdf"].includes(kind)) {
+        checkJournal ??= journalGuard(context, kind === "pdf");
+      }
+      return eligible(owner, context, kind, checkJournal, drop);
+    } catch {
+      // A closed application or a blocked selection must not disable core diagnostics.
+      return false;
+    }
+  };
+}
+
+// Keep the file chooser in charge of selection. Each veto sees only the
+// eligible files of its declared kind, before the native event is consumed.
+function planCanvasFiles(event, owner, context, choices, modifiers) {
+  if (registry.inspecting || event.cancelable === false) return null;
+  const groups = new Map();
+  for (const choice of choices) {
+    if (!registry.entries.size && choice.kind !== "pdf") continue;
+    if (!compatible(choice, {owner, context})) continue;
+    const kind = choice.kind === "media" ? _clipboardVisualKind(choice.input) : choice.kind;
+    if (!groups.has(kind)) groups.set(kind, []);
+    groups.get(kind).push(choice.input.blob);
+  }
+  const checks = new Map();
+  for (const [kind, files] of groups) {
+    const current = targetCheck(owner, context, kind);
+    checks.set(kind, current);
+    if (!current() || !registry.entries.size) continue;
+    const {metadata, internal} = snapshot(event, owner, context, kind, files, modifiers);
+    if (registry.shouldYield(metadata, internal)) return null;
+  }
+  // The file chooser also yields to other edits. In particular, a PDF must
+  // still be going to the Journal and audience captured before selection.
+  return ({kind, input}) => checks.get(kind === "media" ? _clipboardVisualKind(input) : kind)?.() ?? true;
+}
+
 // Resolve and consume in the same stack frame. The workflow lock then covers
 // the chooser, execution and decorators. Never replay a consumed DOM event.
 function dispatchPaste(event, owner, context, kind, input, workflow, modifiers) {
@@ -162,23 +221,8 @@ function dispatchPaste(event, owner, context, kind, input, workflow, modifiers) 
       } catch { /* Ordinary prose, including malformed JSON, stays text. */ }
     }
   }
-  const user = game.user;
   const element = owner.target;
-  const originalDocument = element.ownerDocument;
-  const current = () => {
-    try {
-      if (game.user !== user || element.ownerDocument !== originalDocument || _clipboardTokenizerOpen()) return false;
-      // Reuse the native ownership rules after dialogs and as uploads progress.
-      // The original event is already consumed and its composed path may be gone.
-      const live = require("../ui/paste-events")._clipboardResolvePasteTarget({target: element});
-      if (live?.target !== element || live.app !== owner.app || live.doc !== owner.doc ||
-          live.isCanvasTarget !== owner.isCanvasTarget) return false;
-      return eligible(owner, context, kind);
-    } catch {
-      // A closed application or a blocked selection must not disable core diagnostics.
-      return false;
-    }
-  };
+  const current = targetCheck(owner, context, kind, event.type === "drop");
   const core = workflow && coreAction("canvas", kind, coreLabel(kind, context), workflow);
   let plan;
   let candidates = [];
@@ -200,7 +244,7 @@ function dispatchPaste(event, owner, context, kind, input, workflow, modifiers) 
     if (candidates.length > 1 && !current()) return false;
     if (!registry.entries.size) return workflow();
     const docs = await core.execute();
-    await registry.notifyDocumentsCreated(docs, {target: "canvas", kind});
+    await registry.notifyDocumentsCreated(docs, {target: "canvas", kind: core.kind});
     return core.result;
   }, {respectCopiedObjects: false});
 }
@@ -248,4 +292,4 @@ function onMapDrag(event) {
   return dispatchPaste(event, {target: root, isCanvasTarget: true}, _clipboardResolvePasteContext(), "uvtt", {files}, null, event);
 }
 
-module.exports = {dispatchPaste, sheetPaste, mapFiles, onMapDrag};
+module.exports = {dispatchPaste, planCanvasFiles, sheetPaste, mapFiles, onMapDrag};

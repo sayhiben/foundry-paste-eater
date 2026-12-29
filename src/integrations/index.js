@@ -45,10 +45,11 @@ async function uploadFile(file, route = "") {
 // The action itself returns only documents from this successful invocation.
 function coreAction(target, kind, label, workflow) {
   return {
-    id: "core:" + target + "-" + kind, label, priority: 10, icon: "fa-solid fa-paste",
+    id: "core:" + target + "-" + kind, label, kind, priority: 10, icon: "fa-solid fa-paste",
     async execute() {
-      const {result, documents} = await collectCreatedDocuments(workflow);
+      const {result, documents, kind: resolvedKind} = await collectCreatedDocuments(workflow);
       this.result = result;
+      this.kind = resolvedKind ?? kind;
       return documents;
     },
   };
@@ -62,7 +63,7 @@ async function runCoreAction(target, kind, workflow, draft = "") {
   if (links?.some(require("../storage/link-policy").isPrivateLink)) return workflow();
   const action = coreAction(target, kind, "Paste", workflow);
   const docs = await action.execute();
-  await registry.notifyDocumentsCreated(docs, {target, kind});
+  await registry.notifyDocumentsCreated(docs, {target, kind: action.kind});
   return action.result;
 }
 
