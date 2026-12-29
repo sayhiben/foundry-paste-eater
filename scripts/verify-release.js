@@ -7,7 +7,11 @@ const foundryUrl = process.env.FOUNDRY_URL ||
   "http://127.0.0.1:30000";
 
 function runNpmScript(scriptName) {
-  execFileSync("npm", ["run", scriptName], {
+  // npm's Windows shim cannot be launched directly with execFileSync.
+  const npm = process.env.npm_execpath;
+  const args = ["run", scriptName];
+  if (npm) args.unshift(npm);
+  execFileSync(npm ? process.execPath : "npm", args, {
     cwd: rootDir,
     stdio: "inherit",
     env: process.env,
@@ -29,6 +33,7 @@ async function canReachFoundry(url) {
 
 (async () => {
   runNpmScript("lint");
+  runNpmScript("check:docs");
   runNpmScript("test");
   runNpmScript("typecheck");
   runNpmScript("verify:bundle");

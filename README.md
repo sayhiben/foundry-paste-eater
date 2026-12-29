@@ -2,7 +2,9 @@
 
 Copy a portrait, select a Token, and paste to change its art. Paste a sentence on the same Token to start a Journal. Paste the portrait into chat to show it to the party.
 
-**Foundry VTT 13 and 14** · Verified on **14.371** · [Releases](https://github.com/sayhiben/foundry-paste-eater/releases) · [Report an issue](https://github.com/sayhiben/foundry-paste-eater/issues)
+**Foundry VTT 13 and 14** · Examples from **14.371** · [Releases](https://github.com/sayhiben/foundry-paste-eater/releases) · [Report an issue](https://github.com/sayhiben/foundry-paste-eater/issues)
+
+This guide covers **1.5.0-rc.1**, a prerelease. See [what changed](CHANGELOG.md) or use the [1.4.2 guide](https://github.com/sayhiben/foundry-paste-eater/blob/1.4.2/README.md) for the stable release.
 
 ![Foundry scene with the Paste Media tool highlighted, Ember Warden and Ashwing on the map, and a Cinder Pass PDF and compass image in chat](docs/screenshots/cinder-pass.png)
 
@@ -11,11 +13,21 @@ Copy a portrait, select a Token, and paste to change its art. Paste a sentence o
 ## Install
 
 1. In Foundry Setup, open **Add-on Modules → Install Module**.
-2. Paste the following into **Manifest URL** and select **Install**.
+2. Paste **one** of these addresses into **Manifest URL** and select **Install**.
+
+   **Latest stable release** for regular play
 
    ```text
    https://github.com/sayhiben/foundry-paste-eater/releases/latest/download/module.json
    ```
+
+   **1.5.0-rc.1** for testing. Both versions use the same module ID. Use a separate Foundry user data folder with a disposable world to keep your regular games on stable.
+
+   ```text
+   https://github.com/sayhiben/foundry-paste-eater/releases/download/1.5.0-rc.1/module.json
+   ```
+
+   The candidate stays on its own manifest. To switch back, uninstall the test copy in Setup and reinstall from the stable manifest above. Use the same steps when 1.5.0 ships. Foundry may treat the candidate as newer than the final version.
 
 3. Launch the world. Under **Game Settings → Manage Modules**, enable **Foundry Paste Eater** and save.
 
@@ -281,13 +293,13 @@ Access `game.modules.get("foundry-paste-eater").api` and call `getReadinessRepor
 
 After Foundry is ready, a package can [register an exact control](docs/target-api.md) on an editable sheet. Only a single local file of a declared type is eligible. Paste Eater leaves ordinary text and native editor handling alone. If multiple packages claim the same field, a GM can choose a handler for future pastes.
 
-Active modules can also [register an integration](https://github.com/sayhiben/foundry-paste-eater/blob/main/docs/target-api.md#register-an-integration) to yield a paste, offer a canvas or sheet action, or process newly created documents. When actions compete, **Paste As…** lets the user choose or cancel before any upload.
+Active modules can also [register an integration](docs/target-api.md#register-an-integration) to yield a paste, offer a canvas or sheet action, or process newly created documents. When actions compete, **Paste As…** lets the user choose or cancel before any upload.
 
 ## Contributing and credits
 
-The [paste target inventory](https://github.com/sayhiben/foundry-paste-eater/blob/main/docs/paste-targets.md) compares Foundry, current module support and proposed behavior. The [clipboard platform guide](https://github.com/sayhiben/foundry-paste-eater/blob/main/docs/clipboard-platforms.md) covers input formats, OS differences and browser checks. Browse the [attachment index](https://github.com/sayhiben/foundry-paste-eater/blob/main/docs/attachments.md) for proposed link previews, file handling and GM controls. The [browser checklist](https://github.com/sayhiben/foundry-paste-eater/issues/20) tracks real-device testing.
+The [paste target inventory](docs/paste-targets.md) compares Foundry, current module support and proposed behavior. The [clipboard platform guide](docs/clipboard-platforms.md) covers input formats, OS differences and browser checks. Browse the [attachment index](docs/attachments.md) for proposed link previews, file handling and GM controls. The [browser checklist](https://github.com/sayhiben/foundry-paste-eater/issues/20) tracks real-device testing.
 
-[Suggest a feature](https://github.com/sayhiben/foundry-paste-eater/issues/new?template=enhancement.md) · [Contributing](https://github.com/sayhiben/foundry-paste-eater/blob/main/CONTRIBUTING.md) · [Choose a test depth](TESTING.md#pick-a-check) · [Browser test setup](https://github.com/sayhiben/foundry-paste-eater/blob/main/test/README.md) · [Changelog](CHANGELOG.md)
+[Suggest a feature](https://github.com/sayhiben/foundry-paste-eater/issues/new?template=enhancement.md) · [Contributing](CONTRIBUTING.md) · [Choose a test depth](TESTING.md#pick-a-check) · [Browser test setup](test/README.md) · [Changelog](CHANGELOG.md)
 
 This fork builds on JeansenVaars' [foundryvtt-clipboard-image](https://github.com/saif-ellafi/foundryvtt-clipboard-image). Thanks to @theripper93 for design guidance, @vttom for Forge support and the Foundry VTT Discord community for testing and reports. Screenshots show Foundry VTT 14.371 in a demonstration world.
 

@@ -5,10 +5,13 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 // Use Git's spelling even on case-insensitive disks. Include new guides before staging.
-const root = path.resolve(__dirname, "..");
-const files = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
-  cwd: root, encoding: "utf8",
-}).split("\0").filter(file => file && fs.existsSync(path.join(root, file)));
+const packaged = process.argv.includes("--dist");
+const root = path.resolve(__dirname, "..", packaged ? "dist" : ".");
+const files = packaged
+  ? fs.readdirSync(root, {recursive: true}).map(file => file.replaceAll("\\", "/"))
+  : execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+    cwd: root, encoding: "utf8",
+  }).split("\0").filter(file => file && fs.existsSync(path.join(root, file)));
 const paths = new Set(files);
 const guides = new Map();
 for (const file of files) {

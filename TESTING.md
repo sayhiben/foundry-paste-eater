@@ -251,7 +251,7 @@ For Firefox set `PW_BROWSER=firefox` and choose the affected case, for example `
 
 On the prepared revision, `npm run verify:release` runs lint, unit coverage, type checking, bundle verification, packaging and then Playwright if the configured server is reachable. Confirm the intended QA world first. Check for skipped smoke tests. If the live suite was missed, run `npm run test:smoke` against that world. Record platform and optional storage gaps. Before publication run the [manual release checks](#release-checklist), build `npm run zip` and inspect the archive and its offline README images.
 
-If Windows reports `spawnSync npm ENOENT`, run the same checks individually using `npm.cmd`. For packaging use Git Bash as npm's script shell, for example `npm.cmd --script-shell="C:\Program Files\Git\bin\bash.exe" run zip` where installed. The ZIP command already performs the copy step. Check `npm run copyWin` when changing the Windows copy path. The configured local Windows launcher with `-RunTests` and no filter runs the complete browser suite including S3.
+Use `npm.cmd run verify:release` in Windows PowerShell. The configured local Windows launcher with `-RunTests` and no filter runs the complete browser suite including S3. For a release, run `npm run zip` from a Git checkout. It runs the same copy step as `npm run copyWin`, includes tracked guides and screenshots, and checks local links inside `dist/`. Links to source files open the release tag on GitHub. Inspect the extracted archive and check the pinned manifest and ZIP links before publishing.
 
 ## Release Checklist
 

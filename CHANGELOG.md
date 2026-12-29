@@ -1,5 +1,16 @@
 ### Unreleased
 
+### 1.5.0-rc.1
+
+This release candidate is for testing. For regular play, use the stable release. See the [installation guide](README.md#install) for both manifests.
+
+* **Canvas and sound.** Review how many linked Tokens a portrait change will affect. Replace a recording without moving its sound zone, keep new Tiles inside the scene and paste directly onto a Placeables row in Foundry 14.
+* **Journals and chat.** Select a Token or Tile to attach a PDF to its Journal, or create a Journal page from the clipboard. Use **Attach to draft** to review the audience and send a caption and file together. File access still depends on storage permissions.
+* **Sheets and directories.** Paste into more portrait, texture, turn marker and Journal fields. Review a new Scene, Actor or Item before creation. In Foundry 14, preview a matching world export in **Import Data** before applying it.
+* **Clipboard and links.** Choose one file when the browser supplies several. Paste Eater checks file contents before upload. A manual paste cancels a pending clipboard read. Copied Foundry objects keep priority on the canvas. Social and streaming links stay editable.
+* **GM controls.** Set paste defaults by target, limit attachment sizes and PDF previews, and apply optional image rules for portraits and maps. Review recent uploads and shared references in **Uploaded Media Audit**. Upload rules apply to Paste Eater on each client.
+* **Integrations.** Modules can register paste actions and respond to newly created documents. When actions compete, **Paste As…** lets you choose one or cancel before upload. Compatibility with individual packages needs separate testing.
+
 ### 1.4.2
 * Confirm the recipients of a file pasted, dropped, or uploaded during a whisper. Keep the draft unsent and stop before uploading if the recipients cannot be resolved.
 * Preserve the selected chat mode throughout uploads and audio prompts. Restrict Journal entries created for private PDFs and skip hidden messages during audio playback and media audits.
