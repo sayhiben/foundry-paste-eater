@@ -1,6 +1,8 @@
 # Repository Guidelines
 
 ## Plan the work
+- **Read the [work log](WORK_LOG.md) first** on every task, after context compaction and before switching phases. Reconcile the requested scope with every row for that phase, the handoff, Git status and live issues and PRs. A batch or a single PR is not a phase.
+- Update the [work log](WORK_LOG.md) as milestones land and before handoff. Record the worktree or branch, verified behavior, pending checks and remaining issues. Before declaring a phase complete, reread its full checklist and account for every item. Keep local implementation, live verification, merge and release status distinct.
 - For clipboard changes consult the [target inventory](docs/paste-targets.md), [attachment index](docs/attachments.md) and [platform checks](docs/clipboard-platforms.md). Keep affected rows, observed evidence and issue links current. Run `node scripts/check-paste-targets.js` after edits. Record browser and device results in [client verification](docs/attachment-verification.md). Keep emulation separate from native gestures. The searchable HTML is generated locally.
 - Read the [handoff](handoff/current.md) and [snapshot](handoff/current.json), then inspect the local diff and worktrees. Preserve earlier edits.
 - Use [paste-eater-issue](.agents/skills/paste-eater-issue/SKILL.md) for issue research, proposals, claims and handoffs. Follow [Contributing](CONTRIBUTING.md) for ownership, affected paths and exclusive reservations. Keep proposals unassigned unless asked to take the work.
