@@ -67,9 +67,9 @@ function openDraft(button, {title, destination, action, name, current, kinds, sa
   const update = () => {
     const text = kinds.includes("text") && input.value.trim();
     const warning = !file && text && textWarning?.(input.value);
-    status.textContent = warning || (file ? file.kind + " Â· " + file.blob.name : text ? "Text page" : "");
+    status.textContent = warning || (file ? file.kind + " · " + file.blob.name : text ? "Text page" : "");
     if (measure && file) status.textContent += file.size
-      ? " Â· " + file.size.width + " Ã— " + file.size.height + " px" : " Â· Checking dimensionsâ€¦";
+      ? " · " + file.size.width + " × " + file.size.height + " px" : " · Checking dimensions…";
     create.disabled = Boolean(warning) || !field.value.trim() || !(file || text) || (types && !select.value) || (measure && !file?.size);
   };
   select.addEventListener("change", update);

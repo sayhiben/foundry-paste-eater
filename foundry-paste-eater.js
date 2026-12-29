@@ -12266,8 +12266,8 @@ var FoundryPasteEaterRuntime = (() => {
         const update = () => {
           const text = kinds.includes("text") && input.value.trim();
           const warning = !file && text && textWarning?.(input.value);
-          status.textContent = warning || (file ? file.kind + " \xC2\xB7 " + file.blob.name : text ? "Text page" : "");
-          if (measure && file) status.textContent += file.size ? " \xC2\xB7 " + file.size.width + " \xC3\u2014 " + file.size.height + " px" : " \xC2\xB7 Checking dimensions\xE2\u20AC\xA6";
+          status.textContent = warning || (file ? file.kind + " \xB7 " + file.blob.name : text ? "Text page" : "");
+          if (measure && file) status.textContent += file.size ? " \xB7 " + file.size.width + " \xD7 " + file.size.height + " px" : " \xB7 Checking dimensions\u2026";
           create.disabled = Boolean(warning) || !field.value.trim() || !(file || text) || types && !select.value || measure && !file?.size;
         };
         select.addEventListener("change", update);
