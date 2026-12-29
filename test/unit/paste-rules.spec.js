@@ -169,6 +169,12 @@ describe("CA07 AU01 CH01 • ordinary paste defaults", () => {
     try {
       const panel = new api.PasteRulesConfig();
       const first = panel.render();
+      const provider = first.querySelector("[data-provider]");
+      provider.value = "gifs-client";
+      provider.oninput();
+      expect(first.querySelector("output").textContent).toContain("1 pending");
+      provider.value = "";
+      provider.oninput();
       first.querySelector('[data-action="recommend"]').click();
       expect(first.textContent).toContain("Ambient loop → Non-looping sound");
       first.querySelector('[data-action="cancel"]').click();
