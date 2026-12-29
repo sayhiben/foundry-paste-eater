@@ -15,7 +15,6 @@ const {
   _clipboardGetFileExtension,
   _clipboardGetMimeTypeFromFilename,
   _clipboardNormalizeMimeType,
-  _clipboardNormalizeSvgBlobForUpload,
 } = require("../media");
 const {allowsOutput, svgMode, svgError} = require("./svg");
 const {verifyLocalFile} = require("./media-response");
@@ -121,9 +120,10 @@ async function _clipboardUploadBlob(blob, targetFolder, options = {}) {
   if (_clipboardNormalizeMimeType(blob.type) === "image/svg+xml" && (!allowsOutput("svg") || !["svg", "ask"].includes(svgMode()))) {
     throw svgError("SVG upload is unavailable. Export a PNG instead.");
   }
-  const normalizedBlob = await _clipboardNormalizeSvgBlobForUpload(blob);
+  const {finalUploadBlob, checkPrepared} = require("./upload-policy");
+  const normalizedBlob = await finalUploadBlob(blob);
   const file = _clipboardCreateUploadFile(normalizedBlob, Date.now(), options);
-  require("./upload-policy").checkPrepared(options.prepared || prepared, file, targetFolder);
+  checkPrepared(options.prepared || prepared, file, targetFolder);
   const kind = options.artifact || artifactKind(blob);
   const fileDetails = _clipboardDescribeFile(file);
   _clipboardLog("info", "Uploading pasted media", {
