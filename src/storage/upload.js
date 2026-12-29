@@ -15,7 +15,6 @@ const {
   _clipboardGetFileExtension,
   _clipboardGetMimeTypeFromFilename,
   _clipboardNormalizeMimeType,
-  _clipboardNormalizeSvgBlobForUpload,
 } = require("../media");
 const {allowsOutput, svgMode, svgError} = require("./svg");
 const {verifyLocalFile} = require("./media-response");
@@ -115,12 +114,15 @@ function _clipboardCreateFreshMediaPath(path, version = Date.now()) {
 
 async function _clipboardUploadBlob(blob, targetFolder, options = {}) {
   _clipboardAssertUploadDestination(targetFolder);
+  const prepared = blob;
   blob = await verifyLocalFile(blob, options.expected);
   if (_clipboardNormalizeMimeType(blob.type) === "image/svg+xml" && (!allowsOutput("svg") || !["svg", "ask"].includes(svgMode()))) {
     throw svgError("SVG upload is unavailable. Export a PNG instead.");
   }
-  const normalizedBlob = await _clipboardNormalizeSvgBlobForUpload(blob);
+  const {finalUploadBlob, checkPrepared} = require("./upload-policy");
+  const normalizedBlob = await finalUploadBlob(blob);
   const file = _clipboardCreateUploadFile(normalizedBlob, Date.now(), options);
+  checkPrepared(options.prepared || prepared, file, targetFolder);
   require("./budgets").checkOutput(file);
   const fileDetails = _clipboardDescribeFile(file);
   _clipboardLog("info", "Uploading pasted media", {
@@ -189,6 +191,7 @@ async function _clipboardUploadAudioBlob(blob, targetFolder) {
     explicitAudioContext: true,
   });
   return _clipboardUploadBlob(normalizedFile || blob, targetFolder, {
+    prepared: blob,
     expected: "audio",
     coerceMedia: false,
     fallbackBaseName: "pasted_audio",

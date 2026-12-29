@@ -386,6 +386,7 @@ var FoundryPasteEaterRuntime = (() => {
         [CLIPBOARD_IMAGE_LOCK_PASTED_TOKEN_ROTATION_SETTING]: Object.freeze({ scope: "world", config: true, value: true }),
         "public-link-checks": Object.freeze({ scope: "world", config: true, value: "link" }),
         "public-link-hosts": Object.freeze({ scope: "world", config: true, value: "" }),
+        "upload-rules": Object.freeze({ scope: "world", config: false, value: "{}" }),
         "paste-rules": Object.freeze({ scope: "world", config: false, value: "{}" }),
         "attachment-limits": Object.freeze({ scope: "world", config: true, value: "{}" }),
         "svg-upload-mode": Object.freeze({ scope: "world", config: true, value: "svg" }),
@@ -453,6 +454,14 @@ var FoundryPasteEaterRuntime = (() => {
           key: "image-location-bucket",
           name: "Pasted media bucket",
           hint: "Bucket used when pasted media is saved to an S3-compatible provider configured in Foundry.",
+          scope: "world",
+          config: false,
+          type: String
+        },
+        {
+          key: "upload-rules",
+          name: "Upload rules",
+          hint: "World policy for files stored by Paste Eater.",
           scope: "world",
           config: false,
           type: String
@@ -993,607 +1002,6 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
-  // src/settings/recommended-defaults.js
-  var require_recommended_defaults = __commonJS({
-    "src/settings/recommended-defaults.js"(exports, module) {
-      var {
-        CLIPBOARD_IMAGE_MODULE_ID,
-        CLIPBOARD_IMAGE_TITLE,
-        CLIPBOARD_IMAGE_FORM_APPLICATION
-      } = require_constants();
-      var {
-        _clipboardGetShippedDefaultSettings,
-        _clipboardDescribeSettingValue,
-        _clipboardGetRegisteredSettingConfig,
-        _clipboardGetSetting
-      } = require_schema();
-      function _clipboardGetSettingsThatDifferFromDefaults({ scope = "world", config = true } = {}) {
-        const defaults = _clipboardGetShippedDefaultSettings({ scope, config });
-        return Object.entries(defaults).reduce((differences, [key, defaultValue]) => {
-          const currentValue = _clipboardGetSetting(key);
-          if (currentValue === defaultValue) return differences;
-          differences.push({
-            key,
-            currentValue,
-            defaultValue,
-            displayName: _clipboardGetRegisteredSettingConfig(CLIPBOARD_IMAGE_MODULE_ID, key)?.name || key
-          });
-          return differences;
-        }, []).sort((left, right) => left.displayName.localeCompare(right.displayName));
-      }
-      function _clipboardCreateDialogButtonLabel(iconClassName, label) {
-        const safeLabel = foundry.utils.escapeHTML(label || "");
-        const safeIconClassName = foundry.utils.escapeHTML(iconClassName || "");
-        return safeIconClassName ? `<i class="${safeIconClassName}"></i> ${safeLabel}` : safeLabel;
-      }
-      async function _clipboardApplyShippedDefaults({ scope = "world", config = true } = {}) {
-        const differences = _clipboardGetSettingsThatDifferFromDefaults({ scope, config });
-        for (const difference of differences) {
-          await game.settings.set(CLIPBOARD_IMAGE_MODULE_ID, difference.key, difference.defaultValue);
-        }
-        return differences.map((difference) => difference.key);
-      }
-      var FoundryPasteEaterRecommendedDefaultsConfig = class extends CLIPBOARD_IMAGE_FORM_APPLICATION {
-        async render(force, options) {
-          const differences = _clipboardGetSettingsThatDifferFromDefaults();
-          const summary = differences.length ? `<p>This world differs from the current ${CLIPBOARD_IMAGE_TITLE} recommended behavior defaults in <strong>${differences.length}</strong> configurable world setting${differences.length === 1 ? "" : "s"}.</p>` : `<p>This world already matches the current ${CLIPBOARD_IMAGE_TITLE} configurable behavior defaults.</p>`;
-          const details = differences.length ? `<ul>${differences.map((difference) => `<li><strong>${foundry.utils.escapeHTML(difference.displayName)}</strong>: ${foundry.utils.escapeHTML(_clipboardDescribeSettingValue(difference.key, difference.currentValue))} -> ${foundry.utils.escapeHTML(_clipboardDescribeSettingValue(difference.key, difference.defaultValue))}</li>`).join("")}</ul>` : "";
-          const scopeNote = "<p>Only configurable world behavior settings are changed here. The upload destination and client settings stay untouched.</p>";
-          const dialog = new globalThis.Dialog({
-            title: `${CLIPBOARD_IMAGE_TITLE}: Apply Recommended Defaults`,
-            content: `${summary}${scopeNote}${details}`,
-            buttons: differences.length ? {
-              apply: {
-                label: _clipboardCreateDialogButtonLabel(
-                  "fa-solid fa-wand-magic-sparkles",
-                  `Apply ${differences.length} Change${differences.length === 1 ? "" : "s"}`
-                ),
-                callback: async () => {
-                  const updatedKeys = await _clipboardApplyShippedDefaults();
-                  if (!updatedKeys.length) return;
-                  ui.notifications.info(`${CLIPBOARD_IMAGE_TITLE}: Applied ${updatedKeys.length} recommended world setting${updatedKeys.length === 1 ? "" : "s"}.`);
-                }
-              },
-              cancel: {
-                label: _clipboardCreateDialogButtonLabel("fa-solid fa-xmark", "Cancel")
-              }
-            } : {
-              close: {
-                label: _clipboardCreateDialogButtonLabel("fa-solid fa-check", "Close")
-              }
-            },
-            default: differences.length ? "apply" : "close"
-          });
-          return dialog.render(force, options);
-        }
-      };
-      module.exports = {
-        FoundryPasteEaterRecommendedDefaultsConfig,
-        _clipboardCreateDialogButtonLabel,
-        _clipboardGetSettingsThatDifferFromDefaults,
-        _clipboardApplyShippedDefaults
-      };
-    }
-  });
-
-  // src/settings/policy.js
-  var require_policy = __commonJS({
-    "src/settings/policy.js"(exports, module) {
-      var {
-        CLIPBOARD_IMAGE_PASTE_BYPASS_MODIFIER_SETTING,
-        CLIPBOARD_IMAGE_PASTE_BYPASS_ALT,
-        CLIPBOARD_IMAGE_PASTE_BYPASS_NONE,
-        CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_MEDIA_SETTING,
-        CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_TEXT_SETTING,
-        CLIPBOARD_IMAGE_MINIMUM_ROLE_CHAT_MEDIA_SETTING,
-        CLIPBOARD_IMAGE_ALLOW_NON_GM_SCENE_CONTROLS_SETTING,
-        CLIPBOARD_IMAGE_ENABLE_CHAT_MEDIA_SETTING,
-        CLIPBOARD_IMAGE_ENABLE_CHAT_UPLOAD_BUTTON_SETTING,
-        CLIPBOARD_IMAGE_ENABLE_TOKEN_CREATION_SETTING,
-        CLIPBOARD_IMAGE_ENABLE_TILE_CREATION_SETTING,
-        CLIPBOARD_IMAGE_ENABLE_TOKEN_REPLACEMENT_SETTING,
-        CLIPBOARD_IMAGE_ENABLE_TILE_REPLACEMENT_SETTING,
-        CLIPBOARD_IMAGE_ENABLE_SCENE_PASTE_TOOL_SETTING,
-        CLIPBOARD_IMAGE_ENABLE_SCENE_UPLOAD_TOOL_SETTING,
-        CLIPBOARD_IMAGE_DEFAULT_EMPTY_CANVAS_TARGET_SETTING,
-        CLIPBOARD_IMAGE_CREATE_BACKING_ACTORS_SETTING,
-        CLIPBOARD_IMAGE_PASTED_TOKEN_ACTOR_TYPE_SETTING,
-        CLIPBOARD_IMAGE_LOCK_PASTED_TOKEN_ROTATION_SETTING,
-        CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_SETTING,
-        CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_SETTING,
-        CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_MODE_SETTING,
-        CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_SETTING,
-        CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_SETTING,
-        CLIPBOARD_IMAGE_ROLE_PLAYER,
-        CLIPBOARD_IMAGE_ROLE_GAMEMASTER,
-        CLIPBOARD_IMAGE_EMPTY_CANVAS_TARGET_ACTIVE_LAYER,
-        CLIPBOARD_IMAGE_EMPTY_CANVAS_TARGET_TILE,
-        CLIPBOARD_IMAGE_EMPTY_CANVAS_TARGET_TOKEN,
-        CLIPBOARD_IMAGE_PASTED_TOKEN_ACTOR_TYPE_ASK,
-        CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_FULL_PREVIEW,
-        CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_THUMBNAIL,
-        CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_LINK_ONLY,
-        CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_SCENE_NOTES,
-        CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_DISABLED,
-        CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_MODE_AUTO,
-        CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_MODE_ALWAYS,
-        CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_MODE_NEVER,
-        CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_SCENE_ONLY,
-        CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART,
-        CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_PROMPT,
-        CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_FLAT,
-        CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_CONTEXT_USER_MONTH
-      } = require_constants();
-      var { _clipboardGetRoleChoices, _clipboardGetSetting } = require_schema();
-      var { _clipboardGetPastedTokenActorTypeChoices } = require_actor_types();
-      function _clipboardGetRoleValue(roleKey) {
-        return CONST?.USER_ROLES?.[roleKey] ?? CONST?.USER_ROLES?.PLAYER ?? 1;
-      }
-      function _clipboardGetCurrentUserRole() {
-        if (typeof game?.user?.role === "number") return game.user.role;
-        if (game?.user?.isGM) return _clipboardGetRoleValue(CLIPBOARD_IMAGE_ROLE_GAMEMASTER);
-        return _clipboardGetRoleValue(CLIPBOARD_IMAGE_ROLE_PLAYER);
-      }
-      function _clipboardSettingEnabled(key) {
-        return Boolean(_clipboardGetSetting(key));
-      }
-      function _clipboardShouldBypassPaste({ shiftKey, altKey }) {
-        if (!shiftKey && !altKey) return false;
-        const modifier = _clipboardGetSetting(CLIPBOARD_IMAGE_PASTE_BYPASS_MODIFIER_SETTING);
-        if (modifier === CLIPBOARD_IMAGE_PASTE_BYPASS_NONE) return false;
-        return Boolean(modifier === CLIPBOARD_IMAGE_PASTE_BYPASS_ALT ? altKey : shiftKey);
-      }
-      function _clipboardGetConfiguredMinimumRole(settingKey) {
-        const configuredRole = _clipboardGetSetting(settingKey);
-        if (typeof configuredRole === "string" && configuredRole.trim()) return configuredRole;
-        return CLIPBOARD_IMAGE_ROLE_PLAYER;
-      }
-      function _clipboardUserMeetsMinimumRole(settingKey) {
-        return _clipboardGetCurrentUserRole() >= _clipboardGetRoleValue(_clipboardGetConfiguredMinimumRole(settingKey));
-      }
-      function _clipboardCanUseCanvasMedia() {
-        return _clipboardUserMeetsMinimumRole(CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_MEDIA_SETTING);
-      }
-      function _clipboardGetCanvasTextPasteMode() {
-        const configuredMode = _clipboardGetSetting(CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_SETTING);
-        if (configuredMode === CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_SCENE_NOTES || configuredMode === CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_DISABLED) {
-          return configuredMode;
-        }
-        return CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_DISABLED;
-      }
-      function _clipboardCanUseCanvasText() {
-        return _clipboardUserMeetsMinimumRole(CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_TEXT_SETTING) && _clipboardGetCanvasTextPasteMode() !== CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_DISABLED;
-      }
-      function _clipboardCanUseChatMedia() {
-        return _clipboardSettingEnabled(CLIPBOARD_IMAGE_ENABLE_CHAT_MEDIA_SETTING) && _clipboardUserMeetsMinimumRole(CLIPBOARD_IMAGE_MINIMUM_ROLE_CHAT_MEDIA_SETTING);
-      }
-      function _clipboardCanUseChatUploadButton() {
-        return _clipboardCanUseChatMedia() && _clipboardSettingEnabled(CLIPBOARD_IMAGE_ENABLE_CHAT_UPLOAD_BUTTON_SETTING);
-      }
-      function _clipboardCanUseSceneControls() {
-        if (game.user?.isGM) return true;
-        return _clipboardSettingEnabled(CLIPBOARD_IMAGE_ALLOW_NON_GM_SCENE_CONTROLS_SETTING) && _clipboardCanUseCanvasMedia();
-      }
-      function _clipboardCanUseScenePasteTool() {
-        return _clipboardCanUseSceneControls() && _clipboardSettingEnabled(CLIPBOARD_IMAGE_ENABLE_SCENE_PASTE_TOOL_SETTING);
-      }
-      function _clipboardCanUseSceneUploadTool() {
-        return _clipboardCanUseSceneControls() && _clipboardSettingEnabled(CLIPBOARD_IMAGE_ENABLE_SCENE_UPLOAD_TOOL_SETTING);
-      }
-      function _clipboardGetDefaultEmptyCanvasTarget() {
-        const configuredTarget = _clipboardGetSetting(CLIPBOARD_IMAGE_DEFAULT_EMPTY_CANVAS_TARGET_SETTING);
-        if (configuredTarget === CLIPBOARD_IMAGE_EMPTY_CANVAS_TARGET_TILE || configuredTarget === CLIPBOARD_IMAGE_EMPTY_CANVAS_TARGET_ACTIVE_LAYER || configuredTarget === CLIPBOARD_IMAGE_EMPTY_CANVAS_TARGET_TOKEN) {
-          return configuredTarget;
-        }
-        return CLIPBOARD_IMAGE_EMPTY_CANVAS_TARGET_TILE;
-      }
-      function _clipboardShouldCreateBackingActors() {
-        return _clipboardSettingEnabled(CLIPBOARD_IMAGE_CREATE_BACKING_ACTORS_SETTING);
-      }
-      function _clipboardGetConfiguredPastedTokenActorType() {
-        const configuredType = _clipboardGetSetting(CLIPBOARD_IMAGE_PASTED_TOKEN_ACTOR_TYPE_SETTING);
-        const choices = _clipboardGetPastedTokenActorTypeChoices();
-        if (typeof configuredType === "string" && Object.hasOwn(choices, configuredType)) {
-          return configuredType;
-        }
-        return CLIPBOARD_IMAGE_PASTED_TOKEN_ACTOR_TYPE_ASK;
-      }
-      function _clipboardShouldLockPastedTokenRotation() {
-        const configuredValue = _clipboardGetSetting(CLIPBOARD_IMAGE_LOCK_PASTED_TOKEN_ROTATION_SETTING);
-        if (typeof configuredValue === "boolean") return configuredValue;
-        return true;
-      }
-      function _clipboardGetChatMediaDisplayMode() {
-        const configuredMode = _clipboardGetSetting(CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_SETTING);
-        if (configuredMode === CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_FULL_PREVIEW || configuredMode === CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_LINK_ONLY) {
-          return configuredMode;
-        }
-        return CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_THUMBNAIL;
-      }
-      function _clipboardGetScenePastePromptMode() {
-        const configuredMode = _clipboardGetSetting(CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_MODE_SETTING);
-        if (configuredMode === CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_MODE_ALWAYS || configuredMode === CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_MODE_NEVER) {
-          return configuredMode;
-        }
-        return CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_MODE_AUTO;
-      }
-      function _clipboardGetSelectedTokenPasteMode() {
-        const configuredMode = _clipboardGetSetting(CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_SETTING);
-        if (configuredMode === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_SCENE_ONLY || configuredMode === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART || configuredMode === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_PROMPT) {
-          return configuredMode;
-        }
-        return CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_PROMPT;
-      }
-      function _clipboardGetUploadPathOrganizationMode() {
-        const configuredMode = _clipboardGetSetting(CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_SETTING);
-        if (configuredMode === CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_FLAT || configuredMode === CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_CONTEXT_USER_MONTH) {
-          return configuredMode;
-        }
-        return CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_CONTEXT_USER_MONTH;
-      }
-      function _clipboardCanCreateTokens() {
-        return _clipboardCanUseCanvasMedia() && _clipboardSettingEnabled(CLIPBOARD_IMAGE_ENABLE_TOKEN_CREATION_SETTING);
-      }
-      function _clipboardCanCreateTiles() {
-        return _clipboardCanUseCanvasMedia() && _clipboardSettingEnabled(CLIPBOARD_IMAGE_ENABLE_TILE_CREATION_SETTING);
-      }
-      function _clipboardCanReplaceTokens() {
-        return _clipboardCanUseCanvasMedia() && _clipboardSettingEnabled(CLIPBOARD_IMAGE_ENABLE_TOKEN_REPLACEMENT_SETTING);
-      }
-      function _clipboardCanReplaceTiles() {
-        return _clipboardCanUseCanvasMedia() && _clipboardSettingEnabled(CLIPBOARD_IMAGE_ENABLE_TILE_REPLACEMENT_SETTING);
-      }
-      function _clipboardRefreshSceneControlsUi() {
-        const activeControl = ui?.controls?.control?.name || canvas?.activeLayer?.options?.name || "tiles";
-        ui?.controls?.initialize?.({ control: activeControl });
-        ui?.controls?.render?.(true);
-      }
-      function _clipboardRefreshChatUi() {
-        ui?.chat?.render?.(true);
-      }
-      function _clipboardRefreshUiForSettingsChange({ sceneControls = false, chat = false } = {}) {
-        if (sceneControls) _clipboardRefreshSceneControlsUi();
-        if (chat) _clipboardRefreshChatUi();
-      }
-      module.exports = {
-        _clipboardGetRoleChoices,
-        _clipboardGetRoleValue,
-        _clipboardGetCurrentUserRole,
-        _clipboardSettingEnabled,
-        _clipboardShouldBypassPaste,
-        _clipboardGetConfiguredMinimumRole,
-        _clipboardUserMeetsMinimumRole,
-        _clipboardCanUseCanvasMedia,
-        _clipboardCanUseCanvasText,
-        _clipboardCanUseChatMedia,
-        _clipboardCanUseChatUploadButton,
-        _clipboardCanUseSceneControls,
-        _clipboardCanUseScenePasteTool,
-        _clipboardCanUseSceneUploadTool,
-        _clipboardGetDefaultEmptyCanvasTarget,
-        _clipboardShouldCreateBackingActors,
-        _clipboardGetConfiguredPastedTokenActorType,
-        _clipboardShouldLockPastedTokenRotation,
-        _clipboardGetChatMediaDisplayMode,
-        _clipboardGetCanvasTextPasteMode,
-        _clipboardGetScenePastePromptMode,
-        _clipboardGetSelectedTokenPasteMode,
-        _clipboardGetUploadPathOrganizationMode,
-        _clipboardCanCreateTokens,
-        _clipboardCanCreateTiles,
-        _clipboardCanReplaceTokens,
-        _clipboardCanReplaceTiles,
-        _clipboardRefreshSceneControlsUi,
-        _clipboardRefreshChatUi,
-        _clipboardRefreshUiForSettingsChange
-      };
-    }
-  });
-
-  // src/settings/migrations.js
-  var require_migrations = __commonJS({
-    "src/settings/migrations.js"(exports, module) {
-      var {
-        CLIPBOARD_IMAGE_MODULE_ID,
-        CLIPBOARD_IMAGE_LEGACY_MODULE_ID
-      } = require_constants();
-      var { _clipboardLog } = require_diagnostics();
-      var {
-        CLIPBOARD_IMAGE_SETTINGS_MIGRATION_KEYS,
-        _clipboardGetSettingScope,
-        _clipboardHasStoredSetting,
-        _clipboardGetStoredSettingValue
-      } = require_schema();
-      async function _clipboardMigrateLegacySettings() {
-        if (CLIPBOARD_IMAGE_MODULE_ID === CLIPBOARD_IMAGE_LEGACY_MODULE_ID) return [];
-        const migrated = [];
-        for (const key of CLIPBOARD_IMAGE_SETTINGS_MIGRATION_KEYS) {
-          const scope = _clipboardGetSettingScope(key);
-          if (scope === "world" && !game?.user?.isGM) continue;
-          if (_clipboardHasStoredSetting(CLIPBOARD_IMAGE_MODULE_ID, key)) continue;
-          const legacyValue = _clipboardGetStoredSettingValue(CLIPBOARD_IMAGE_LEGACY_MODULE_ID, key);
-          if (legacyValue === void 0) continue;
-          await game.settings.set(CLIPBOARD_IMAGE_MODULE_ID, key, legacyValue);
-          migrated.push(key);
-        }
-        if (migrated.length) {
-          _clipboardLog("info", "Migrated legacy module settings to the new namespace.", {
-            legacyModuleId: CLIPBOARD_IMAGE_LEGACY_MODULE_ID,
-            moduleId: CLIPBOARD_IMAGE_MODULE_ID,
-            settings: migrated
-          });
-        }
-        return migrated;
-      }
-      module.exports = {
-        _clipboardMigrateLegacySettings
-      };
-    }
-  });
-
-  // src/storage/destination.js
-  var require_destination = __commonJS({
-    "src/storage/destination.js"(exports, module) {
-      var {
-        CLIPBOARD_IMAGE_MODULE_ID,
-        CLIPBOARD_IMAGE_DEFAULT_FOLDER,
-        CLIPBOARD_IMAGE_SOURCE_AUTO,
-        CLIPBOARD_IMAGE_SOURCE_DATA,
-        CLIPBOARD_IMAGE_SOURCE_S3,
-        CLIPBOARD_IMAGE_SOURCE_FORGE,
-        CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_SETTING,
-        CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_FLAT,
-        CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_CONTEXT_USER_MONTH,
-        CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CANVAS,
-        CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CHAT,
-        CLIPBOARD_IMAGE_UPLOAD_CONTEXT_DOCUMENT_ART,
-        CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF,
-        CLIPBOARD_IMAGE_UPLOAD_CONTEXT_AUDIO
-      } = require_constants();
-      function _clipboardUsingTheForge() {
-        return typeof ForgeVTT != "undefined" && ForgeVTT.usingTheForge;
-      }
-      function _clipboardGetStoredSource() {
-        return game.settings.get(CLIPBOARD_IMAGE_MODULE_ID, "image-location-source")?.trim() || CLIPBOARD_IMAGE_SOURCE_DATA;
-      }
-      function _clipboardResolveSource(source) {
-        if (!source || source === CLIPBOARD_IMAGE_SOURCE_AUTO) {
-          return _clipboardUsingTheForge() ? CLIPBOARD_IMAGE_SOURCE_FORGE : CLIPBOARD_IMAGE_SOURCE_DATA;
-        }
-        if (source === CLIPBOARD_IMAGE_SOURCE_FORGE && !_clipboardUsingTheForge()) {
-          return CLIPBOARD_IMAGE_SOURCE_DATA;
-        }
-        return source;
-      }
-      function _clipboardGetSourceLabel(source) {
-        switch (source) {
-          case CLIPBOARD_IMAGE_SOURCE_AUTO:
-            return "Automatic";
-          case CLIPBOARD_IMAGE_SOURCE_DATA:
-            return "User Data";
-          case CLIPBOARD_IMAGE_SOURCE_S3:
-            return "S3-Compatible Storage";
-          case CLIPBOARD_IMAGE_SOURCE_FORGE:
-            return "The Forge";
-          default:
-            return source;
-        }
-      }
-      function _clipboardGetSourceChoices(currentSource = _clipboardGetStoredSource()) {
-        const choices = {
-          [CLIPBOARD_IMAGE_SOURCE_AUTO]: `Automatic (${_clipboardGetSourceLabel(_clipboardResolveSource(CLIPBOARD_IMAGE_SOURCE_AUTO))})`,
-          [CLIPBOARD_IMAGE_SOURCE_DATA]: _clipboardGetSourceLabel(CLIPBOARD_IMAGE_SOURCE_DATA),
-          [CLIPBOARD_IMAGE_SOURCE_S3]: _clipboardGetSourceLabel(CLIPBOARD_IMAGE_SOURCE_S3)
-        };
-        if (_clipboardUsingTheForge()) {
-          choices[CLIPBOARD_IMAGE_SOURCE_FORGE] = _clipboardGetSourceLabel(CLIPBOARD_IMAGE_SOURCE_FORGE);
-        }
-        if (currentSource && !Object.hasOwn(choices, currentSource)) {
-          choices[currentSource] = `Custom (${currentSource})`;
-        }
-        return choices;
-      }
-      function _clipboardCanSelectSource(source) {
-        return source !== "public";
-      }
-      function _clipboardGetStoredBucket() {
-        return game.settings.get(CLIPBOARD_IMAGE_MODULE_ID, "image-location-bucket")?.trim() || "";
-      }
-      function _clipboardGetConfiguredS3Endpoint() {
-        const endpoint = game?.data?.files?.s3?.endpoint;
-        if (!endpoint) return "";
-        if (typeof endpoint === "string") return endpoint.trim();
-        if (typeof endpoint?.href === "string") return endpoint.href.trim();
-        if (typeof endpoint?.url === "string") return endpoint.url.trim();
-        return `${endpoint}`.trim();
-      }
-      function _clipboardGetTargetFolder() {
-        return game.settings.get(CLIPBOARD_IMAGE_MODULE_ID, "image-location")?.trim() || CLIPBOARD_IMAGE_DEFAULT_FOLDER;
-      }
-      function _clipboardGetUploadPathOrganizationSetting() {
-        return game.settings.get(CLIPBOARD_IMAGE_MODULE_ID, CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_SETTING)?.trim() || CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_FLAT;
-      }
-      function _clipboardGetUploadContextSegment(uploadContext) {
-        switch (uploadContext) {
-          case CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CHAT:
-            return CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CHAT;
-          case CLIPBOARD_IMAGE_UPLOAD_CONTEXT_DOCUMENT_ART:
-            return CLIPBOARD_IMAGE_UPLOAD_CONTEXT_DOCUMENT_ART;
-          case CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF:
-            return CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF;
-          case CLIPBOARD_IMAGE_UPLOAD_CONTEXT_AUDIO:
-            return CLIPBOARD_IMAGE_UPLOAD_CONTEXT_AUDIO;
-          case CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CANVAS:
-          default:
-            return CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CANVAS;
-        }
-      }
-      function _clipboardNormalizeUploadPathSegment(value, fallback = "") {
-        const normalized = String(value || "").trim().replaceAll("\\", "/").replace(/^\/+|\/+$/g, "").replace(/\/+/g, "/");
-        return normalized || fallback;
-      }
-      function _clipboardBuildOrganizedUploadTarget(baseTarget, {
-        organizationMode = _clipboardGetUploadPathOrganizationSetting(),
-        uploadContext = CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CANVAS,
-        userId = game?.user?.id || "user",
-        date = /* @__PURE__ */ new Date()
-      } = {}) {
-        const normalizedBaseTarget = _clipboardNormalizeUploadPathSegment(baseTarget, CLIPBOARD_IMAGE_DEFAULT_FOLDER);
-        if (organizationMode !== CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_CONTEXT_USER_MONTH) {
-          return normalizedBaseTarget;
-        }
-        const resolvedDate = date instanceof Date && !Number.isNaN(date.valueOf()) ? date : /* @__PURE__ */ new Date();
-        const monthSegment = `${resolvedDate.getFullYear()}-${String(resolvedDate.getMonth() + 1).padStart(2, "0")}`;
-        return [
-          normalizedBaseTarget,
-          _clipboardGetUploadContextSegment(uploadContext),
-          _clipboardNormalizeUploadPathSegment(userId, "user"),
-          monthSegment
-        ].join("/");
-      }
-      function _clipboardGetConfiguredUploadRoot(overrides = {}) {
-        const storedSource = overrides.storedSource ?? overrides.source ?? _clipboardGetStoredSource();
-        const resolvedSource = _clipboardResolveSource(storedSource);
-        const target = _clipboardNormalizeUploadPathSegment(
-          Object.hasOwn(overrides, "target") ? overrides.target?.trim() || CLIPBOARD_IMAGE_DEFAULT_FOLDER : _clipboardGetTargetFolder(),
-          CLIPBOARD_IMAGE_DEFAULT_FOLDER
-        );
-        const bucket = resolvedSource === CLIPBOARD_IMAGE_SOURCE_S3 ? Object.hasOwn(overrides, "bucket") ? overrides.bucket?.trim() || "" : _clipboardGetStoredBucket() : "";
-        return {
-          storedSource,
-          source: resolvedSource,
-          target,
-          bucket,
-          endpoint: resolvedSource === CLIPBOARD_IMAGE_SOURCE_S3 ? _clipboardGetConfiguredS3Endpoint() : ""
-        };
-      }
-      function _clipboardGetUploadDestination(overrides = {}) {
-        const configuredRoot = _clipboardGetConfiguredUploadRoot(overrides);
-        const target = _clipboardBuildOrganizedUploadTarget(configuredRoot.target, {
-          organizationMode: overrides.organizationMode ?? _clipboardGetUploadPathOrganizationSetting(),
-          uploadContext: overrides.uploadContext ?? CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CANVAS,
-          userId: overrides.userId ?? game?.user?.id ?? "user",
-          date: overrides.date
-        });
-        return {
-          storedSource: configuredRoot.storedSource,
-          source: configuredRoot.source,
-          target,
-          bucket: configuredRoot.bucket,
-          endpoint: configuredRoot.endpoint
-        };
-      }
-      function _clipboardGetFilePickerOptions(destination) {
-        const options = {};
-        if (destination.source === CLIPBOARD_IMAGE_SOURCE_S3 && destination.bucket) {
-          options.bucket = destination.bucket;
-        }
-        return options;
-      }
-      function _clipboardDescribeDestination(destination) {
-        if (destination.storedSource === CLIPBOARD_IMAGE_SOURCE_AUTO) {
-          return `${_clipboardGetSourceLabel(CLIPBOARD_IMAGE_SOURCE_AUTO)} (${_clipboardGetSourceLabel(destination.source)}) / ${destination.target}`;
-        }
-        if (destination.source === CLIPBOARD_IMAGE_SOURCE_S3) {
-          const bucket = destination.bucket || "(select a bucket)";
-          return `${_clipboardGetSourceLabel(destination.source)} / ${bucket} / ${destination.target}`;
-        }
-        return `${_clipboardGetSourceLabel(destination.source)} / ${destination.target}`;
-      }
-      module.exports = {
-        _clipboardUsingTheForge,
-        _clipboardGetStoredSource,
-        _clipboardResolveSource,
-        _clipboardGetSourceLabel,
-        _clipboardGetSourceChoices,
-        _clipboardCanSelectSource,
-        _clipboardGetStoredBucket,
-        _clipboardGetConfiguredS3Endpoint,
-        _clipboardGetTargetFolder,
-        _clipboardGetUploadPathOrganizationSetting,
-        _clipboardGetUploadContextSegment,
-        _clipboardNormalizeUploadPathSegment,
-        _clipboardBuildOrganizedUploadTarget,
-        _clipboardGetConfiguredUploadRoot,
-        _clipboardGetUploadDestination,
-        _clipboardGetFilePickerOptions,
-        _clipboardDescribeDestination
-      };
-    }
-  });
-
-  // src/storage/permissions.js
-  var require_permissions = __commonJS({
-    "src/storage/permissions.js"(exports, module) {
-      var { CLIPBOARD_IMAGE_SOURCE_S3 } = require_constants();
-      var {
-        _clipboardGetSourceLabel
-      } = require_destination();
-      var { _clipboardDescribeDestinationForLog } = require_diagnostics();
-      function _clipboardIsStoragePermissionError(error) {
-        const message = String(error?.message || error || "");
-        return /(permission|forbidden|access denied|not authorized|not permitted|unauthorized|accessdenied|eacces)/i.test(message);
-      }
-      function _clipboardGetCurrentUserRole() {
-        if (typeof game?.user?.role === "number") return game.user.role;
-        if (game?.user?.isGM) return CONST?.USER_ROLES?.GAMEMASTER ?? 4;
-        return CONST?.USER_ROLES?.PLAYER ?? 1;
-      }
-      function _clipboardGetCorePermissionRoles(permission) {
-        const permissions = game?.settings?.get?.("core", "permissions") || {};
-        const roles = permissions?.[permission];
-        return Array.isArray(roles) ? roles : [];
-      }
-      function _clipboardUserHasCorePermission(permission) {
-        if (game?.user?.isGM) return true;
-        return _clipboardGetCorePermissionRoles(permission).includes(_clipboardGetCurrentUserRole());
-      }
-      function _clipboardHasCoreFileUploadPermissions() {
-        return _clipboardUserHasCorePermission("FILES_BROWSE") && _clipboardUserHasCorePermission("FILES_UPLOAD");
-      }
-      function _clipboardBuildStoragePermissionDestinationLabel(destination) {
-        return destination.source === CLIPBOARD_IMAGE_SOURCE_S3 ? `the active ${_clipboardGetSourceLabel(destination.source)} destination${destination.bucket ? ` (${destination.bucket})` : ""}` : `the active ${_clipboardGetSourceLabel(destination.source)} destination`;
-      }
-      function _clipboardBuildStoragePermissionResolution(destination) {
-        const destinationLabel = _clipboardBuildStoragePermissionDestinationLabel(destination);
-        if (!_clipboardHasCoreFileUploadPermissions()) {
-          return `Have a GM open Game Settings -> Configure Permissions and enable Use File Browser plus Upload Files for this player's role. After that, verify ${destinationLabel} is writable for this player.`;
-        }
-        return `This user's role already has Use File Browser and Upload Files in Game Settings -> Configure Permissions. Verify backend write access for ${destinationLabel}, including any storage credentials, bucket policy, or filesystem permissions.`;
-      }
-      function _clipboardWrapStoragePermissionError(error, destination, phase) {
-        if (!_clipboardIsStoragePermissionError(error)) return error;
-        const wrappedError = new Error(`Foundry denied permission to ${phase} in the active storage destination.`);
-        wrappedError.cause = error;
-        wrappedError.clipboardSummary = `Foundry denied permission to ${phase} in the active storage destination.`;
-        wrappedError.clipboardResolution = _clipboardBuildStoragePermissionResolution(destination);
-        wrappedError.clipboardStoragePermission = true;
-        wrappedError.clipboardStoragePermissionPhase = phase;
-        wrappedError.clipboardDestination = _clipboardDescribeDestinationForLog(destination);
-        return wrappedError;
-      }
-      function _clipboardAssertUploadDestination(destination) {
-        if (destination.source === CLIPBOARD_IMAGE_SOURCE_S3 && !destination.bucket) {
-          const error = new Error("S3-compatible destinations require a bucket selection.");
-          error.clipboardSummary = "S3-compatible destinations require a bucket selection.";
-          error.clipboardResolution = "A GM can fix this in Foundry Paste Eater's world settings by choosing a bucket for the active S3-compatible destination.";
-          throw error;
-        }
-      }
-      module.exports = {
-        _clipboardIsStoragePermissionError,
-        _clipboardGetCurrentUserRole,
-        _clipboardGetCorePermissionRoles,
-        _clipboardUserHasCorePermission,
-        _clipboardHasCoreFileUploadPermissions,
-        _clipboardBuildStoragePermissionDestinationLabel,
-        _clipboardBuildStoragePermissionResolution,
-        _clipboardAssertUploadDestination,
-        _clipboardWrapStoragePermissionError
-      };
-    }
-  });
-
   // src/transfer-text.js
   var require_transfer_text = __commonJS({
     "src/transfer-text.js"(exports, module) {
@@ -1744,6 +1152,113 @@ var FoundryPasteEaterRuntime = (() => {
         }
       }
       module.exports = { limits, check, refuse, checkBatch, allowTransfer, checkOutput, checkDimensions, checkDuration, bounded };
+    }
+  });
+
+  // src/storage/preflight.js
+  var require_preflight = __commonJS({
+    "src/storage/preflight.js"(exports, module) {
+      var { bounded, check, checkDimensions, limits, refuse } = require_budgets();
+      function gifFrames(data) {
+        const table = (packed) => packed & 128 ? 6 << (packed & 7) : 0;
+        let offset = 13 + table(data[10]);
+        let frames = 0;
+        while (offset < data.length) {
+          const marker = data[offset++];
+          if (marker === 59) return frames;
+          if (marker === 33) offset++;
+          else if (marker === 44) {
+            frames++;
+            offset += 10 + table(data[offset + 8]);
+          } else break;
+          while (data[offset]) offset += data[offset] + 1;
+          offset++;
+        }
+        refuse("Cannot verify GIF frame count. Export the animation again.");
+      }
+      function rasterHeader(data, type) {
+        const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+        const u16 = (offset) => view.getUint16(offset, true);
+        if (type === "image/gif") return [u16(6), u16(8), gifFrames(data)];
+        if (type === "image/png" || type === "image/apng") {
+          let frames = 1;
+          for (let i = 8; i + 8 <= data.length; i += view.getUint32(i) + 12) {
+            const tag = view.getUint32(i + 4);
+            if (tag === 1229209940) break;
+            if (tag === 1633899596) frames = view.getUint32(i + 8);
+          }
+          return [view.getUint32(16), view.getUint32(20), frames];
+        }
+        if (type === "image/jpeg") {
+          for (let i = 2; i + 8 < data.length && data[i] === 255; ) {
+            const marker = data[++i];
+            if (marker === 255) continue;
+            if ([192, 193, 194, 195, 197, 198, 199, 201, 202, 203, 205, 206, 207].includes(marker)) {
+              return [view.getUint16(i + 6), view.getUint16(i + 4)];
+            }
+            i += 1 + view.getUint16(i + 1);
+          }
+        }
+        if (type === "image/webp") {
+          const tag = view.getUint32(12);
+          if (tag === 1448097824) return [u16(26) & 16383, u16(28) & 16383];
+          if (tag === 1448097868) return [1 + (u16(21) & 16383), 1 + (view.getUint32(21, true) >> 14 & 16383)];
+          if (tag === 1448097880) {
+            let frames = 0;
+            for (let i = 12; i + 8 <= data.length; ) {
+              if (view.getUint32(i) === 1095650630) frames++;
+              const size = view.getUint32(i + 4, true);
+              i += 8 + size + (size & 1);
+            }
+            return [1 + (view.getUint32(24, true) & 16777215), 1 + (view.getUint32(26, true) >>> 8), data[20] & 2 ? frames : 1];
+          }
+        }
+        if (type === "image/bmp") return [view.getInt32(18, true), Math.abs(view.getInt32(22, true))];
+        if (type === "image/x-icon") return [256, 256, u16(4)];
+        if (type === "image/tiff" && data.length >= 12) {
+          const le = data[0] === 73;
+          const directory = view.getUint32(4, le);
+          const count = view.getUint16(directory, le);
+          const size = [0, 0];
+          for (let i = 0; i < count; i++) {
+            const entry = directory + 2 + 12 * i;
+            const tag = view.getUint16(entry, le);
+            if (tag !== 256 && tag !== 257) continue;
+            size[tag - 256] = view.getUint16(entry + 2, le) === 3 ? view.getUint16(entry + 8, le) : view.getUint32(entry + 8, le);
+          }
+          if (!view.getUint32(directory + 2 + 12 * count, le)) return size;
+        }
+        if (type === "image/avif") {
+          const prefix = new TextDecoder("latin1").decode(data.subarray(0, 65536));
+          const offset = prefix.indexOf("ispe");
+          if (offset >= 0 && !prefix.slice(0, 64).includes("avis")) {
+            return [view.getUint32(offset + 8), view.getUint32(offset + 12)];
+          }
+        }
+        refuse("Cannot verify image dimensions or animation. Export a PNG or JPEG.");
+      }
+      async function preflightImage(blob, type, prefix, readBytes) {
+        const length = type === "image/gif" || type === "image/webp" ? blob.size : Math.min(blob.size, 1024 * 1024);
+        check(length, limits().memory, "working memory bytes");
+        const bytes = length > prefix.length ? await readBytes(blob.slice(0, length)) : prefix;
+        const [width, height, frames] = rasterHeader(bytes, type);
+        checkDimensions(width, height, frames);
+      }
+      async function checkPdfPages(blob, readBytes) {
+        const { pages, memory } = limits();
+        if (!pages) return;
+        check(blob.size, memory, "working memory bytes");
+        const parser = globalThis.pdfjsLib || globalThis.PDFJS;
+        if (!parser?.getDocument) refuse("Cannot verify the page limit without a PDF reader. Ask the GM for help.");
+        const task = parser.getDocument({ data: await readBytes(blob), isEvalSupported: false, disableAutoFetch: true });
+        try {
+          const doc = await bounded(() => task.promise);
+          check(doc.numPages, pages, "PDF pages");
+        } finally {
+          await task.destroy();
+        }
+      }
+      module.exports = { preflightImage, checkPdfPages, rasterHeader };
     }
   });
 
@@ -2540,113 +2055,6 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
-  // src/storage/preflight.js
-  var require_preflight = __commonJS({
-    "src/storage/preflight.js"(exports, module) {
-      var { bounded, check, checkDimensions, limits, refuse } = require_budgets();
-      function gifFrames(data) {
-        const table = (packed) => packed & 128 ? 6 << (packed & 7) : 0;
-        let offset = 13 + table(data[10]);
-        let frames = 0;
-        while (offset < data.length) {
-          const marker = data[offset++];
-          if (marker === 59) return frames;
-          if (marker === 33) offset++;
-          else if (marker === 44) {
-            frames++;
-            offset += 10 + table(data[offset + 8]);
-          } else break;
-          while (data[offset]) offset += data[offset] + 1;
-          offset++;
-        }
-        refuse("Cannot verify GIF frame count. Export the animation again.");
-      }
-      function rasterHeader(data, type) {
-        const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
-        const u16 = (offset) => view.getUint16(offset, true);
-        if (type === "image/gif") return [u16(6), u16(8), gifFrames(data)];
-        if (type === "image/png" || type === "image/apng") {
-          let frames = 1;
-          for (let i = 8; i + 8 <= data.length; i += view.getUint32(i) + 12) {
-            const tag = view.getUint32(i + 4);
-            if (tag === 1229209940) break;
-            if (tag === 1633899596) frames = view.getUint32(i + 8);
-          }
-          return [view.getUint32(16), view.getUint32(20), frames];
-        }
-        if (type === "image/jpeg") {
-          for (let i = 2; i + 8 < data.length && data[i] === 255; ) {
-            const marker = data[++i];
-            if (marker === 255) continue;
-            if ([192, 193, 194, 195, 197, 198, 199, 201, 202, 203, 205, 206, 207].includes(marker)) {
-              return [view.getUint16(i + 6), view.getUint16(i + 4)];
-            }
-            i += 1 + view.getUint16(i + 1);
-          }
-        }
-        if (type === "image/webp") {
-          const tag = view.getUint32(12);
-          if (tag === 1448097824) return [u16(26) & 16383, u16(28) & 16383];
-          if (tag === 1448097868) return [1 + (u16(21) & 16383), 1 + (view.getUint32(21, true) >> 14 & 16383)];
-          if (tag === 1448097880) {
-            let frames = 0;
-            for (let i = 12; i + 8 <= data.length; ) {
-              if (view.getUint32(i) === 1095650630) frames++;
-              const size = view.getUint32(i + 4, true);
-              i += 8 + size + (size & 1);
-            }
-            return [1 + (view.getUint32(24, true) & 16777215), 1 + (view.getUint32(26, true) >>> 8), data[20] & 2 ? frames : 1];
-          }
-        }
-        if (type === "image/bmp") return [view.getInt32(18, true), Math.abs(view.getInt32(22, true))];
-        if (type === "image/x-icon") return [256, 256, u16(4)];
-        if (type === "image/tiff" && data.length >= 12) {
-          const le = data[0] === 73;
-          const directory = view.getUint32(4, le);
-          const count = view.getUint16(directory, le);
-          const size = [0, 0];
-          for (let i = 0; i < count; i++) {
-            const entry = directory + 2 + 12 * i;
-            const tag = view.getUint16(entry, le);
-            if (tag !== 256 && tag !== 257) continue;
-            size[tag - 256] = view.getUint16(entry + 2, le) === 3 ? view.getUint16(entry + 8, le) : view.getUint32(entry + 8, le);
-          }
-          if (!view.getUint32(directory + 2 + 12 * count, le)) return size;
-        }
-        if (type === "image/avif") {
-          const prefix = new TextDecoder("latin1").decode(data.subarray(0, 65536));
-          const offset = prefix.indexOf("ispe");
-          if (offset >= 0 && !prefix.slice(0, 64).includes("avis")) {
-            return [view.getUint32(offset + 8), view.getUint32(offset + 12)];
-          }
-        }
-        refuse("Cannot verify image dimensions or animation. Export a PNG or JPEG.");
-      }
-      async function preflightImage(blob, type, prefix, readBytes) {
-        const length = type === "image/gif" || type === "image/webp" ? blob.size : Math.min(blob.size, 1024 * 1024);
-        check(length, limits().memory, "working memory bytes");
-        const bytes = length > prefix.length ? await readBytes(blob.slice(0, length)) : prefix;
-        const [width, height, frames] = rasterHeader(bytes, type);
-        checkDimensions(width, height, frames);
-      }
-      async function checkPdfPages(blob, readBytes) {
-        const { pages, memory } = limits();
-        if (!pages) return;
-        check(blob.size, memory, "working memory bytes");
-        const parser = globalThis.pdfjsLib || globalThis.PDFJS;
-        if (!parser?.getDocument) refuse("Cannot verify the page limit without a PDF reader. Ask the GM for help.");
-        const task = parser.getDocument({ data: await readBytes(blob), isEvalSupported: false, disableAutoFetch: true });
-        try {
-          const doc = await bounded(() => task.promise);
-          check(doc.numPages, pages, "PDF pages");
-        } finally {
-          await task.destroy();
-        }
-      }
-      module.exports = { preflightImage, checkPdfPages, rasterHeader };
-    }
-  });
-
   // src/storage/textures.js
   var require_textures = __commonJS({
     "src/storage/textures.js"(exports, module) {
@@ -2750,6 +2158,269 @@ var FoundryPasteEaterRuntime = (() => {
         }
       }
       module.exports = { compatibleFormat, checkFormat, textureExtension };
+    }
+  });
+
+  // src/storage/destination.js
+  var require_destination = __commonJS({
+    "src/storage/destination.js"(exports, module) {
+      var {
+        CLIPBOARD_IMAGE_MODULE_ID,
+        CLIPBOARD_IMAGE_DEFAULT_FOLDER,
+        CLIPBOARD_IMAGE_SOURCE_AUTO,
+        CLIPBOARD_IMAGE_SOURCE_DATA,
+        CLIPBOARD_IMAGE_SOURCE_S3,
+        CLIPBOARD_IMAGE_SOURCE_FORGE,
+        CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_SETTING,
+        CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_FLAT,
+        CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_CONTEXT_USER_MONTH,
+        CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CANVAS,
+        CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CHAT,
+        CLIPBOARD_IMAGE_UPLOAD_CONTEXT_DOCUMENT_ART,
+        CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF,
+        CLIPBOARD_IMAGE_UPLOAD_CONTEXT_AUDIO
+      } = require_constants();
+      function _clipboardUsingTheForge() {
+        return typeof ForgeVTT != "undefined" && ForgeVTT.usingTheForge;
+      }
+      function _clipboardGetStoredSource() {
+        return game.settings.get(CLIPBOARD_IMAGE_MODULE_ID, "image-location-source")?.trim() || CLIPBOARD_IMAGE_SOURCE_DATA;
+      }
+      function _clipboardResolveSource(source) {
+        if (!source || source === CLIPBOARD_IMAGE_SOURCE_AUTO) {
+          return _clipboardUsingTheForge() ? CLIPBOARD_IMAGE_SOURCE_FORGE : CLIPBOARD_IMAGE_SOURCE_DATA;
+        }
+        if (source === CLIPBOARD_IMAGE_SOURCE_FORGE && !_clipboardUsingTheForge()) {
+          return CLIPBOARD_IMAGE_SOURCE_DATA;
+        }
+        return source;
+      }
+      function _clipboardGetSourceLabel(source) {
+        switch (source) {
+          case CLIPBOARD_IMAGE_SOURCE_AUTO:
+            return "Automatic";
+          case CLIPBOARD_IMAGE_SOURCE_DATA:
+            return "User Data";
+          case CLIPBOARD_IMAGE_SOURCE_S3:
+            return "S3-Compatible Storage";
+          case CLIPBOARD_IMAGE_SOURCE_FORGE:
+            return "The Forge";
+          default:
+            return source;
+        }
+      }
+      function _clipboardGetSourceChoices(currentSource = _clipboardGetStoredSource()) {
+        const choices = {
+          [CLIPBOARD_IMAGE_SOURCE_AUTO]: `Automatic (${_clipboardGetSourceLabel(_clipboardResolveSource(CLIPBOARD_IMAGE_SOURCE_AUTO))})`,
+          [CLIPBOARD_IMAGE_SOURCE_DATA]: _clipboardGetSourceLabel(CLIPBOARD_IMAGE_SOURCE_DATA),
+          [CLIPBOARD_IMAGE_SOURCE_S3]: _clipboardGetSourceLabel(CLIPBOARD_IMAGE_SOURCE_S3)
+        };
+        if (_clipboardUsingTheForge()) {
+          choices[CLIPBOARD_IMAGE_SOURCE_FORGE] = _clipboardGetSourceLabel(CLIPBOARD_IMAGE_SOURCE_FORGE);
+        }
+        if (currentSource && !Object.hasOwn(choices, currentSource)) {
+          choices[currentSource] = `Custom (${currentSource})`;
+        }
+        return choices;
+      }
+      function _clipboardCanSelectSource(source) {
+        return source !== "public";
+      }
+      function _clipboardGetStoredBucket() {
+        return game.settings.get(CLIPBOARD_IMAGE_MODULE_ID, "image-location-bucket")?.trim() || "";
+      }
+      function _clipboardGetConfiguredS3Endpoint() {
+        const endpoint = game?.data?.files?.s3?.endpoint;
+        if (!endpoint) return "";
+        if (typeof endpoint === "string") return endpoint.trim();
+        if (typeof endpoint?.href === "string") return endpoint.href.trim();
+        if (typeof endpoint?.url === "string") return endpoint.url.trim();
+        return `${endpoint}`.trim();
+      }
+      function _clipboardGetTargetFolder() {
+        return game.settings.get(CLIPBOARD_IMAGE_MODULE_ID, "image-location")?.trim() || CLIPBOARD_IMAGE_DEFAULT_FOLDER;
+      }
+      function _clipboardGetUploadPathOrganizationSetting() {
+        return game.settings.get(CLIPBOARD_IMAGE_MODULE_ID, CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_SETTING)?.trim() || CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_FLAT;
+      }
+      function _clipboardGetUploadContextSegment(uploadContext) {
+        switch (uploadContext) {
+          case CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CHAT:
+            return CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CHAT;
+          case CLIPBOARD_IMAGE_UPLOAD_CONTEXT_DOCUMENT_ART:
+            return CLIPBOARD_IMAGE_UPLOAD_CONTEXT_DOCUMENT_ART;
+          case CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF:
+            return CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF;
+          case CLIPBOARD_IMAGE_UPLOAD_CONTEXT_AUDIO:
+            return CLIPBOARD_IMAGE_UPLOAD_CONTEXT_AUDIO;
+          case CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CANVAS:
+          default:
+            return CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CANVAS;
+        }
+      }
+      function _clipboardNormalizeUploadPathSegment(value, fallback = "") {
+        const normalized = String(value || "").trim().replaceAll("\\", "/").replace(/^\/+|\/+$/g, "").replace(/\/+/g, "/");
+        return normalized || fallback;
+      }
+      function _clipboardBuildOrganizedUploadTarget(baseTarget, {
+        organizationMode = _clipboardGetUploadPathOrganizationSetting(),
+        uploadContext = CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CANVAS,
+        userId = game?.user?.id || "user",
+        date = /* @__PURE__ */ new Date()
+      } = {}) {
+        const normalizedBaseTarget = _clipboardNormalizeUploadPathSegment(baseTarget, CLIPBOARD_IMAGE_DEFAULT_FOLDER);
+        if (organizationMode !== CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_CONTEXT_USER_MONTH) {
+          return normalizedBaseTarget;
+        }
+        const resolvedDate = date instanceof Date && !Number.isNaN(date.valueOf()) ? date : /* @__PURE__ */ new Date();
+        const monthSegment = `${resolvedDate.getFullYear()}-${String(resolvedDate.getMonth() + 1).padStart(2, "0")}`;
+        return [
+          normalizedBaseTarget,
+          _clipboardGetUploadContextSegment(uploadContext),
+          _clipboardNormalizeUploadPathSegment(userId, "user"),
+          monthSegment
+        ].join("/");
+      }
+      function _clipboardGetConfiguredUploadRoot(overrides = {}) {
+        const storedSource = overrides.storedSource ?? overrides.source ?? _clipboardGetStoredSource();
+        const resolvedSource = _clipboardResolveSource(storedSource);
+        const target = _clipboardNormalizeUploadPathSegment(
+          Object.hasOwn(overrides, "target") ? overrides.target?.trim() || CLIPBOARD_IMAGE_DEFAULT_FOLDER : _clipboardGetTargetFolder(),
+          CLIPBOARD_IMAGE_DEFAULT_FOLDER
+        );
+        const bucket = resolvedSource === CLIPBOARD_IMAGE_SOURCE_S3 ? Object.hasOwn(overrides, "bucket") ? overrides.bucket?.trim() || "" : _clipboardGetStoredBucket() : "";
+        return {
+          storedSource,
+          source: resolvedSource,
+          target,
+          bucket,
+          endpoint: resolvedSource === CLIPBOARD_IMAGE_SOURCE_S3 ? _clipboardGetConfiguredS3Endpoint() : ""
+        };
+      }
+      function _clipboardGetUploadDestination(overrides = {}) {
+        const configuredRoot = _clipboardGetConfiguredUploadRoot(overrides);
+        const target = _clipboardBuildOrganizedUploadTarget(configuredRoot.target, {
+          organizationMode: overrides.organizationMode ?? _clipboardGetUploadPathOrganizationSetting(),
+          uploadContext: overrides.uploadContext ?? CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CANVAS,
+          userId: overrides.userId ?? game?.user?.id ?? "user",
+          date: overrides.date
+        });
+        return {
+          storedSource: configuredRoot.storedSource,
+          source: configuredRoot.source,
+          target,
+          bucket: configuredRoot.bucket,
+          endpoint: configuredRoot.endpoint
+        };
+      }
+      function _clipboardGetFilePickerOptions(destination) {
+        const options = {};
+        if (destination.source === CLIPBOARD_IMAGE_SOURCE_S3 && destination.bucket) {
+          options.bucket = destination.bucket;
+        }
+        return options;
+      }
+      function _clipboardDescribeDestination(destination) {
+        if (destination.storedSource === CLIPBOARD_IMAGE_SOURCE_AUTO) {
+          return `${_clipboardGetSourceLabel(CLIPBOARD_IMAGE_SOURCE_AUTO)} (${_clipboardGetSourceLabel(destination.source)}) / ${destination.target}`;
+        }
+        if (destination.source === CLIPBOARD_IMAGE_SOURCE_S3) {
+          const bucket = destination.bucket || "(select a bucket)";
+          return `${_clipboardGetSourceLabel(destination.source)} / ${bucket} / ${destination.target}`;
+        }
+        return `${_clipboardGetSourceLabel(destination.source)} / ${destination.target}`;
+      }
+      module.exports = {
+        _clipboardUsingTheForge,
+        _clipboardGetStoredSource,
+        _clipboardResolveSource,
+        _clipboardGetSourceLabel,
+        _clipboardGetSourceChoices,
+        _clipboardCanSelectSource,
+        _clipboardGetStoredBucket,
+        _clipboardGetConfiguredS3Endpoint,
+        _clipboardGetTargetFolder,
+        _clipboardGetUploadPathOrganizationSetting,
+        _clipboardGetUploadContextSegment,
+        _clipboardNormalizeUploadPathSegment,
+        _clipboardBuildOrganizedUploadTarget,
+        _clipboardGetConfiguredUploadRoot,
+        _clipboardGetUploadDestination,
+        _clipboardGetFilePickerOptions,
+        _clipboardDescribeDestination
+      };
+    }
+  });
+
+  // src/storage/permissions.js
+  var require_permissions = __commonJS({
+    "src/storage/permissions.js"(exports, module) {
+      var { CLIPBOARD_IMAGE_SOURCE_S3 } = require_constants();
+      var {
+        _clipboardGetSourceLabel
+      } = require_destination();
+      var { _clipboardDescribeDestinationForLog } = require_diagnostics();
+      function _clipboardIsStoragePermissionError(error) {
+        const message = String(error?.message || error || "");
+        return /(permission|forbidden|access denied|not authorized|not permitted|unauthorized|accessdenied|eacces)/i.test(message);
+      }
+      function _clipboardGetCurrentUserRole() {
+        if (typeof game?.user?.role === "number") return game.user.role;
+        if (game?.user?.isGM) return CONST?.USER_ROLES?.GAMEMASTER ?? 4;
+        return CONST?.USER_ROLES?.PLAYER ?? 1;
+      }
+      function _clipboardGetCorePermissionRoles(permission) {
+        const permissions = game?.settings?.get?.("core", "permissions") || {};
+        const roles = permissions?.[permission];
+        return Array.isArray(roles) ? roles : [];
+      }
+      function _clipboardUserHasCorePermission(permission) {
+        if (game?.user?.isGM) return true;
+        return _clipboardGetCorePermissionRoles(permission).includes(_clipboardGetCurrentUserRole());
+      }
+      function _clipboardHasCoreFileUploadPermissions() {
+        return _clipboardUserHasCorePermission("FILES_BROWSE") && _clipboardUserHasCorePermission("FILES_UPLOAD");
+      }
+      function _clipboardBuildStoragePermissionDestinationLabel(destination) {
+        return destination.source === CLIPBOARD_IMAGE_SOURCE_S3 ? `the active ${_clipboardGetSourceLabel(destination.source)} destination${destination.bucket ? ` (${destination.bucket})` : ""}` : `the active ${_clipboardGetSourceLabel(destination.source)} destination`;
+      }
+      function _clipboardBuildStoragePermissionResolution(destination) {
+        const destinationLabel = _clipboardBuildStoragePermissionDestinationLabel(destination);
+        if (!_clipboardHasCoreFileUploadPermissions()) {
+          return `Have a GM open Game Settings -> Configure Permissions and enable Use File Browser plus Upload Files for this player's role. After that, verify ${destinationLabel} is writable for this player.`;
+        }
+        return `This user's role already has Use File Browser and Upload Files in Game Settings -> Configure Permissions. Verify backend write access for ${destinationLabel}, including any storage credentials, bucket policy, or filesystem permissions.`;
+      }
+      function _clipboardWrapStoragePermissionError(error, destination, phase) {
+        if (!_clipboardIsStoragePermissionError(error)) return error;
+        const wrappedError = new Error(`Foundry denied permission to ${phase} in the active storage destination.`);
+        wrappedError.cause = error;
+        wrappedError.clipboardSummary = `Foundry denied permission to ${phase} in the active storage destination.`;
+        wrappedError.clipboardResolution = _clipboardBuildStoragePermissionResolution(destination);
+        wrappedError.clipboardStoragePermission = true;
+        wrappedError.clipboardStoragePermissionPhase = phase;
+        wrappedError.clipboardDestination = _clipboardDescribeDestinationForLog(destination);
+        return wrappedError;
+      }
+      function _clipboardAssertUploadDestination(destination) {
+        if (destination.source === CLIPBOARD_IMAGE_SOURCE_S3 && !destination.bucket) {
+          const error = new Error("S3-compatible destinations require a bucket selection.");
+          error.clipboardSummary = "S3-compatible destinations require a bucket selection.";
+          error.clipboardResolution = "A GM can fix this in Foundry Paste Eater's world settings by choosing a bucket for the active S3-compatible destination.";
+          throw error;
+        }
+      }
+      module.exports = {
+        _clipboardIsStoragePermissionError,
+        _clipboardGetCurrentUserRole,
+        _clipboardGetCorePermissionRoles,
+        _clipboardUserHasCorePermission,
+        _clipboardHasCoreFileUploadPermissions,
+        _clipboardBuildStoragePermissionDestinationLabel,
+        _clipboardBuildStoragePermissionResolution,
+        _clipboardAssertUploadDestination,
+        _clipboardWrapStoragePermissionError
+      };
     }
   });
 
@@ -2976,7 +2647,627 @@ var FoundryPasteEaterRuntime = (() => {
         const typed = canonicalType(file.type) ? file : new File([file], file.name, { type });
         return rememberVerified(typed);
       }
-      module.exports = { validateDownload, acceptsType, rememberVerified, verifyLocalFile, rejectedAttachment, readBytes };
+      module.exports = { canonicalType, validateDownload, acceptsType, rememberVerified, verifyLocalFile, rejectedAttachment, readBytes };
+    }
+  });
+
+  // src/settings/upload-rules.js
+  var require_upload_rules = __commonJS({
+    "src/settings/upload-rules.js"(exports, module) {
+      var { _clipboardGetSetting } = require_schema();
+      var { limits, refuse } = require_budgets();
+      var selectors = ["field", "format", "mime", "family", "destination", "role", "user"];
+      var maxima = ["source", "output", "pixels", "edge", "maxScale"];
+      var minima = ["minWidth", "minHeight", "minGrid", "quality"];
+      var sets = ["destinations", "codecs"];
+      var flags = ["stripMetadata", "lossless", "pixelArt", "keepOriginal"];
+      var actions = ["retain", "optimize", "review", "deny"];
+      var directions = ["none", "down", "up", "both"];
+      var roles = ["PLAYER", "TRUSTED", "ASSISTANT", "GAMEMASTER"];
+      var sources = ["data", "s3", "forgevtt"];
+      var fields = ["avatar", "portrait", "token", "icon", "card", "map", "handout", "tile", "art", "chat", "picker", "adapter", "audio", "pdf", "preview", "editor"];
+      var families = ["image", "video", "audio", "pdf", "texture", "font", "text", "graphics"];
+      var quality = (n) => Number.isFinite(n) && n > 0 && n <= 1;
+      var simple = (s) => typeof s === "string" && /^[\w.+-]{1,80}$/.test(s);
+      var object = (value) => value && typeof value === "object" && !Array.isArray(value);
+      function valid(key, value, host) {
+        if (key === "mode") return (host ? ["deny"] : actions).includes(value);
+        if (key === "scale") return directions.includes(value);
+        if (key === "quality") return quality(value);
+        if (key === "maxScale") return Number.isFinite(value) && value >= 1 && value <= 8;
+        if (maxima.includes(key) || minima.includes(key)) return Number.isSafeInteger(value) && value > 0;
+        if (flags.includes(key)) return typeof value === "boolean";
+        if (sets.includes(key)) return Array.isArray(value) && value.length && value.length <= 32 && value.every((v) => key === "codecs" ? simple(v) && v === v.toLowerCase() : sources.includes(v));
+        if (host) return false;
+        if (key === "field") return fields.includes(value);
+        if (key === "family") return families.includes(value);
+        if (key === "destination") return sources.includes(value);
+        if (key === "role") return roles.includes(value);
+        if (key === "user") return simple(value);
+        if (key === "format") return simple(value) && value === value.toLowerCase();
+        if (key === "mime") return typeof value === "string" && /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(value);
+        if (key === "qualities") return Array.isArray(value) && value.length && value.length <= 4 && value.every(quality);
+        if (key === "attribution") return typeof value === "string" && /^[^<>\p{Cc}]{1,180}$/u.test(value);
+        return false;
+      }
+      function parseProfile(raw = _clipboardGetSetting("upload-rules") || "{}") {
+        let profile;
+        try {
+          profile = JSON.parse(raw);
+        } catch {
+        }
+        if (!object(profile) || Object.keys(profile).some((k) => !["rules", "host"].includes(k))) {
+          refuse("Use an upload profile with rules and optional host limits.");
+        }
+        const { rules = [], host = {} } = profile;
+        if (!Array.isArray(rules) || rules.length > 64 || !object(host)) refuse("Use up to 64 rules and one host limits object.");
+        for (const [i, row] of [host, ...rules].entries()) {
+          if (!object(row) || Object.entries(row).some(([k, v]) => !valid(k, v, i === 0))) {
+            refuse("Check " + (i ? "upload rule " + i : "host limits") + " for unknown fields or invalid values.");
+          }
+        }
+        for (const rule of rules) {
+          if (rule.format === "jpg") rule.format = "jpeg";
+          if (rule.mime) rule.mime = require_media_response().canonicalType(rule.mime) || rule.mime;
+        }
+        return { rules, host };
+      }
+      function specificity(row) {
+        return (row.field ? 32 : 0) + (row.format || row.mime ? 16 : 0) + (row.family ? 8 : 0) + (row.user ? 4 : 0) + (row.role ? 2 : 0) + (row.destination ? 1 : 0);
+      }
+      function intersect(a, b) {
+        const values = a ? a.filter((value) => b.includes(value)) : [...b];
+        if (!values.length) refuse("Upload rules have no permitted format or destination in common.");
+        return values;
+      }
+      function fieldMode(matches, field) {
+        let best;
+        for (const { row, index } of matches) {
+          if (!row.mode || row.mode === "deny" || row.field && row.field !== field) continue;
+          const rank = specificity(row);
+          if (best && best.rank === rank && best.mode !== row.mode) {
+            refuse("Ambiguous upload rules " + best.index + " and " + index + ". Add a more precise selector.");
+          }
+          if (!best || rank > best.rank) best = { mode: row.mode, rank, index };
+        }
+        return best;
+      }
+      function sharedMode(matches, { field, also }) {
+        const first = fieldMode(matches, field);
+        if (!also || also === field) return first;
+        const second = fieldMode(matches, also);
+        if (!first || second?.mode === "review") return second;
+        if (!second || first.mode === "review") return first;
+        if (first.rank === second.rank && first.mode !== second.mode) return { mode: "review", index: null };
+        return first.rank >= second.rank ? first : second;
+      }
+      function effectiveRule({ rules, host }, context, caps = limits()) {
+        const result = {
+          mode: "retain",
+          source: caps.source,
+          output: Math.min(caps.output, caps.stored),
+          edge: caps.edge,
+          pixels: caps.pixels
+        };
+        const matches = rules.map((row, i) => ({ row, index: i + 1 })).filter(({ row }) => selectors.every((key) => row[key] === void 0 || row[key] === context[key] || key === "field" && row[key] === context.also || key === "format" && row[key] === context.originalFormat || key === "mime" && row[key] === context.originalMime));
+        const mode = sharedMode(matches, context);
+        if (mode) result.mode = mode.mode;
+        const winners = {};
+        let deny = false;
+        let directionsMask = 3;
+        for (const { row, index } of [{ row: host, index: 0 }, ...matches]) {
+          deny ||= row.mode === "deny";
+          for (const key of maxima) if (row[key] != null) result[key] = Math.min(result[key] ?? Infinity, row[key]);
+          for (const key of minima) if (row[key] != null) result[key] = Math.max(result[key] || 0, row[key]);
+          for (const key of sets) if (row[key]) result[key] = intersect(result[key], row[key]);
+          for (const key of flags) if (row[key]) result[key] = true;
+          if (row.scale) directionsMask &= directions.indexOf(row.scale);
+          for (const key of ["qualities", "attribution"]) {
+            if (row[key] === void 0) continue;
+            const rank = specificity(row);
+            if (winners[key]?.rank === rank && JSON.stringify(row[key]) !== JSON.stringify(result[key])) {
+              refuse("Ambiguous upload rules " + winners[key].index + " and " + index + ". Add a more precise selector.");
+            }
+            if (!winners[key] || rank > winners[key].rank) {
+              winners[key] = { rank, index };
+              result[key] = row[key];
+            }
+          }
+        }
+        if (Math.max(result.minWidth || 1, result.minHeight || 1) > result.edge || (result.minWidth || 1) * (result.minHeight || 1) > result.pixels || result.keepOriginal && (result.stripMetadata || result.attribution) || (result.lossless || result.pixelArt || result.attribution) && result.codecs && !result.codecs.includes("png") && result.mode === "optimize") {
+          refuse("Upload bounds conflict. Check image dimensions, permitted formats and original retention.");
+        }
+        if (host.scale || matches.some(({ row }) => row.scale)) result.scale = directions[directionsMask];
+        if (deny || context.destination && result.destinations && !result.destinations.includes(context.destination)) result.mode = "deny";
+        return { rule: result, matches: matches.map((m) => m.index), winner: result.mode === "deny" ? "Hard restriction" : mode?.index ? "Rule " + mode.index : mode ? "Shared fields" : "Original file", enforcement: "Module checks only" };
+      }
+      function validateProfile(raw) {
+        const profile = parseProfile(raw);
+        const contexts = /* @__PURE__ */ new Map([["", {}]]);
+        const caps = limits();
+        for (const row of profile.rules) {
+          for (const existing of [...contexts.values()]) {
+            if (selectors.some((key) => row[key] && existing[key] && row[key] !== existing[key])) continue;
+            const combined = {};
+            for (const key of selectors) if (row[key] || existing[key]) combined[key] = row[key] || existing[key];
+            contexts.set(JSON.stringify(combined), combined);
+            if (contexts.size > 1024) refuse("Simplify overlapping upload rules.");
+          }
+        }
+        for (const context of contexts.values()) effectiveRule(profile, context, caps);
+        return profile;
+      }
+      module.exports = { parseProfile, validateProfile, effectiveRule, fields, roles, sources, families };
+    }
+  });
+
+  // src/settings/recommended-defaults.js
+  var require_recommended_defaults = __commonJS({
+    "src/settings/recommended-defaults.js"(exports, module) {
+      var {
+        CLIPBOARD_IMAGE_MODULE_ID,
+        CLIPBOARD_IMAGE_TITLE,
+        CLIPBOARD_IMAGE_FORM_APPLICATION
+      } = require_constants();
+      var {
+        _clipboardGetShippedDefaultSettings,
+        _clipboardDescribeSettingValue,
+        _clipboardGetRegisteredSettingConfig,
+        _clipboardGetSetting
+      } = require_schema();
+      function _clipboardGetSettingsThatDifferFromDefaults({ scope = "world", config = true } = {}) {
+        const defaults = _clipboardGetShippedDefaultSettings({ scope, config });
+        return Object.entries(defaults).reduce((differences, [key, defaultValue]) => {
+          const currentValue = _clipboardGetSetting(key);
+          if (currentValue === defaultValue) return differences;
+          differences.push({
+            key,
+            currentValue,
+            defaultValue,
+            displayName: _clipboardGetRegisteredSettingConfig(CLIPBOARD_IMAGE_MODULE_ID, key)?.name || key
+          });
+          return differences;
+        }, []).sort((left, right) => left.displayName.localeCompare(right.displayName));
+      }
+      function _clipboardCreateDialogButtonLabel(iconClassName, label) {
+        const safeLabel = foundry.utils.escapeHTML(label || "");
+        const safeIconClassName = foundry.utils.escapeHTML(iconClassName || "");
+        return safeIconClassName ? `<i class="${safeIconClassName}"></i> ${safeLabel}` : safeLabel;
+      }
+      async function _clipboardApplyShippedDefaults({ scope = "world", config = true } = {}) {
+        const differences = _clipboardGetSettingsThatDifferFromDefaults({ scope, config });
+        for (const difference of differences) {
+          await game.settings.set(CLIPBOARD_IMAGE_MODULE_ID, difference.key, difference.defaultValue);
+        }
+        return differences.map((difference) => difference.key);
+      }
+      var FoundryPasteEaterRecommendedDefaultsConfig = class extends CLIPBOARD_IMAGE_FORM_APPLICATION {
+        async render(force, options) {
+          const differences = _clipboardGetSettingsThatDifferFromDefaults();
+          const summary = differences.length ? `<p>This world differs from the current ${CLIPBOARD_IMAGE_TITLE} recommended behavior defaults in <strong>${differences.length}</strong> configurable world setting${differences.length === 1 ? "" : "s"}.</p>` : `<p>This world already matches the current ${CLIPBOARD_IMAGE_TITLE} configurable behavior defaults.</p>`;
+          const details = differences.length ? `<ul>${differences.map((difference) => `<li><strong>${foundry.utils.escapeHTML(difference.displayName)}</strong>: ${foundry.utils.escapeHTML(_clipboardDescribeSettingValue(difference.key, difference.currentValue))} -> ${foundry.utils.escapeHTML(_clipboardDescribeSettingValue(difference.key, difference.defaultValue))}</li>`).join("")}</ul>` : "";
+          const scopeNote = "<p>Only configurable world behavior settings are changed here. The upload destination and client settings stay untouched.</p>";
+          const dialog = new globalThis.Dialog({
+            title: `${CLIPBOARD_IMAGE_TITLE}: Apply Recommended Defaults`,
+            content: `${summary}${scopeNote}${details}`,
+            buttons: differences.length ? {
+              apply: {
+                label: _clipboardCreateDialogButtonLabel(
+                  "fa-solid fa-wand-magic-sparkles",
+                  `Apply ${differences.length} Change${differences.length === 1 ? "" : "s"}`
+                ),
+                callback: async () => {
+                  const updatedKeys = await _clipboardApplyShippedDefaults();
+                  if (!updatedKeys.length) return;
+                  ui.notifications.info(`${CLIPBOARD_IMAGE_TITLE}: Applied ${updatedKeys.length} recommended world setting${updatedKeys.length === 1 ? "" : "s"}.`);
+                }
+              },
+              cancel: {
+                label: _clipboardCreateDialogButtonLabel("fa-solid fa-xmark", "Cancel")
+              }
+            } : {
+              close: {
+                label: _clipboardCreateDialogButtonLabel("fa-solid fa-check", "Close")
+              }
+            },
+            default: differences.length ? "apply" : "close"
+          });
+          return dialog.render(force, options);
+        }
+      };
+      module.exports = {
+        FoundryPasteEaterRecommendedDefaultsConfig,
+        _clipboardCreateDialogButtonLabel,
+        _clipboardGetSettingsThatDifferFromDefaults,
+        _clipboardApplyShippedDefaults
+      };
+    }
+  });
+
+  // src/settings/policy.js
+  var require_policy = __commonJS({
+    "src/settings/policy.js"(exports, module) {
+      var {
+        CLIPBOARD_IMAGE_PASTE_BYPASS_MODIFIER_SETTING,
+        CLIPBOARD_IMAGE_PASTE_BYPASS_ALT,
+        CLIPBOARD_IMAGE_PASTE_BYPASS_NONE,
+        CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_MEDIA_SETTING,
+        CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_TEXT_SETTING,
+        CLIPBOARD_IMAGE_MINIMUM_ROLE_CHAT_MEDIA_SETTING,
+        CLIPBOARD_IMAGE_ALLOW_NON_GM_SCENE_CONTROLS_SETTING,
+        CLIPBOARD_IMAGE_ENABLE_CHAT_MEDIA_SETTING,
+        CLIPBOARD_IMAGE_ENABLE_CHAT_UPLOAD_BUTTON_SETTING,
+        CLIPBOARD_IMAGE_ENABLE_TOKEN_CREATION_SETTING,
+        CLIPBOARD_IMAGE_ENABLE_TILE_CREATION_SETTING,
+        CLIPBOARD_IMAGE_ENABLE_TOKEN_REPLACEMENT_SETTING,
+        CLIPBOARD_IMAGE_ENABLE_TILE_REPLACEMENT_SETTING,
+        CLIPBOARD_IMAGE_ENABLE_SCENE_PASTE_TOOL_SETTING,
+        CLIPBOARD_IMAGE_ENABLE_SCENE_UPLOAD_TOOL_SETTING,
+        CLIPBOARD_IMAGE_DEFAULT_EMPTY_CANVAS_TARGET_SETTING,
+        CLIPBOARD_IMAGE_CREATE_BACKING_ACTORS_SETTING,
+        CLIPBOARD_IMAGE_PASTED_TOKEN_ACTOR_TYPE_SETTING,
+        CLIPBOARD_IMAGE_LOCK_PASTED_TOKEN_ROTATION_SETTING,
+        CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_SETTING,
+        CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_SETTING,
+        CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_MODE_SETTING,
+        CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_SETTING,
+        CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_SETTING,
+        CLIPBOARD_IMAGE_ROLE_PLAYER,
+        CLIPBOARD_IMAGE_ROLE_GAMEMASTER,
+        CLIPBOARD_IMAGE_EMPTY_CANVAS_TARGET_ACTIVE_LAYER,
+        CLIPBOARD_IMAGE_EMPTY_CANVAS_TARGET_TILE,
+        CLIPBOARD_IMAGE_EMPTY_CANVAS_TARGET_TOKEN,
+        CLIPBOARD_IMAGE_PASTED_TOKEN_ACTOR_TYPE_ASK,
+        CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_FULL_PREVIEW,
+        CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_THUMBNAIL,
+        CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_LINK_ONLY,
+        CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_SCENE_NOTES,
+        CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_DISABLED,
+        CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_MODE_AUTO,
+        CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_MODE_ALWAYS,
+        CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_MODE_NEVER,
+        CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_SCENE_ONLY,
+        CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART,
+        CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_PROMPT,
+        CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_FLAT,
+        CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_CONTEXT_USER_MONTH
+      } = require_constants();
+      var { _clipboardGetRoleChoices, _clipboardGetSetting } = require_schema();
+      var { _clipboardGetPastedTokenActorTypeChoices } = require_actor_types();
+      function _clipboardGetRoleValue(roleKey) {
+        return CONST?.USER_ROLES?.[roleKey] ?? CONST?.USER_ROLES?.PLAYER ?? 1;
+      }
+      function _clipboardGetCurrentUserRole() {
+        if (typeof game?.user?.role === "number") return game.user.role;
+        if (game?.user?.isGM) return _clipboardGetRoleValue(CLIPBOARD_IMAGE_ROLE_GAMEMASTER);
+        return _clipboardGetRoleValue(CLIPBOARD_IMAGE_ROLE_PLAYER);
+      }
+      function _clipboardSettingEnabled(key) {
+        return Boolean(_clipboardGetSetting(key));
+      }
+      function _clipboardShouldBypassPaste({ shiftKey, altKey }) {
+        if (!shiftKey && !altKey) return false;
+        const modifier = _clipboardGetSetting(CLIPBOARD_IMAGE_PASTE_BYPASS_MODIFIER_SETTING);
+        if (modifier === CLIPBOARD_IMAGE_PASTE_BYPASS_NONE) return false;
+        return Boolean(modifier === CLIPBOARD_IMAGE_PASTE_BYPASS_ALT ? altKey : shiftKey);
+      }
+      function _clipboardGetConfiguredMinimumRole(settingKey) {
+        const configuredRole = _clipboardGetSetting(settingKey);
+        if (typeof configuredRole === "string" && configuredRole.trim()) return configuredRole;
+        return CLIPBOARD_IMAGE_ROLE_PLAYER;
+      }
+      function _clipboardUserMeetsMinimumRole(settingKey) {
+        return _clipboardGetCurrentUserRole() >= _clipboardGetRoleValue(_clipboardGetConfiguredMinimumRole(settingKey));
+      }
+      function _clipboardCanUseCanvasMedia() {
+        return _clipboardUserMeetsMinimumRole(CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_MEDIA_SETTING);
+      }
+      function _clipboardGetCanvasTextPasteMode() {
+        const configuredMode = _clipboardGetSetting(CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_SETTING);
+        if (configuredMode === CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_SCENE_NOTES || configuredMode === CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_DISABLED) {
+          return configuredMode;
+        }
+        return CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_DISABLED;
+      }
+      function _clipboardCanUseCanvasText() {
+        return _clipboardUserMeetsMinimumRole(CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_TEXT_SETTING) && _clipboardGetCanvasTextPasteMode() !== CLIPBOARD_IMAGE_CANVAS_TEXT_PASTE_MODE_DISABLED;
+      }
+      function _clipboardCanUseChatMedia() {
+        return _clipboardSettingEnabled(CLIPBOARD_IMAGE_ENABLE_CHAT_MEDIA_SETTING) && _clipboardUserMeetsMinimumRole(CLIPBOARD_IMAGE_MINIMUM_ROLE_CHAT_MEDIA_SETTING);
+      }
+      function _clipboardCanUseChatUploadButton() {
+        return _clipboardCanUseChatMedia() && _clipboardSettingEnabled(CLIPBOARD_IMAGE_ENABLE_CHAT_UPLOAD_BUTTON_SETTING);
+      }
+      function _clipboardCanUseSceneControls() {
+        if (game.user?.isGM) return true;
+        return _clipboardSettingEnabled(CLIPBOARD_IMAGE_ALLOW_NON_GM_SCENE_CONTROLS_SETTING) && _clipboardCanUseCanvasMedia();
+      }
+      function _clipboardCanUseScenePasteTool() {
+        return _clipboardCanUseSceneControls() && _clipboardSettingEnabled(CLIPBOARD_IMAGE_ENABLE_SCENE_PASTE_TOOL_SETTING);
+      }
+      function _clipboardCanUseSceneUploadTool() {
+        return _clipboardCanUseSceneControls() && _clipboardSettingEnabled(CLIPBOARD_IMAGE_ENABLE_SCENE_UPLOAD_TOOL_SETTING);
+      }
+      function _clipboardGetDefaultEmptyCanvasTarget() {
+        const configuredTarget = _clipboardGetSetting(CLIPBOARD_IMAGE_DEFAULT_EMPTY_CANVAS_TARGET_SETTING);
+        if (configuredTarget === CLIPBOARD_IMAGE_EMPTY_CANVAS_TARGET_TILE || configuredTarget === CLIPBOARD_IMAGE_EMPTY_CANVAS_TARGET_ACTIVE_LAYER || configuredTarget === CLIPBOARD_IMAGE_EMPTY_CANVAS_TARGET_TOKEN) {
+          return configuredTarget;
+        }
+        return CLIPBOARD_IMAGE_EMPTY_CANVAS_TARGET_TILE;
+      }
+      function _clipboardShouldCreateBackingActors() {
+        return _clipboardSettingEnabled(CLIPBOARD_IMAGE_CREATE_BACKING_ACTORS_SETTING);
+      }
+      function _clipboardGetConfiguredPastedTokenActorType() {
+        const configuredType = _clipboardGetSetting(CLIPBOARD_IMAGE_PASTED_TOKEN_ACTOR_TYPE_SETTING);
+        const choices = _clipboardGetPastedTokenActorTypeChoices();
+        if (typeof configuredType === "string" && Object.hasOwn(choices, configuredType)) {
+          return configuredType;
+        }
+        return CLIPBOARD_IMAGE_PASTED_TOKEN_ACTOR_TYPE_ASK;
+      }
+      function _clipboardShouldLockPastedTokenRotation() {
+        const configuredValue = _clipboardGetSetting(CLIPBOARD_IMAGE_LOCK_PASTED_TOKEN_ROTATION_SETTING);
+        if (typeof configuredValue === "boolean") return configuredValue;
+        return true;
+      }
+      function _clipboardGetChatMediaDisplayMode() {
+        const configuredMode = _clipboardGetSetting(CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_SETTING);
+        if (configuredMode === CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_FULL_PREVIEW || configuredMode === CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_LINK_ONLY) {
+          return configuredMode;
+        }
+        return CLIPBOARD_IMAGE_CHAT_MEDIA_DISPLAY_THUMBNAIL;
+      }
+      function _clipboardGetScenePastePromptMode() {
+        const configuredMode = _clipboardGetSetting(CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_MODE_SETTING);
+        if (configuredMode === CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_MODE_ALWAYS || configuredMode === CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_MODE_NEVER) {
+          return configuredMode;
+        }
+        return CLIPBOARD_IMAGE_SCENE_PASTE_PROMPT_MODE_AUTO;
+      }
+      function _clipboardGetSelectedTokenPasteMode() {
+        const configuredMode = _clipboardGetSetting(CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_SETTING);
+        if (configuredMode === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_SCENE_ONLY || configuredMode === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART || configuredMode === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_PROMPT) {
+          return configuredMode;
+        }
+        return CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_PROMPT;
+      }
+      function _clipboardGetUploadPathOrganizationMode() {
+        const configuredMode = _clipboardGetSetting(CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_SETTING);
+        if (configuredMode === CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_FLAT || configuredMode === CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_CONTEXT_USER_MONTH) {
+          return configuredMode;
+        }
+        return CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_CONTEXT_USER_MONTH;
+      }
+      function _clipboardCanCreateTokens() {
+        return _clipboardCanUseCanvasMedia() && _clipboardSettingEnabled(CLIPBOARD_IMAGE_ENABLE_TOKEN_CREATION_SETTING);
+      }
+      function _clipboardCanCreateTiles() {
+        return _clipboardCanUseCanvasMedia() && _clipboardSettingEnabled(CLIPBOARD_IMAGE_ENABLE_TILE_CREATION_SETTING);
+      }
+      function _clipboardCanReplaceTokens() {
+        return _clipboardCanUseCanvasMedia() && _clipboardSettingEnabled(CLIPBOARD_IMAGE_ENABLE_TOKEN_REPLACEMENT_SETTING);
+      }
+      function _clipboardCanReplaceTiles() {
+        return _clipboardCanUseCanvasMedia() && _clipboardSettingEnabled(CLIPBOARD_IMAGE_ENABLE_TILE_REPLACEMENT_SETTING);
+      }
+      function _clipboardRefreshSceneControlsUi() {
+        const activeControl = ui?.controls?.control?.name || canvas?.activeLayer?.options?.name || "tiles";
+        ui?.controls?.initialize?.({ control: activeControl });
+        ui?.controls?.render?.(true);
+      }
+      function _clipboardRefreshChatUi() {
+        ui?.chat?.render?.(true);
+      }
+      function _clipboardRefreshUiForSettingsChange({ sceneControls = false, chat = false } = {}) {
+        if (sceneControls) _clipboardRefreshSceneControlsUi();
+        if (chat) _clipboardRefreshChatUi();
+      }
+      module.exports = {
+        _clipboardGetRoleChoices,
+        _clipboardGetRoleValue,
+        _clipboardGetCurrentUserRole,
+        _clipboardSettingEnabled,
+        _clipboardShouldBypassPaste,
+        _clipboardGetConfiguredMinimumRole,
+        _clipboardUserMeetsMinimumRole,
+        _clipboardCanUseCanvasMedia,
+        _clipboardCanUseCanvasText,
+        _clipboardCanUseChatMedia,
+        _clipboardCanUseChatUploadButton,
+        _clipboardCanUseSceneControls,
+        _clipboardCanUseScenePasteTool,
+        _clipboardCanUseSceneUploadTool,
+        _clipboardGetDefaultEmptyCanvasTarget,
+        _clipboardShouldCreateBackingActors,
+        _clipboardGetConfiguredPastedTokenActorType,
+        _clipboardShouldLockPastedTokenRotation,
+        _clipboardGetChatMediaDisplayMode,
+        _clipboardGetCanvasTextPasteMode,
+        _clipboardGetScenePastePromptMode,
+        _clipboardGetSelectedTokenPasteMode,
+        _clipboardGetUploadPathOrganizationMode,
+        _clipboardCanCreateTokens,
+        _clipboardCanCreateTiles,
+        _clipboardCanReplaceTokens,
+        _clipboardCanReplaceTiles,
+        _clipboardRefreshSceneControlsUi,
+        _clipboardRefreshChatUi,
+        _clipboardRefreshUiForSettingsChange
+      };
+    }
+  });
+
+  // src/settings/migrations.js
+  var require_migrations = __commonJS({
+    "src/settings/migrations.js"(exports, module) {
+      var {
+        CLIPBOARD_IMAGE_MODULE_ID,
+        CLIPBOARD_IMAGE_LEGACY_MODULE_ID
+      } = require_constants();
+      var { _clipboardLog } = require_diagnostics();
+      var {
+        CLIPBOARD_IMAGE_SETTINGS_MIGRATION_KEYS,
+        _clipboardGetSettingScope,
+        _clipboardHasStoredSetting,
+        _clipboardGetStoredSettingValue
+      } = require_schema();
+      async function _clipboardMigrateLegacySettings() {
+        if (CLIPBOARD_IMAGE_MODULE_ID === CLIPBOARD_IMAGE_LEGACY_MODULE_ID) return [];
+        const migrated = [];
+        for (const key of CLIPBOARD_IMAGE_SETTINGS_MIGRATION_KEYS) {
+          const scope = _clipboardGetSettingScope(key);
+          if (scope === "world" && !game?.user?.isGM) continue;
+          if (_clipboardHasStoredSetting(CLIPBOARD_IMAGE_MODULE_ID, key)) continue;
+          const legacyValue = _clipboardGetStoredSettingValue(CLIPBOARD_IMAGE_LEGACY_MODULE_ID, key);
+          if (legacyValue === void 0) continue;
+          await game.settings.set(CLIPBOARD_IMAGE_MODULE_ID, key, legacyValue);
+          migrated.push(key);
+        }
+        if (migrated.length) {
+          _clipboardLog("info", "Migrated legacy module settings to the new namespace.", {
+            legacyModuleId: CLIPBOARD_IMAGE_LEGACY_MODULE_ID,
+            moduleId: CLIPBOARD_IMAGE_MODULE_ID,
+            settings: migrated
+          });
+        }
+        return migrated;
+      }
+      module.exports = {
+        _clipboardMigrateLegacySettings
+      };
+    }
+  });
+
+  // src/storage/upload-policy.js
+  var require_upload_policy = __commonJS({
+    "src/storage/upload-policy.js"(exports, module) {
+      var { effectiveRule, parseProfile, roles } = require_upload_rules();
+      var { _clipboardGetSetting } = require_schema();
+      var { _clipboardGetFileExtension, _clipboardNormalizeMimeType, _clipboardNormalizeSvgBlobForUpload } = require_media();
+      var { check, checkOutput, refuse } = require_budgets();
+      var { readBytes, canonicalType } = require_media_response();
+      var { rasterHeader } = require_preflight();
+      var approvals = /* @__PURE__ */ new WeakMap();
+      function artContext(target) {
+        const { fieldName, documentName, document: doc } = target;
+        if (fieldName === "avatar") return { field: "avatar" };
+        if (documentName === "Actor" && fieldName === "img") return { field: "portrait" };
+        if (["Card", "Cards"].includes(documentName)) return { field: "card" };
+        if (documentName === "JournalEntryPage") return { field: "handout" };
+        if (documentName === "Tile") return { field: "tile" };
+        if (["Scene", "Level"].includes(documentName)) {
+          const scene = documentName === "Scene" ? doc : doc.parent;
+          const size = scene?.grid?.size;
+          const transform = (target.level || doc)?.textures;
+          const aligned = !transform || (!transform.fit || transform.fit === "fill") && (transform.scaleX ?? 1) === 1 && (transform.scaleY ?? 1) === 1 && !transform.rotation;
+          const grid = aligned && scene?.grid?.type === 1 && size > 0 && scene.width && scene.height ? { columns: scene.width / size, rows: scene.height / size } : null;
+          return { field: "map", grid };
+        }
+        if (["texture.src", "prototypeToken.texture.src"].includes(fieldName)) return { field: "token" };
+        return { field: fieldName === "img" || /icon|ring|marker/i.test(fieldName) ? "icon" : "art" };
+      }
+      function fileContext(blob, destination, context) {
+        const mime = canonicalType(blob.type) || _clipboardNormalizeMimeType(blob.type);
+        const format = _clipboardGetFileExtension(blob).replace(/^jpg$/, "jpeg");
+        const family = context.family || (["basis", "ktx2"].includes(format) ? "texture" : format === "pdf" ? "pdf" : mime.split("/")[0]);
+        return {
+          ...context,
+          family,
+          format,
+          mime,
+          destination: destination.source,
+          user: game.user.id,
+          role: roles.find((key) => CONST.USER_ROLES[key] === game.user.role) || (game.user.isGM ? "GAMEMASTER" : "PLAYER")
+        };
+      }
+      function signature(destination) {
+        return JSON.stringify([
+          _clipboardGetSetting("upload-rules"),
+          _clipboardGetSetting("attachment-limits"),
+          _clipboardGetSetting("image-location"),
+          _clipboardGetSetting("image-location-source"),
+          _clipboardGetSetting("image-location-bucket"),
+          _clipboardGetSetting("upload-path-organization"),
+          game.user.id,
+          game.user.role,
+          destination.source,
+          destination.bucket,
+          destination.target
+        ]);
+      }
+      function checkResult(file, rule) {
+        check(file.size, rule.output, "effective output bytes");
+        const format = _clipboardGetFileExtension(file).replace(/^jpg$/, "jpeg");
+        if (rule.codecs && !rule.codecs.includes(format)) refuse("This output format is not permitted by the upload rules.");
+      }
+      async function fitImage(blob, rule) {
+        if (rule.stripMetadata || rule.attribution || rule.minGrid) refuse("This rule needs a compatible local image processor.");
+        const bytes = await readBytes(blob);
+        let size;
+        try {
+          size = rasterHeader(bytes, blob.type);
+        } catch {
+          refuse("Cannot check image bounds for this format.");
+        }
+        const [w, h] = size;
+        if (w < (rule.minWidth || 1) || h < (rule.minHeight || 1) || Math.max(w, h) > rule.edge || w * h > rule.pixels) refuse("The image cannot meet the upload dimensions.");
+        return blob;
+      }
+      async function prepareUpload(blob, destination, context) {
+        const profile = parseProfile();
+        if (!profile.rules.length && !Object.keys(profile.host).length) return blob;
+        const stamp = signature(destination);
+        const original = context.original || blob;
+        const input = fileContext(blob, destination, context);
+        const source = fileContext(original, destination, context);
+        input.originalMime = source.mime;
+        input.originalFormat = source.format;
+        const { rule, matches } = effectiveRule(profile, input);
+        if (context.optional && rule.mode === "review") return null;
+        if (rule.mode === "deny") refuse("The upload rules do not allow this file or destination.");
+        if (rule.keepOriginal && source.format !== input.format) refuse("This rule requires the original format.");
+        check(original.size, rule.source, "effective source bytes");
+        let output = blob;
+        const rows = [profile.host, ...matches.map((index) => profile.rules[index - 1])];
+        const sizing = rows.some((row) => row.edge || row.pixels || row.minWidth || row.minHeight || row.minGrid);
+        if (input.family === "image" && (sizing || rule.stripMetadata || rule.attribution)) {
+          output = await fitImage(blob, rule);
+        } else if (sizing && ["texture", "video"].includes(input.family)) {
+          refuse("Cannot verify the requested dimensions on this format.");
+        }
+        if (!rule.keepOriginal && input.format === "svg") output = await _clipboardNormalizeSvgBlobForUpload(output);
+        if (rule.keepOriginal && output !== blob) refuse("This field requires an unchanged original.");
+        checkResult(output, rule);
+        checkOutput(output);
+        if (rule.mode === "review") {
+          const target = input.also === "chat" ? "chat" : input.also && input.also !== input.field ? input.field + " and " + input.also : input.field;
+          const confirmed = await foundry.applications.api.DialogV2.confirm({
+            window: { title: "Review upload" },
+            content: "<p>Upload this " + input.family + " to " + target + "? " + original.size + " bytes in, " + output.size + " bytes out.</p>",
+            yes: { label: "Upload" },
+            no: { label: "Cancel", default: true },
+            rejectClose: false
+          });
+          if (confirmed !== true) refuse("Upload canceled. No file was written.");
+        }
+        if (signature(destination) !== stamp) refuse("Upload rules changed. Paste again.");
+        approvals.set(output, { rule, stamp });
+        return output;
+      }
+      function finalUploadBlob(blob) {
+        return approvals.has(blob) ? blob : _clipboardNormalizeSvgBlobForUpload(blob);
+      }
+      function checkPrepared(blob, file, destination) {
+        const approval = approvals.get(blob);
+        if (!approval) {
+          const profile = parseProfile();
+          if (!profile.rules.length && !Object.keys(profile.host).length) return;
+        }
+        if (!approval || approval.stamp !== signature(destination)) refuse("Upload rules changed. Paste again.");
+        checkResult(file, approval.rule);
+      }
+      module.exports = { prepareUpload, checkPrepared, finalUploadBlob, artContext };
     }
   });
 
@@ -2999,8 +3290,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardEnsureFilenameExtension,
         _clipboardGetFileExtension,
         _clipboardGetMimeTypeFromFilename,
-        _clipboardNormalizeMimeType,
-        _clipboardNormalizeSvgBlobForUpload
+        _clipboardNormalizeMimeType
       } = require_media();
       var { allowsOutput, svgMode, svgError } = require_svg();
       var { verifyLocalFile } = require_media_response();
@@ -3084,12 +3374,15 @@ var FoundryPasteEaterRuntime = (() => {
       }
       async function _clipboardUploadBlob(blob, targetFolder, options = {}) {
         _clipboardAssertUploadDestination(targetFolder);
+        const prepared = blob;
         blob = await verifyLocalFile(blob, options.expected);
         if (_clipboardNormalizeMimeType(blob.type) === "image/svg+xml" && (!allowsOutput("svg") || !["svg", "ask"].includes(svgMode()))) {
           throw svgError("SVG upload is unavailable. Export a PNG instead.");
         }
-        const normalizedBlob = await _clipboardNormalizeSvgBlobForUpload(blob);
+        const { finalUploadBlob, checkPrepared } = require_upload_policy();
+        const normalizedBlob = await finalUploadBlob(blob);
         const file = _clipboardCreateUploadFile(normalizedBlob, Date.now(), options);
+        checkPrepared(options.prepared || prepared, file, targetFolder);
         require_budgets().checkOutput(file);
         const fileDetails = _clipboardDescribeFile(file);
         _clipboardLog("info", "Uploading pasted media", {
@@ -3150,6 +3443,7 @@ var FoundryPasteEaterRuntime = (() => {
           explicitAudioContext: true
         });
         return _clipboardUploadBlob(normalizedFile || blob, targetFolder, {
+          prepared: blob,
           expected: "audio",
           coerceMedia: false,
           fallbackBaseName: "pasted_audio"
@@ -4077,7 +4371,7 @@ var FoundryPasteEaterRuntime = (() => {
             name: setting.name,
             scope: setting.scope,
             config: setting.config,
-            value: _clipboardRedactSupportSecrets(value),
+            value: setting.key === "upload-rules" ? "[Redacted]" : _clipboardRedactSupportSecrets(value),
             defaultValue: _clipboardRedactSupportSecrets(defaultValue),
             differsFromDefault: value !== defaultValue
           };
@@ -4675,6 +4969,168 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/settings/upload-panel.js
+  var require_upload_panel = __commonJS({
+    "src/settings/upload-panel.js"(exports, module) {
+      var { CLIPBOARD_IMAGE_MODULE_ID, CLIPBOARD_IMAGE_FORM_APPLICATION } = require_constants();
+      var { _clipboardGetSetting } = require_schema();
+      var { parseProfile, validateProfile, effectiveRule, fields, roles, sources, families } = require_upload_rules();
+      var examples = [
+        { family: "image", field: "avatar", mode: "retain", source: 16777216, output: 262144, edge: 512 },
+        { family: "image", field: "map", mode: "review", output: 33554432, keepOriginal: true },
+        { family: "audio", field: "audio", mode: "retain", output: 8388608 }
+      ];
+      var saved = () => _clipboardGetSetting("upload-rules") || "{}";
+      function renderUploads() {
+        if (!game.user.isGM) return;
+        const initial = saved();
+        let original;
+        try {
+          original = parseProfile(initial);
+        } catch {
+          original = null;
+        }
+        const dialog = document.createElement("dialog");
+        dialog.className = "pe-paste-rules pe-uploads";
+        dialog.setAttribute("aria-label", "Uploads");
+        dialog.innerHTML = '<h2>Uploads</h2><p>Module checks only. Every matching limit applies. Save to change future uploads.</p><fieldset><legend>Try an example</legend></fieldset><output aria-live="polite"></output><details><summary>Compare with saved rules</summary><pre></pre></details><div class="pe-upload-tools"><input type="search" aria-label="Search rules" placeholder="Search rules"><button type="button">Add rule</button><button type="button">Preview examples</button></div><div class="pe-upload-rows"></div><p>Use JSON for each rule. Modes include retain, review, optimize and deny. Sizes are bytes.</p><footer><button type="button">Export</button><button type="button">Cancel</button><button type="button">Save changes</button></footer>';
+        const [add, preview, download, cancel, save] = dialog.querySelectorAll("button");
+        const search = dialog.querySelector("input");
+        const list = dialog.querySelector(".pe-upload-rows");
+        const output = dialog.querySelector("output");
+        const diff = dialog.querySelector("pre");
+        const context = {};
+        for (const [key, options] of Object.entries({
+          role: roles,
+          field: fields,
+          destination: sources,
+          family: families,
+          mime: "image/png",
+          format: "png",
+          user: "",
+          bytes: "1048576"
+        })) {
+          const label = document.createElement("label");
+          label.textContent = key;
+          const input = document.createElement(typeof options === "string" ? "input" : "select");
+          if (typeof options === "string") input.value = options;
+          else for (const value of options) input.append(new Option(value, value));
+          context[key] = input.value;
+          input.oninput = () => {
+            context[key] = input.value;
+            refresh();
+          };
+          label.append(input);
+          dialog.querySelector("fieldset").append(label);
+        }
+        function draft() {
+          const [host, ...rules] = Array.from(list.querySelectorAll("textarea"), (field) => JSON.parse(field.value));
+          if (!host || typeof host !== "object" || Array.isArray(host)) throw new Error();
+          return validateProfile(JSON.stringify({ host, rules }));
+        }
+        function refresh() {
+          save.disabled = download.disabled = true;
+          diff.textContent = "";
+          for (const row2 of list.querySelectorAll("div")) {
+            row2.hidden = !row2.querySelector("textarea").value.toLowerCase().includes(search.value.trim().toLowerCase());
+          }
+          try {
+            const profile = draft();
+            const { rule, matches, winner } = effectiveRule(profile, context);
+            const action = Number(context.bytes) > rule.source ? "deny (source bytes)" : rule.mode;
+            output.textContent = action + " \xB7 " + winner + " \xB7 matches " + (matches.join(", ") || "defaults") + " \xB7 " + rule.source + " B in / " + rule.output + " B out \xB7 " + rule.edge + " px \xB7 " + rule.pixels + " pixels";
+            const before = JSON.stringify(original, null, 2);
+            const after = JSON.stringify(profile, null, 2);
+            diff.textContent = "Effective rule\n" + JSON.stringify(rule, null, 2) + "\nSaved\n" + (original ? before : "Invalid profile") + "\nProposed\n" + after;
+            save.disabled = before === after;
+            download.disabled = false;
+          } catch (error) {
+            output.textContent = error.clipboardBudget ? error.message : "Enter a valid JSON object in each row.";
+          }
+        }
+        function row(value, host = false) {
+          const div = document.createElement("div");
+          const label = document.createElement("label");
+          const field = document.createElement("textarea");
+          const reset = document.createElement("button");
+          label.textContent = host ? "Host limits (declared)" : "Rule " + list.children.length;
+          field.value = JSON.stringify(value);
+          field.rows = 2;
+          field.spellcheck = false;
+          field.oninput = refresh;
+          reset.textContent = "Reset";
+          reset.onclick = () => {
+            if (host) field.value = "{}";
+            else div.remove();
+            Array.from(list.querySelectorAll("label")).forEach((label2, i) => {
+              if (i) label2.firstChild.textContent = "Rule " + i;
+            });
+            refresh();
+          };
+          label.append(field);
+          div.append(label, reset);
+          list.append(div);
+          return field;
+        }
+        function replace(rules) {
+          search.value = "";
+          list.replaceChildren();
+          row(original?.host || {}, true);
+          for (const rule of rules) row(rule);
+          refresh();
+        }
+        replace(original?.rules || []);
+        if (!original) output.textContent = "Saved profile is invalid. Review the replacement before saving.";
+        search.oninput = refresh;
+        add.onclick = () => {
+          search.value = "";
+          row({ mode: "retain" }).focus();
+          refresh();
+        };
+        preview.onclick = () => replace(examples);
+        download.onclick = () => {
+          if (!game.user.isGM) return;
+          const profile = draft();
+          const rules = profile.rules.filter((row2) => !row2.user).map((row2) => {
+            const copy = { ...row2 };
+            delete copy.attribution;
+            return copy;
+          });
+          const link = document.createElement("a");
+          link.href = URL.createObjectURL(new Blob([JSON.stringify({ host: profile.host, rules }, null, 2)], { type: "application/json" }));
+          link.download = "upload-rules.json";
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 1e3);
+        };
+        cancel.onclick = () => dialog.close();
+        save.onclick = async () => {
+          if (!game.user.isGM || saved() !== initial) {
+            output.textContent = "Settings changed. Reopen Uploads to review the current rules.";
+            return;
+          }
+          save.disabled = true;
+          try {
+            await game.settings.set(CLIPBOARD_IMAGE_MODULE_ID, "upload-rules", JSON.stringify(draft()));
+            dialog.close();
+          } catch {
+            output.textContent = "Could not save. Check your access and review the rules.";
+            save.disabled = false;
+          }
+        };
+        dialog.onclose = () => dialog.remove();
+        document.body.append(dialog);
+        dialog.showModal();
+        return dialog;
+      }
+      var UploadRulesConfig = class extends CLIPBOARD_IMAGE_FORM_APPLICATION {
+        render() {
+          return renderUploads();
+        }
+      };
+      module.exports = { UploadRulesConfig };
+    }
+  });
+
   // src/settings/register.js
   var require_register = __commonJS({
     "src/settings/register.js"(exports, module) {
@@ -4731,6 +5187,14 @@ var FoundryPasteEaterRuntime = (() => {
           icon: "fa-solid fa-paste",
           type: require_paste_rules().PasteRulesConfig
         });
+        game.settings.registerMenu(CLIPBOARD_IMAGE_MODULE_ID, "upload-rules-config", {
+          name: "Uploads",
+          label: "Review upload rules",
+          restricted: true,
+          hint: "Preview per-field limits and compare changes before applying them.",
+          icon: "fa-solid fa-sliders",
+          type: require_upload_panel().UploadRulesConfig
+        });
         for (const setting of CLIPBOARD_IMAGE_SETTINGS_SCHEMA) {
           const choices = typeof setting.choices === "function" ? setting.choices() : setting.choices;
           const refreshTargets = Array.isArray(setting.refreshTargets) ? setting.refreshTargets : [];
@@ -4762,6 +5226,7 @@ var FoundryPasteEaterRuntime = (() => {
       module.exports = {
         ...require_schema(),
         ...require_paste_rules(),
+        ...require_upload_rules(),
         ...require_recommended_defaults(),
         ...require_policy(),
         ...require_migrations(),
@@ -8781,8 +9246,11 @@ var FoundryPasteEaterRuntime = (() => {
         const destination = _clipboardGetUploadDestination({
           uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CHAT
         });
+        const original = blob;
         blob = await prepareVisualFile(blob);
         if (!blob) return false;
+        check?.();
+        blob = await require_upload_policy().prepareUpload(blob, destination, { field: "chat", original });
         check?.();
         require_budgets().checkOutput(blob);
         await _clipboardCreateFolderIfMissing(destination);
@@ -9367,9 +9835,17 @@ var FoundryPasteEaterRuntime = (() => {
         }
         const checkDecision = () => _clipboardCheckCanvasDecision(resolvedContext, mediaKind, creationChoice, resolvedReplacementBehavior);
         checkDecision();
+        const original = blob;
         blob = await prepareVisualFile(blob);
         if (!blob) return false;
-        const normalizedBlob = await _clipboardNormalizeCanvasBlob(blob);
+        const type = resolvedContext.replacementTarget?.documentName || resolvedContext.createStrategy?.documentName;
+        const field = type === "Token" ? "token" : type === "Note" ? "icon" : "tile";
+        const sharedPortrait = field === "token" && mediaKind === "image" && (creationChoice?.createBackingActor || resolvedReplacementBehavior.mode === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART);
+        const normalizedBlob = await require_upload_policy().prepareUpload(
+          await _clipboardNormalizeCanvasBlob(blob),
+          destination,
+          { field, original, also: sharedPortrait ? "portrait" : null }
+        );
         const preferredDimensions = await _clipboardGetPreferredMediaDimensions(normalizedBlob);
         checkDecision();
         require_budgets().checkOutput(normalizedBlob);
@@ -9666,7 +10142,7 @@ var FoundryPasteEaterRuntime = (() => {
           return "";
         }
       }
-      async function _clipboardResolvePdfResource(pdfInput, { beforeUpload, preview = true } = {}) {
+      async function _clipboardResolvePdfResource(pdfInput, { beforeUpload, preview = true, chat = false } = {}) {
         if (!pdfInput) return null;
         let blob = pdfInput.blob || null;
         let external = false;
@@ -9696,9 +10172,22 @@ var FoundryPasteEaterRuntime = (() => {
         const destination = _clipboardGetUploadDestination({
           uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF
         });
+        blob = await require_upload_policy().prepareUpload(blob, destination, { field: "pdf", also: chat ? "chat" : null });
         const { checkOutput } = require_budgets();
         checkOutput(blob);
-        const previewBlob = preview && await _clipboardTryCreatePdfPreviewBlob(pdfInput, blob, name);
+        let previewBlob = preview && await _clipboardTryCreatePdfPreviewBlob(pdfInput, blob, name);
+        if (previewBlob) {
+          try {
+            previewBlob = await require_upload_policy().prepareUpload(
+              previewBlob,
+              destination,
+              { field: "preview", also: chat ? "chat" : null, optional: true }
+            );
+          } catch (error) {
+            if (!error.clipboardFileRejected) throw error;
+            previewBlob = null;
+          }
+        }
         if (previewBlob) checkOutput(blob, previewBlob);
         beforeUpload?.();
         await _clipboardCreateFolderIfMissing(destination);
@@ -9857,7 +10346,7 @@ var FoundryPasteEaterRuntime = (() => {
         if (!_clipboardCanUseChatMedia()) return false;
         try {
           pdfInput.check?.();
-          const pdfData = await _clipboardResolvePdfResource(pdfInput, { beforeUpload: pdfInput.check });
+          const pdfData = await _clipboardResolvePdfResource(pdfInput, { beforeUpload: pdfInput.check, chat: true });
           if (!pdfData?.src) return false;
           pdfInput.check?.();
           const { entry, page } = await _clipboardCreatePdfJournalEntry(pdfData, _clipboardGetChatJournalReaders(audience));
@@ -10004,7 +10493,7 @@ var FoundryPasteEaterRuntime = (() => {
         if (candidateType) return `audio (${candidateType})`;
         return "audio";
       }
-      async function _clipboardResolveAudioResource(audioInput, { beforeUpload } = {}) {
+      async function _clipboardResolveAudioResource(audioInput, { beforeUpload, chat = false } = {}) {
         if (!audioInput) return null;
         let blob = audioInput.blob || null;
         let external = false;
@@ -10035,15 +10524,17 @@ var FoundryPasteEaterRuntime = (() => {
         if (!audioFile || /codecs\s*=/i.test(blob.type) && !document.createElement("audio").canPlayType(blob.type)) {
           throw new Error("Unsupported audio format. Export the recording as WAV or MP3 and try again.");
         }
-        await verifyLocalFile(audioFile, "audio");
+        const verified = await verifyLocalFile(audioFile, "audio");
         const destination = _clipboardGetUploadDestination({
           uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_AUDIO
         });
         beforeUpload?.();
-        require_budgets().checkOutput(audioFile);
+        const approved = await require_upload_policy().prepareUpload(verified, destination, { field: "audio", also: chat ? "chat" : null });
+        beforeUpload?.();
+        require_budgets().checkOutput(approved);
         await _clipboardCreateFolderIfMissing(destination);
         beforeUpload?.();
-        const uploadPath = await _clipboardUploadAudioBlob(audioFile, destination);
+        const uploadPath = await _clipboardUploadAudioBlob(approved, destination);
         _clipboardLog("info", "Resolved pasted audio resource", {
           name,
           src: uploadPath,
@@ -10096,7 +10587,7 @@ var FoundryPasteEaterRuntime = (() => {
           const behavior = audioInput?.pasteAction === "quiet" ? { playOnceNow: false } : await _clipboardPromptChatAudioBehavior();
           if (!behavior) return false;
           audioInput.check?.();
-          const audioData = await _clipboardResolveAudioResource(audioInput, { beforeUpload: audioInput.check });
+          const audioData = await _clipboardResolveAudioResource(audioInput, { beforeUpload: audioInput.check, chat: true });
           if (!audioData?.src) return false;
           audioInput.check?.();
           await _clipboardCreateAudioChatMessage({
@@ -11161,12 +11652,16 @@ var FoundryPasteEaterRuntime = (() => {
           if (imageInput.actionForBlob?.(blob) === "native") return false;
           mediaKind = _clipboardGetMediaKind({ blob, filename: blob.name });
           _clipboardCheckArtField(artFieldTarget, mediaKind, blob);
+          const original = blob;
           blob = texture ? await verifyLocalFile(blob, "texture") : await prepareVisualFile(blob);
           if (!blob) return false;
           if (_clipboardFieldRequiresStaticTexture(artFieldTarget.fieldName) && _clipboardIsGifMedia({ blob, filename: blob?.name, mimeType: blob?.type })) {
             blob = await _clipboardConvertGifToStaticPng(blob);
             mediaKind = _clipboardGetMediaKind({ blob, filename: blob.name }) || mediaKind;
           }
+          _clipboardCheckArtField(artFieldTarget, mediaKind, blob);
+          const { prepareUpload, artContext } = require_upload_policy();
+          blob = await prepareUpload(blob, destination, { ...artContext(artFieldTarget), original });
           _clipboardCheckArtField(artFieldTarget, mediaKind, blob);
           require_budgets().checkOutput(blob);
           await _clipboardCreateFolderIfMissing(destination);
@@ -11339,7 +11834,7 @@ var FoundryPasteEaterRuntime = (() => {
         let card;
         if (kind === "pdf") {
           const { readers } = review;
-          attachment.pdfData ||= await _clipboardResolvePdfResource(input, { beforeUpload: check, preview: false });
+          attachment.pdfData ||= await _clipboardResolvePdfResource(input, { beforeUpload: check, preview: false, chat: true });
           await review.recheck();
           check();
           attachment.journal ||= await _clipboardCreatePdfJournalEntry(attachment.pdfData, readers);
@@ -11349,7 +11844,7 @@ var FoundryPasteEaterRuntime = (() => {
           card = _clipboardCreateChatPdfContent({ ...attachment.journal, pdfData: attachment.pdfData });
         } else {
           if (kind === "audio") {
-            attachment.audio ||= await _clipboardResolveAudioResource(input, { beforeUpload: check });
+            attachment.audio ||= await _clipboardResolveAudioResource(input, { beforeUpload: check, chat: true });
             card = _clipboardCreateChatAudioContent(attachment.audio);
           } else {
             attachment.path ||= await _clipboardStoreChatImage(input.blob, check);
@@ -11972,8 +12467,7 @@ var FoundryPasteEaterRuntime = (() => {
       var {
         _clipboardGetFilenameExtension,
         _clipboardGetFileExtension,
-        _clipboardNormalizeMimeType,
-        _clipboardNormalizeSvgBlobForUpload
+        _clipboardNormalizeMimeType
       } = require_media();
       var { readBytes, rejectedAttachment, verifyLocalFile } = require_media_response();
       var { bounded, check, checkBatch, checkOutput, limits } = require_budgets();
@@ -12035,15 +12529,22 @@ var FoundryPasteEaterRuntime = (() => {
         }
         return new File([file], file.name, { type: expected });
       }
-      async function preparePickerFile(file, kind) {
+      async function preparePickerFile(file, kind, destination) {
         checkBatch([file]);
         let output;
         if (kind === "media") {
-          const visual = await prepareVisualFile(file);
-          if (!visual) return null;
-          output = await _clipboardNormalizeSvgBlobForUpload(visual);
+          output = await prepareVisualFile(file);
+          if (!output) return null;
         } else if (["texture", "audio", "PDF"].includes(kind)) output = await verifyLocalFile(file, kind);
         else output = await bounded(() => validateSpecialist(file, kind, _clipboardGetFilenameExtension(file.name)));
+        if (destination) {
+          output = await require_upload_policy().prepareUpload(
+            output,
+            destination,
+            { field: "picker", original: file, family: kind === "media" ? void 0 : kind.toLowerCase() }
+          );
+        }
+        if (kind === "media") output = await require_upload_policy().finalUploadBlob(output);
         checkOutput(output);
         const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (n) => n.toString(16).padStart(2, "0")).join("");
         return new File([output], "paste-" + id + "." + _clipboardGetFileExtension(output), { type: output.type });
@@ -12128,7 +12629,7 @@ var FoundryPasteEaterRuntime = (() => {
           try {
             const choice = await chooseOneFile(choices, choices.filter((c) => c.kind && !c.native), grid.ownerDocument);
             if (!choice || moved || !current()) return false;
-            const file = await preparePickerFile(choice.input.blob, choice.kind);
+            const file = await preparePickerFile(choice.input.blob, choice.kind, location);
             if (!file || moved || !current() || pickerKind(file, app) !== choice.kind) return false;
             const { source, target, bucket } = location;
             const response = await Picker.upload(source, target, file, bucket ? { bucket } : {}, { notify: false });
@@ -12183,7 +12684,7 @@ var FoundryPasteEaterRuntime = (() => {
       function canUpload() {
         return _clipboardCanUseCanvasMedia() && _clipboardHasCoreFileUploadPermissions();
       }
-      async function uploadDocumentFile({ blob, kind }, current) {
+      async function uploadDocumentFile({ blob, kind }, current, field = "handout") {
         const uploadContext = ["image", "video"].includes(kind) ? "document-art" : kind;
         const destination = _clipboardGetUploadDestination({ uploadContext });
         const valid = () => {
@@ -12191,8 +12692,10 @@ var FoundryPasteEaterRuntime = (() => {
           return canUpload() && current() && ["source", "target", "bucket"].every((key) => destination[key] === now[key]);
         };
         if (!valid()) return null;
-        const file = uploadContext === "document-art" ? await prepareVisualFile(blob, { allowPrompt: false }) : await verifyLocalFile(blob, kind === "pdf" ? "PDF" : "audio");
+        let file = uploadContext === "document-art" ? await prepareVisualFile(blob, { allowPrompt: false }) : await verifyLocalFile(blob, kind === "pdf" ? "PDF" : "audio");
         if (!file || !valid()) return null;
+        file = await require_upload_policy().prepareUpload(file, destination, { field, original: blob, also: ["pdf", "audio"].includes(kind) ? kind : null });
+        if (!valid()) return null;
         checkOutput(file);
         await _clipboardCreateFolderIfMissing(destination);
         if (!valid()) return null;
@@ -12406,7 +12909,7 @@ var FoundryPasteEaterRuntime = (() => {
             textWarning: (text) => /^(?:@UUID\[|(?:Compendium|JournalEntry|Playlist)\.|\.[\w-]+$|\{.*"uuid")/.test(text.trim()) ? "Use Paste reference beside the selector for an existing document." : "",
             async save({ file, text, name: name2 }, valid) {
               if (!valid() || (audio ? file?.kind !== "audio" : file && file.kind !== "pdf")) return false;
-              const src = file && await uploadDocumentFile(file, valid);
+              const src = file && await uploadDocumentFile(file, valid, audio ? "audio" : "handout");
               if (file && !src || !valid()) return false;
               const data = audio ? { name: name2, path: src, playing: false } : file ? { name: name2, type: "pdf", src } : _clipboardCreateTextPageData(text, name2);
               let created, linked = parent;
@@ -12696,11 +13199,13 @@ var FoundryPasteEaterRuntime = (() => {
         const current = () => writable(entry, kind) && (element.value ?? element.innerHTML) === original;
         let applied = false;
         try {
-          const blob = expected === "media" ? await prepareVisualFile(file) : await verifyLocalFile(file, expected);
+          let blob = expected === "media" ? await prepareVisualFile(file) : await verifyLocalFile(file, expected);
           if (!blob || !current()) return false;
           if (await entry.preview({ kind, type: blob.type, size: blob.size }) !== true || !current()) return false;
-          require_budgets().checkOutput(blob);
           const destination = _clipboardGetUploadDestination({ uploadContext: "document-art" });
+          blob = await require_upload_policy().prepareUpload(blob, destination, { field: "adapter", original: file });
+          if (!current()) return false;
+          require_budgets().checkOutput(blob);
           await _clipboardCreateFolderIfMissing(destination);
           if (!current()) return false;
           const path = await _clipboardUploadBlob(blob, destination, { expected, coerceMedia: expected === "media" });
@@ -13811,7 +14316,7 @@ var FoundryPasteEaterRuntime = (() => {
         if (!allowTransfer(data)) return true;
         const current = () => editableOwner(view) === owner && view.state.doc === doc && view.state.selection.eq(selection);
         void _clipboardExecutePasteWorkflow(async () => {
-          const href = await uploadDocumentFile(file, current);
+          const href = await uploadDocumentFile(file, current, "editor");
           if (!href || !current()) {
             ui.notifications.warn("Editor changed. No link inserted. Check uploads before trying again.");
             return false;
@@ -14002,7 +14507,7 @@ var FoundryPasteEaterRuntime = (() => {
             measure: scene ? sceneSize : null,
             async save({ name, type, file }, valid) {
               const allowed = () => valid() && canUpload() && (scene || availableTypes(cls).includes(type));
-              const src = await uploadDocumentFile(file, allowed);
+              const src = await uploadDocumentFile(file, allowed, scene ? "map" : documentName === "Actor" ? "portrait" : "icon");
               if (!src || !allowed()) return false;
               const initialLevel = cls.metadata?.defaultLevelId;
               const data = scene ? {

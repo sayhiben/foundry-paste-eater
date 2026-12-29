@@ -565,3 +565,14 @@
 .pe-paste-rules footer button { flex: 1 1 auto; width: auto; }
 .pe-paste-rules button:enabled:hover { border-color: #ffb752; }
 .pe-paste-rules [data-action="save"]:enabled { background: #7c4521; }
+
+.pe-uploads fieldset { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; }
+.pe-uploads fieldset label { text-transform: capitalize; }
+.pe-uploads :is(input, textarea) { display: block; width: 100%; }
+.pe-uploads :is(textarea, pre) { background: #141620; border: 1px solid #747585; color: white; padding: .4rem; font: .9rem monospace; }
+.pe-uploads pre { max-height: 10rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pe-uploads output { color: #ffd198; }
+.pe-uploads .pe-upload-rows { overflow-y: auto; min-height: 6rem; }
+.pe-uploads .pe-upload-rows label { flex: 1; min-width: 0; }
+.pe-uploads .pe-upload-rows > div:not([hidden]), .pe-upload-tools { display: flex; gap: .5rem; align-items: center; }
+.pe-uploads .pe-upload-rows button, .pe-upload-tools button { width: auto; white-space: nowrap; }

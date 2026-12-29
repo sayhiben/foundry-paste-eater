@@ -7,6 +7,7 @@ const SHIPPED_DEFAULT_SETTINGS = Object.freeze({
   "lock-pasted-token-rotation": true,
   "public-link-checks": "link",
   "public-link-hosts": "",
+  "upload-rules": "{}",
   "paste-rules": "{}",
   "attachment-limits": "{}",
   "svg-upload-mode": "svg",

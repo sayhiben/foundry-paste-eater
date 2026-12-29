@@ -1,5 +1,5 @@
 const {_clipboardGetFilenameExtension, _clipboardGetFileExtension,
-  _clipboardNormalizeMimeType, _clipboardNormalizeSvgBlobForUpload} = require("../media");
+  _clipboardNormalizeMimeType} = require("../media");
 const {readBytes, rejectedAttachment, verifyLocalFile} = require("./media-response");
 const {bounded, check, checkBatch, checkOutput, limits} = require("./budgets");
 const {prepareVisualFile} = require("../paste/svg");
@@ -77,15 +77,19 @@ async function validateSpecialist(file, kind, ext) {
   return new File([file], file.name, {type: expected});
 }
 
-async function preparePickerFile(file, kind) {
+async function preparePickerFile(file, kind, destination) {
   checkBatch([file]);
   let output;
   if (kind === "media") {
-    const visual = await prepareVisualFile(file);
-    if (!visual) return null;
-    output = await _clipboardNormalizeSvgBlobForUpload(visual);
+    output = await prepareVisualFile(file);
+    if (!output) return null;
   } else if (["texture", "audio", "PDF"].includes(kind)) output = await verifyLocalFile(file, kind);
   else output = await bounded(() => validateSpecialist(file, kind, _clipboardGetFilenameExtension(file.name)));
+  if (destination) {
+    output = await require("./upload-policy").prepareUpload(output, destination,
+      {field: "picker", original: file, family: kind === "media" ? undefined : kind.toLowerCase()});
+  }
+  if (kind === "media") output = await require("./upload-policy").finalUploadBlob(output);
   checkOutput(output);
   const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), n => n.toString(16).padStart(2, "0")).join("");
   return new File([output], "paste-" + id + "." + _clipboardGetFileExtension(output), {type: output.type});

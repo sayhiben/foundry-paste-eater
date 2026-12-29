@@ -19,7 +19,7 @@ function canUpload() {
   return _clipboardCanUseCanvasMedia() && _clipboardHasCoreFileUploadPermissions();
 }
 
-async function uploadDocumentFile({blob, kind}, current) {
+async function uploadDocumentFile({blob, kind}, current, field = "handout") {
   const uploadContext = ["image", "video"].includes(kind) ? "document-art" : kind;
   const destination = _clipboardGetUploadDestination({uploadContext});
   const valid = () => {
@@ -27,9 +27,11 @@ async function uploadDocumentFile({blob, kind}, current) {
     return canUpload() && current() && ["source", "target", "bucket"].every(key => destination[key] === now[key]);
   };
   if (!valid()) return null;
-  const file = uploadContext === "document-art" ? await prepareVisualFile(blob, {allowPrompt: false})
+  let file = uploadContext === "document-art" ? await prepareVisualFile(blob, {allowPrompt: false})
     : await verifyLocalFile(blob, kind === "pdf" ? "PDF" : "audio");
   if (!file || !valid()) return null;
+  file = await require("../storage/upload-policy").prepareUpload(file, destination, {field, original: blob, also: ["pdf", "audio"].includes(kind) ? kind : null});
+  if (!valid()) return null;
   checkOutput(file);
   await _clipboardCreateFolderIfMissing(destination);
   if (!valid()) return null;

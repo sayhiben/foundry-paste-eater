@@ -242,6 +242,8 @@ If a chat import fails, the original link returns to the unchanged editor. If yo
 
 ## GM setup
 
+Open **Uploads → Review upload rules** to compare a draft with the current world policy. Use **Preview examples** for editable starting points, or **Add rule** to change one target. A Player chat exception can coexist with a broader image limit. Review the [rule fields and precedence](docs/attachment-policy.md) before saving. Existing worlds keep their upload behavior until you save. These checks cover Paste Eater uploads only.
+
 In **Paste defaults → Review rules**, search for a target such as *Empty canvas*. Set **audio** to **Ambient loop** to skip the question for new sounds. Selected sound replacement still asks. Target defaults apply to every supported kind unless a media row overrides them. **Reset** removes the row's override. **Use native paste** leaves the gesture to Foundry or the browser. Ordinary canvas links follow the text rule. If a download turns out to be a type set to native, the module stops before uploading and keeps a chat link editable. **Standard routing** keeps the existing behavior.
 
 **Preview recommended** shows the changes before saving. It prefers scene-only Token images, quiet chat audio cards and non-looping new sounds. Until saved, existing world choices and prompts continue to apply. Permissions, native editing, draft and recipient checks, the client bypass and explicit commands keep their own rules.

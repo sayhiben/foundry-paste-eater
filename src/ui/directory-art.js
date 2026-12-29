@@ -48,7 +48,7 @@ function artDirectory(app, root) {
       measure: scene ? sceneSize : null,
       async save({name, type, file}, valid) {
         const allowed = () => valid() && canUpload() && (scene || availableTypes(cls).includes(type));
-        const src = await uploadDocumentFile(file, allowed);
+        const src = await uploadDocumentFile(file, allowed, scene ? "map" : documentName === "Actor" ? "portrait" : "icon");
         if (!src || !allowed()) return false;
         // v14 stores artwork on a Level. Supplying only the legacy Scene
         // background can leave a correctly sized Scene with a blank initial Level.

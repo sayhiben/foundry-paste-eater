@@ -10,7 +10,18 @@ Foundry 14.371 has [File Picker permissions](https://foundryvtt.com/article/file
 
 ## ADM01 · Effective rules
 
-Add **Uploads** to the [GM policy panel](https://github.com/sayhiben/foundry-paste-eater/issues/18). Start with one recommended profile and a searchable exception list. Show an example file’s proposed output, storage location, maximum bytes, applicable authority and rule source. Support reset, export without secrets and a comparison before applying changes to existing worlds. Use one unobtrusive result for automatic work. Explain only decisions requiring intervention.
+**Current build** · The GM-only **Uploads** menu stores a sparse world profile, separate from Paste defaults. Each row is a JSON object. The first row is a declared host ceiling. It cannot prove host enforcement or grant access. Additional rules are optional. Reset removes a rule. Preview examples replaces the pending list and keeps the saved host ceiling. Compare before saving or cancel to discard. Export omits user-specific rules and attribution text. The support report masks the profile.
+
+| Field | Accepted values |
+| --- | --- |
+| Match | Optional `family`, `field`, `format` (lowercase, e.g. `jpeg`), `mime`, `destination` (`data`, `s3`, `forgevtt`), `role` (Foundry role key), `user` (ID). Omit all to apply worldwide. Use the example selectors for supported targets. |
+| Mode | `retain`, `review`, `optimize` or `deny`. A requested transform needs local support. An impossible result stops the upload. |
+| Hard limits | Positive `source` and `output` bytes, `edge` pixels, `pixels` area, `minWidth`, `minHeight`, `minGrid` pixels per square, `scale` (none, down, up, both), `maxScale` factor, `quality` floor from above zero through 1, arrays of `codecs` (output formats) and `destinations`. No backend switching. |
+| Image preferences | Up to four `qualities`, optional `attribution` text and boolean `pixelArt`, `lossless`, `stripMetadata`, `keepOriginal`. Keeping the original forbids substitution. No duplicate is saved. |
+
+For example, `{"family":"image","field":"chat","role":"PLAYER","mode":"deny"}` stops Player image uploads to chat. Every applicable hard limit, including Attachment limits, stays in effect. Specific preferences rank field, format or MIME, family, user, role and destination in that order. The panel rejects conflicting ties and empty intersections. For a file shared across two fields, such as audio posted in chat, each field resolves its own mode. A denial on either field blocks the upload. Otherwise, review on either field prompts once before writing. With `keepOriginal`, a verified SVG retains its exact bytes even when it has only a viewBox. Optional previews can be skipped when the rules would require a separate review.
+
+**Design guidance.** Start with one recommended profile and a searchable exception list. Show an example file’s proposed output, storage location, maximum bytes, applicable authority and rule source. Support reset, export without secrets and a comparison before applying changes to existing worlds. Use one unobtrusive result for automatic work. Explain only decisions requiring intervention.
 
 - Configure the server ceiling, then world defaults, media family, validated format or MIME, destination type and specific field. Within a matching rule, allow scope by role or user. Apply the most specific preference, with explicit field plus format ahead of field alone. Reject contradictory ties when saving.
 - Distinguish inherited preferences from **hard** restrictions. Apply every matching hard restriction. The smallest maximum, largest minimum and intersection of allowed formats and destinations win. A deny wins. Reject impossible combinations. No GM exemption from server policy. Allow a high-resolution exception only inside the hard limits.

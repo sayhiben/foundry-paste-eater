@@ -78,6 +78,7 @@ const CLIPBOARD_IMAGE_SHIPPED_DEFAULTS = Object.freeze({
   [CLIPBOARD_IMAGE_LOCK_PASTED_TOKEN_ROTATION_SETTING]: Object.freeze({scope: "world", config: true, value: true}),
   "public-link-checks": Object.freeze({scope: "world", config: true, value: "link"}),
   "public-link-hosts": Object.freeze({scope: "world", config: true, value: ""}),
+  "upload-rules": Object.freeze({scope: "world", config: false, value: "{}"}),
   "paste-rules": Object.freeze({scope: "world", config: false, value: "{}"}),
   "attachment-limits": Object.freeze({scope: "world", config: true, value: "{}"}),
   "svg-upload-mode": Object.freeze({scope: "world", config: true, value: "svg"}),
@@ -151,6 +152,10 @@ const CLIPBOARD_IMAGE_SETTINGS_SCHEMA = Object.freeze([
     scope: "world",
     config: false,
     type: String,
+  },
+  {
+    key: "upload-rules", name: "Upload rules", hint: "World policy for files stored by Paste Eater.",
+    scope: "world", config: false, type: String,
   },
   {
     key: "paste-rules", name: "Paste defaults", hint: "World rules for ordinary paste.",

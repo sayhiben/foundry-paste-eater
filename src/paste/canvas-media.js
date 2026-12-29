@@ -183,9 +183,15 @@ async function _clipboardPasteBlob(blob, targetFolder, {contextOptions = {}, con
   }
   const checkDecision = () => _clipboardCheckCanvasDecision(resolvedContext, mediaKind, creationChoice, resolvedReplacementBehavior);
   checkDecision();
+  const original = blob;
   blob = await prepareVisualFile(blob);
   if (!blob) return false;
-  const normalizedBlob = await _clipboardNormalizeCanvasBlob(blob);
+  const type = resolvedContext.replacementTarget?.documentName || resolvedContext.createStrategy?.documentName;
+  const field = type === "Token" ? "token" : type === "Note" ? "icon" : "tile";
+  const sharedPortrait = field === "token" && mediaKind === "image" &&
+    (creationChoice?.createBackingActor || resolvedReplacementBehavior.mode === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART);
+  const normalizedBlob = await require("../storage/upload-policy").prepareUpload(
+    await _clipboardNormalizeCanvasBlob(blob), destination, {field, original, also: sharedPortrait ? "portrait" : null});
   const preferredDimensions = await _clipboardGetPreferredMediaDimensions(normalizedBlob);
   checkDecision();
   require("../storage/budgets").checkOutput(normalizedBlob);

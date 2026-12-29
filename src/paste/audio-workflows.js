@@ -106,7 +106,7 @@ function _clipboardDescribeAttemptedAudioContent({blob, audioInput} = {}) {
   return "audio";
 }
 
-async function _clipboardResolveAudioResource(audioInput, {beforeUpload} = {}) {
+async function _clipboardResolveAudioResource(audioInput, {beforeUpload, chat = false} = {}) {
   if (!audioInput) return null;
 
   let blob = audioInput.blob || null;
@@ -143,15 +143,17 @@ async function _clipboardResolveAudioResource(audioInput, {beforeUpload} = {}) {
   if (!audioFile || (/codecs\s*=/i.test(blob.type) && !document.createElement("audio").canPlayType(blob.type))) {
     throw new Error("Unsupported audio format. Export the recording as WAV or MP3 and try again.");
   }
-  await verifyLocalFile(audioFile, "audio");
+  const verified = await verifyLocalFile(audioFile, "audio");
   const destination = _clipboardGetUploadDestination({
     uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_AUDIO,
   });
   beforeUpload?.();
-  require("../storage/budgets").checkOutput(audioFile);
+  const approved = await require("../storage/upload-policy").prepareUpload(verified, destination, {field: "audio", also: chat ? "chat" : null});
+  beforeUpload?.();
+  require("../storage/budgets").checkOutput(approved);
   await _clipboardCreateFolderIfMissing(destination);
   beforeUpload?.();
-  const uploadPath = await _clipboardUploadAudioBlob(audioFile, destination);
+  const uploadPath = await _clipboardUploadAudioBlob(approved, destination);
 
   _clipboardLog("info", "Resolved pasted audio resource", {
     name,
@@ -210,7 +212,7 @@ async function _clipboardHandleChatAudioInput(audioInput, audience) {
     const behavior = audioInput?.pasteAction === "quiet" ? {playOnceNow: false} : await _clipboardPromptChatAudioBehavior();
     if (!behavior) return false;
     audioInput.check?.();
-    const audioData = await _clipboardResolveAudioResource(audioInput, {beforeUpload: audioInput.check});
+    const audioData = await _clipboardResolveAudioResource(audioInput, {beforeUpload: audioInput.check, chat: true});
     if (!audioData?.src) return false;
     audioInput.check?.();
 
