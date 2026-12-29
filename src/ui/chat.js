@@ -122,7 +122,13 @@ function _clipboardOnChatDrop(event) {
     event.preventDefault();
     return;
   }
-  if (require("../storage/link-policy").protectedTransferLink(event.dataTransfer)) return;
+  if (require("../storage/link-policy").protectedTransferLink(event.dataTransfer)) {
+    if (event.dataTransfer.files?.length) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+    return;
+  }
   const choices = _clipboardTransferChoices(event.dataTransfer);
   if (choices) return _clipboardChooseChatFile(root, choices, event);
 

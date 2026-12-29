@@ -11616,7 +11616,13 @@ var FoundryPasteEaterRuntime = (() => {
           event.preventDefault();
           return;
         }
-        if (require_link_policy().protectedTransferLink(event.dataTransfer)) return;
+        if (require_link_policy().protectedTransferLink(event.dataTransfer)) {
+          if (event.dataTransfer.files?.length) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+          return;
+        }
         const choices = _clipboardTransferChoices(event.dataTransfer);
         if (choices) return _clipboardChooseChatFile(root, choices, event);
         const pdfInput = _clipboardExtractPdfInputFromDataTransfer(event.dataTransfer);
@@ -13409,8 +13415,9 @@ var FoundryPasteEaterRuntime = (() => {
           update();
           if (!data || !allowTransfer(data)) return;
           const plain = _clipboardReadDataTransferText(data, "text/plain") || _clipboardReadDataTransferText(data, "text/uri-list");
-          if (/https?:\/\//i.test(plain)) {
-            if (kinds.includes("text")) input.value = plain;
+          const protectedUrl = require_link_policy().protectedTransferLink(data);
+          if (protectedUrl || /https?:\/\//i.test(plain)) {
+            if (kinds.includes("text")) input.value = plain || (typeof protectedUrl === "string" ? protectedUrl : "");
             else status.textContent = "Copy the original file instead of a web link.";
           } else if (data.files?.length || Array.from(data.types || []).includes("Files")) {
             const candidate = data.files?.length === 1 && documentFile(data.files[0]);

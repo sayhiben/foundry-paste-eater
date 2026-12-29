@@ -426,6 +426,18 @@ describe("chat attachment privacy", () => {
     expect(textarea.value).toBe(draft);
   });
 
+  it("URL05 cancels a companion image drop while leaving ordinary link drops native", () => {
+    const data = {"text/plain": "https://tenor.com/view/test"};
+    const event = {currentTarget: controls, target: controls, dataTransfer: createDataTransfer({data}),
+      preventDefault: vi.fn(), stopPropagation: vi.fn()};
+    api._clipboardOnChatDrop(event);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    event.dataTransfer = createDataTransfer({data, files: [image()]});
+    api._clipboardOnChatDrop(event);
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+    expectNoPublication();
+  });
+
   it("limits dropped PDF journal access to the sender and confirmed recipients", async () => {
     editor.textContent = "/whisper B the clue";
     const pdf = new File(["pdf"], "private.pdf", {type: "application/pdf"});
