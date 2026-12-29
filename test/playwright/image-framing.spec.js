@@ -38,7 +38,10 @@ async function paste(page, {jpeg = false, chat = false} = {}) {
     }
     const clipboardData = new DataTransfer();
     clipboardData.items.add(new File([blob], jpeg ? "rotated.jpg" : "wide.png", {type: blob.type}));
-    element.dispatchEvent(new ClipboardEvent("paste", {bubbles: true, cancelable: true, clipboardData}));
+    const event = new ClipboardEvent("paste", {bubbles: true, cancelable: true});
+    // Firefox discards files supplied to the synthetic event constructor.
+    Object.defineProperty(event, "clipboardData", {value: clipboardData});
+    element.dispatchEvent(event);
   }, jpeg);
 }
 
@@ -129,7 +132,15 @@ test("ADM03 CA03 orients JPEG pixels before cropping and saves a per-destination
   try {
     await page.evaluate(() => canvas.tokens.activate());
     await paste(page, {jpeg: true});
+    const review = page.locator("dialog[open]").filter({hasText: "Review still image"});
+    const preview = review.getByRole("img", {name: "Local still preview"});
+    await expect(preview).toBeVisible();
+    await expect(preview).toHaveJSProperty("naturalWidth", 80);
+    await expect(preview).toHaveJSProperty("naturalHeight", 240);
+    expect(await page.evaluate(() => canvas.scene.tokens.size)).toBe(0);
+    await review.getByRole("button", {name: "Use still"}).click();
     const dialog = page.locator("dialog.pe-frame-dialog[open]");
+    await expect(dialog).toBeVisible();
     await dialog.locator("[data-frame-shape]").selectOption("free");
     await dialog.locator("[data-frame-action=crop]").click();
     await idle(page);

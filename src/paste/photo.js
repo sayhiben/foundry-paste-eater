@@ -91,11 +91,16 @@ async function approve(file, kind, paired) {
     const explanation = (paired ? "Only the still is selected. " : "") +
       (kind === "psd" ? "This uses the merged artwork. " : "") +
       "Check the orientation and colors. HDR may look different. Only these PNG pixels will be used, without source metadata, layers or motion.";
-    return await withDialogFocus(render => foundry.applications.api.DialogV2.confirm({
-      render, window: {title: "Review still image"}, defaultYes: false, rejectClose: false,
+    return await withDialogFocus(trackFocus => foundry.applications.api.DialogV2.confirm({
+      window: {title: "Review still image"}, defaultYes: false, rejectClose: false,
       yes: {label: "Use still"}, no: {label: "Cancel"},
-      content: '<img style="display:block;max-height:45vh;max-width:100%;margin:auto" alt="Local still preview" src="' +
-        url + '"><p>' + explanation + "</p>",
+      content: '<img style="display:block;max-height:45vh;max-width:100%;margin:auto" alt="Local still preview">' +
+        "<p>" + explanation + "</p>",
+      render(event, dialog) {
+        trackFocus(event, dialog);
+        // Foundry removes blob URLs from the dialog's HTML during sanitization.
+        dialog.element.querySelector('img[alt="Local still preview"]').src = url;
+      },
     }));
   } finally {
     URL.revokeObjectURL(url);

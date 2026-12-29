@@ -433,6 +433,7 @@ test("returns paste targeting to the canvas after clicking back into the board",
       filename: "test-animated.gif",
       mimeType: "",
     });
+    await page.getByRole("button", {name: "Still PNG"}).click();
 
     await expect.poll(async () => (await getStateSnapshot(page)).tokens.length).toBe(beforeTokenPaste.tokens.length + 1);
     const after = await getStateSnapshot(page);

@@ -1,6 +1,6 @@
 # Paste game data in Foundry 14
 
-Use this guide with the development build of [Foundry Paste Eater](../README.md). The versions below identify the formats and interfaces the adapters use. See [client verification](attachment-verification.md) for tested combinations and gaps.
+Use this guide with [Foundry Paste Eater 1.6.0](../README.md). The versions below identify the formats and interfaces the adapters use. See [client verification](attachment-verification.md) for tested combinations and gaps.
 
 ## Start a review
 

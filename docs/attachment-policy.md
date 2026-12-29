@@ -6,7 +6,7 @@
 
 In Paste Eater 1.4.2, [settings](../src/settings/schema.js) gate actions by role. [Destination selection](../src/storage/destination.js) supports User Data, Forge and configured S3 storage. [Uploads](../src/storage/upload.js) use versioned names. [Remote downloads](../src/storage/remote-url.js) read whole responses into blobs. [Media helpers](../src/media.js) handle placement dimensions, SVG dimensions and still GIF conversion. Shrinking a Tile on the map does **not** shrink the uploaded bytes. The [audit](../src/support/media-audit.js) counts known world references. It cannot certify free space or identify files safe to delete.
 
-Foundry 14.371 has [File Picker permissions](https://foundryvtt.com/article/file-picker/), [allowed extensions](https://foundryvtt.com/api/v14/variables/CONST.UPLOADABLE_FILE_EXTENSIONS.html) and a [picker API](https://foundryvtt.com/api/v14/classes/foundry.applications.apps.FilePicker.html). The installed picker checks writable locations and has handling for oversized requests. Actual upload limits also depend on the host, proxy, storage provider and account. The development build adds local optimizations and an optional [host service](trusted-uploads.md).
+Foundry 14.371 has [File Picker permissions](https://foundryvtt.com/article/file-picker/), [allowed extensions](https://foundryvtt.com/api/v14/variables/CONST.UPLOADABLE_FILE_EXTENSIONS.html) and a [picker API](https://foundryvtt.com/api/v14/classes/foundry.applications.apps.FilePicker.html). The installed picker checks writable locations and has handling for oversized requests. Actual upload limits also depend on the host, proxy, storage provider and account. Paste Eater 1.6.0 adds local optimizations and an optional [host service](trusted-uploads.md).
 
 ## ADM01 · Effective rules
 
@@ -88,7 +88,7 @@ Enlarging a photo uses bicubic interpolation and cannot recover missing detail. 
 
 ## ADM05 · Animation, clips and audio
 
-In the development build, enter a JSON array under **Audio, video and animation limits**. The default `[]` adds no track overrides. Matching rows all apply. The following example limits chat WebM to 720p, caps voice notes and allows up to two channels for other audio.
+In 1.6.0, enter a JSON array under **Audio, video and animation limits**. The default `[]` adds no track overrides. Matching rows all apply. The following example limits chat WebM to 720p, caps voice notes and allows up to two channels for other audio.
 
 ```json
 [

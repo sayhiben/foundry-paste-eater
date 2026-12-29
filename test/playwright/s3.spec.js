@@ -13,7 +13,9 @@ const {
   getNewDocuments,
   resetFoundryUiState,
   restoreClipboardRead,
+  restoreModuleSettings,
   setCanvasMousePosition,
+  setModuleSettings,
 } = require("./helpers/foundry");
 
 const GM_CREDENTIALS = {
@@ -397,8 +399,13 @@ test.describe("S3-compatible storage integration", () => {
       bucket: S3_BUCKET,
     });
 
+    let previous;
+    let isolated = false;
     try {
-      _clipboardDeleteS3Prefix(S3_BUCKET, run.uploadFolder);
+      // The Tiles layer only determines the destination under the active-layer policy.
+      previous = await setModuleSettings(page, {"default-empty-canvas-target": "active-layer"});
+      expect(_clipboardListS3Keys(S3_BUCKET, run.uploadFolder)).toHaveLength(0);
+      isolated = true;
 
       const mouse = await getSafeCanvasPoint(page, 0);
       await focusCanvas(page);
@@ -446,8 +453,18 @@ test.describe("S3-compatible storage integration", () => {
       expect(object.ContentLength).toBeGreaterThan(0);
       expect((object.ContentType || "").toLowerCase()).toBe("image/png");
     } finally {
-      await cleanupClipboardRun(page, run);
-      _clipboardDeleteS3Prefix(S3_BUCKET, run.uploadFolder);
+      try {
+        if (previous) await restoreModuleSettings(page, previous);
+      } finally {
+        try {
+          await cleanupClipboardRun(page, run);
+        } finally {
+          if (isolated) {
+            _clipboardDeleteS3Prefix(S3_BUCKET, run.uploadFolder);
+            expect(_clipboardListS3Keys(S3_BUCKET, run.uploadFolder)).toHaveLength(0);
+          }
+        }
+      }
     }
   });
 });
