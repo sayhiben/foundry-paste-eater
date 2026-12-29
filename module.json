@@ -13,7 +13,7 @@
 		}
 	],
 	"description": "Paste media, PDFs, audio, URLs, and contextual text into tiles, tokens, sounds, notes, Journal pages, playlists, and chat.",
-	"version": "1.5.0",
+	"version": "1.6.0",
 	"compatibility": {
 		"minimum": "14",
 		"verified": "14.371",
@@ -24,6 +24,6 @@
 	"styles": [ "foundry-paste-eater.css" ],
 	"url": "https://github.com/sayhiben/foundry-paste-eater",
 	"manifest": "https://github.com/sayhiben/foundry-paste-eater/releases/latest/download/module.json",
-	"download": "https://github.com/sayhiben/foundry-paste-eater/releases/download/1.5.0/foundry-paste-eater_1.5.0.zip",
-	"changelog": "https://github.com/sayhiben/foundry-paste-eater/blob/1.5.0/CHANGELOG.md"
+	"download": "https://github.com/sayhiben/foundry-paste-eater/releases/download/1.6.0/foundry-paste-eater_1.6.0.zip",
+	"changelog": "https://github.com/sayhiben/foundry-paste-eater/blob/1.6.0/CHANGELOG.md"
 }

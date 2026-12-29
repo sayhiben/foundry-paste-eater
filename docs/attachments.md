@@ -2,7 +2,7 @@
 
 The [target inventory](paste-targets.md) starts from focus. This index starts from what someone copied. IDs stay stable when adding new cases. The target column points to examples in the inventory. A type in this index is a candidate to recognize, including things that should stay text or be declined.
 
-**Foundry 14.371 · Paste Eater 1.5.0 and development changes · 29 December 2026**
+**Foundry 14.371 · Paste Eater 1.6.0 · 29 December 2026**
 
 [Link decisions](link-attachments.md) · [File and MIME support](file-attachments.md) · [GM controls](attachment-policy.md) · [Client verification](attachment-verification.md) · [Open issues](https://github.com/sayhiben/foundry-paste-eater/issues?q=is%3Aissue%20label%3Aenhancement)
 
@@ -14,9 +14,9 @@ Run `node scripts/check-paste-targets.js --html` and open `docs/attachments.html
 
 **Integration uploads in 1.5.0 ([#113][113]).** The [upload helper](../src/storage/gesture-uploads.js) shares one request for the same file and declared subfolder during a paste, including a failed request. The selected adapter can reuse that result in its document callback. The helper blocks new uploads at this point. The [upload tests](../test/unit/gesture-uploads.spec.js) cover cancellation, identical or converted filenames, changed permissions and storage limits. These checks apply to writes through Paste Eater's API.
 
-**In development after 1.5.0.** [Quick Insert][114] protects the query before clipboard inspection. [Tagger][115] adds tags to new editable placeables without another upload. At a supported directory or sheet import control, the [system registry][126] can offer review of one UTF-8 JSON file up to 2 MiB. The chosen adapter checks the file before showing a preview. Cancel leaves the world unchanged. Compare each package alone and in the [relevant combinations](../TESTING.md#module-and-system-combinations) for [#137][137].
+**New in 1.6.0.** [Quick Insert][114] protects the query before clipboard inspection. [Tagger][115] adds tags to new editable placeables without another upload. At a supported directory or sheet import control, the [system registry][126] can offer review of one UTF-8 JSON file up to 2 MiB. The chosen adapter checks the file before showing a preview. Cancel leaves the world unchanged. See [game system imports](system-imports.md) for accepted formats and [optional modules](../README.md#optional-modules) for package requirements.
 
-**Current development checks.** Compare the [system and module receivers](paste-targets.md#game-systems-and-optional-modules) with the [Phase 3 client evidence](attachment-verification.md#phase-3-integration-checks). A recognized system import, a literal TableResult label and a downloadable text file can contain the same characters. The focused action determines which operation is available.
+**Integration checks.** Compare each package alone and in the [relevant combinations](../TESTING.md#module-and-system-combinations) for [#137][137]. See the [Phase 2](attachment-verification.md#phase-2-integration-checks) and [Phase 3](attachment-verification.md#phase-3-integration-checks) client results. The same text can be a [system import](paste-targets.md#game-systems-and-optional-modules), a [RollTable result](../README.md#cards-rolltables-and-settings) or a [download on a configured host](trusted-uploads.md). The focused action determines which operation is available.
 
 **Storage and downloads.** Paste Eater's client rules are advisory without an installed trusted host [#55][55]. An optional [same-origin service](trusted-uploads.md) can apply route and reader checks [#52][52] and reserve quota [#53][53] for the writes it handles. The explicit chat and Journal download actions [#56][56] accept only host-approved UTF-8 TXT, CSV or TSV. Verify reader access, reject formula-like spreadsheet cells and keep office documents, archives and executables outside this route. A local service test does not establish production coverage.
 

@@ -89,7 +89,9 @@ function bindReferencePanel(preview) {
 
 Register during `setup` for module-wide behavior or later for a specific application. Each registration replaces the previous one for that module. Its teardown removes only that registration. Remove your own event listeners separately.
 
-In development after 1.5.0, an active module can restrict its existing registration to a system or a list of compatible systems. Supply both `id: "module:" + moduleId` and `systemId` alongside the existing options. For example, `systemId: "dnd5e"` requires both that module and that exact system ID. An array matches any one of its entries. Matching is case-sensitive. A missing system never matches a declared list. A module without a system restriction can omit `id` as before.
+Starting in 1.6.0, a module can restrict its registration to one or more game systems. For example, add `id: "module:reference-panel"` and `systemId: ["dnd5e", "pf2e"]` to the example above to offer the panel only when that module is active in either system.
+
+For a single system, use a string such as `systemId: "dnd5e"`. Any registration with `systemId` must set `id` to `"module:" + moduleId`. IDs are case-sensitive. A missing system never matches a declared list. A module without a system restriction can omit `id` as before.
 
 The registry copies these IDs at registration. Replacing a registration invalidates its pending choices. A package cannot replace a bundled adapter or gain access to clipboard text during inspection by choosing an ID. If a companion is optional, check its capability only on the actions that use it.
 
@@ -126,7 +128,7 @@ Return an array of newly created Foundry documents from `execute`, or return not
 
 ### Bundled system adapters
 
-The [system adapter work](https://github.com/sayhiben/foundry-paste-eater/issues/126) provides routing and review for system-specific mappings. The [Shadowdark adapter](../src/integrations/systems/shadowdark.js) checks character exports and monster text before opening the native importer. A bundled importer may pass the exact newly opened form root to `current(root)` while that form has focus. The original receiver, user, scene and permissions still have to match. The public registration API above remains scoped to a module.
+The [system registry](https://github.com/sayhiben/foundry-paste-eater/issues/126) routes imports for [supported game systems](system-imports.md). The [Shadowdark adapter](../src/integrations/systems/shadowdark.js) checks character exports and monster text before opening the native importer. A bundled importer may pass the exact newly opened form root to `current(root)` while that form has focus. The original receiver, user, scene and permissions still have to match. The public registration API above remains scoped to a module.
 
 - Register a unique `system:<name>` with the exact supported system ID or IDs. Include `moduleId` only for a required companion. Check the installed document models and version before offering any mapping.
 - Use a focused world Actor, Item or Journal create button, or [bind an exact sheet receiver](../src/integrations/systems/receivers.js) with a live capability check. Editors require explicit opt-in. Selected canvas documents keep their own behavior. An eligible empty canvas keeps **Paste as Journal text** as a choice.

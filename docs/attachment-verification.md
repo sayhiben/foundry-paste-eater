@@ -4,6 +4,31 @@
 
 **Baseline on 28 December 2026.** Windows host, Foundry VTT 14.371, Universal Tabletop 1.2.1, GM account, local build of Paste Eater 1.4.2. Record newer results alongside their versions. Count a native check only for the exact producer, gesture, target, role and device tested. Keep failures and blocked cases visible. A blank platform history means pending.
 
+## 1.6.0 release checks
+
+**29 December 2026 UTC · Windows · Foundry 14.371 · Universal Tabletop System 1.2.1.** Chrome 159.0.8154.113 and Firefox 146.0.1 used a disposable world with GM and Player accounts. Clipboard events and test files were synthetic. The additional touch checks used Chrome emulation.
+
+### Photo review and cropping
+
+- **EXIF orientation · FILE03, FILE04, CA03.** The first run waited for cropping while the still-image review was open. Checking the preview itself then exposed a zero-width image. Foundry removed the local image URL from the dialog markup. Paste Eater now assigns the verified PNG after render. Chrome and Firefox displayed 80 × 240 pixels before any Token creation. After approval the saved crop had the expected blue and red edges. The Token framing preference survived reload.
+- **Phone pair and artwork · [#57](https://github.com/sayhiben/foundry-paste-eater/issues/57).** Chrome displayed the [rotated 48 × 64 still](review/target-57.png) and a 2 × 1 merged PSD. Cancel made no upload. Each approval uploaded one PNG. The motion payload and test metadata stayed out of the resulting image. Physical phone inputs remain pending.
+- **JPEG conversion · ADM03, CH01.** Chrome’s canvas encoder included a color profile, opening photo review before the optimizer. A metadata-free JPEG exercised the intended format restrictions directly. Chrome and Firefox verified zero writes for the denied output and one 64 × 32 PNG for the allowed output.
+
+### Browser and storage results
+
+- **Chrome · 192 distinct cases passed across the full run and reruns.** The first run passed 180 of 196 cases. Four failed, eight more in the same serial chat file did not run, and Windows skipped four macOS Finder checks. The two JPEG cases are described above. The chat-to-canvas test now chooses **Still PNG** for an animated GIF before checking for one new Token and no second message. On the fixed build (JavaScript SHA-256 prefix `b5cad456f37b`), all 23 cases in the four affected files passed together. The change to the runtime was confined to the photo preview.
+- **S3 · FS01, FS04.** An interrupted framing test left the canvas targeting Tokens. The first canvas upload check stopped at Token creation. The rerun set and restored the active-layer policy. Both the focused picker and canvas cases verified PNG metadata in the designated bucket and empty test prefixes after cleanup. The uploaded Tile texture rendered with its expected dimensions.
+- **Firefox · seven checks passed.** In addition to both JPEG checks, verified square SVG sizing, external SVG rejection and local conversion, chat upload, scene upload and manual paste after clipboard denial. The first EXIF test delivered an empty transfer in Firefox. Assigning the test clipboard explicitly, as in the shared helper, delivered the intended file.
+- **Chrome supplemental checks.** Cancelling both group whispers kept the drafts and made no upload. Scene-only, default and Chess Piece Token creation respected rotation choices. Verified animated WebP on a Tile, PDFs through the scene prompt and picker, and scene and chat uploads with touch emulation. An observer-only Journal blocked the Player’s PDF before upload. Recommended defaults preserved the destination, client values and hidden settings.
+
+### Populated world · [#137](https://github.com/sayhiben/foundry-paste-eater/issues/137)
+
+Chrome passed nine configurations. Start and finish with Paste Eater alone. Check Quick Insert 3.8.0 and Monk’s Enhanced Journal 14.02 individually and together. Do the same with Tagger 1.6.0 and Sequencer 4.3.2. For the populated world, enable all four plus Monk’s Active Tile Triggers 14.01 and Universal Battlemap Importer 6.1.2.
+
+- The GM’s Shift bypass left the scene unchanged. PNG creation and replacement each uploaded once. Replacement preserved Tile dimensions and position. A restricted Player could do neither. Quick Insert owned its search field. No additional Notes, Actors or chat messages appeared.
+- The first Tagger run counted an extra Tile update. Inspecting the changes separately confirmed a single `paste-eater` tag on creation. The texture update on replacement preserved that tag.
+- Quick Insert failed to initialize with its default subtype filters on Universal Tabletop. The search checks passed after disabling **Add default filters for subtypes** and reloading. The original module set and setting were restored. See the [earlier comparison](#phase-2-integration-checks) for the baseline without Paste Eater.
+
 ## Phase 2 integration checks
 
 **29 December 2026 UTC · development after 1.5.0 · Windows · Chrome 159.0.8154.113 · Foundry 14.371 · User Data.** The [combination plan](../TESTING.md#module-and-system-combinations) tracks [#137](https://github.com/sayhiben/foundry-paste-eater/issues/137). These are automated UI and synthetic clipboard tests. Native keyboard, menu and mobile paste remain unverified.

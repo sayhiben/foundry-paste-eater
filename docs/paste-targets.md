@@ -1,6 +1,6 @@
 # Paste targets in Foundry VTT
 
-**Foundry 14.371 · Universal Tabletop System 1.2.1 · Paste Eater 1.5.0 and development changes · reviewed 29 December 2026**
+**Foundry 14.371 · Universal Tabletop System 1.2.1 baseline · Paste Eater 1.6.0 · reviewed 29 December 2026**
 
 Run `node scripts/check-paste-targets.js --html` in the source checkout and open `docs/paste-targets.html` to search by field, input type, issue number or support. The tables below are the source of truth.
 
@@ -27,11 +27,11 @@ Resolve the item once per gesture. Check type and access before fetching or writ
 
 **Integrations in 1.5.0 ([#113][113]).** The [registry](../src/integrations/registry.js) checks the active package, target and input kind. The [paste pipeline](../src/paste/pipeline.js) allows a synchronous veto before choosing an action. An exclusive action takes priority. Otherwise, competing choices appear in **Paste As**. Closing the chooser cancels the paste. Existing fields, editors and private chat retain their own handling. An active package can use [registerIntegration](../src/integrations/index.js) to supply an importer or sheet action.
 
-**In development after 1.5.0.** [Quick Insert][114] keeps search pastes native, including events retargeted to the window. Its own hooks control indexing and visibility. [Tagger][115] adds tags only to editable placeables returned by the chosen creation. The [system registry][126] checks the exact system ID and any required companion. A matching adapter can recognize text on an eligible empty map, a focused directory create control or an explicitly registered sheet control. Individual game importers remain proposals.
+**New in 1.6.0.** [Quick Insert][114] keeps search pastes native, including events retargeted to the window. Its own hooks control indexing and visibility. [Tagger][115] adds tags only to editable placeables returned by the chosen creation. The [system registry][126] checks the exact system ID and any required companion. See [game systems and optional modules](#game-systems-and-optional-modules) for supported actions on an empty map, a focused directory button or a specific sheet control.
 
 ### Reading a row
 
-The **Paste Eater** column includes development changes. The **Verify** column and [proposed routing checks](clipboard-platforms.md#proposed-routing-checks) describe tests to run. Record observed results separately in [client verification](attachment-verification.md).
+The **Paste Eater** column describes 1.6.0 support. The **Verify** column and [proposed routing checks](clipboard-platforms.md#proposed-routing-checks) describe tests to run. Record observed results separately in [client verification](attachment-verification.md).
 
 - **Core** describes native behavior or an available control. **L** means the surface was seen live. **S** means evidence from the installed source, templates, schema or documentation. **X** means conditional, unavailable in stock play or dependent on another package. A field, picker or drag target alone does not prove native file paste.
 - **Yes** means an existing route, **Some** means a partial or conditional match, **No** means no dedicated handler, and **Guard** marks a deliberate native boundary to test. These labels do not promise a successful upload. Version 1.4.2 adds draft protection, private recipient confirmation and a client setting for native paste.
@@ -246,9 +246,10 @@ See the [File Picker](https://foundryvtt.com/article/file-picker/), [picker elem
 
 ## Game systems and optional modules
 
-At **Create Actor** or on an eligible empty canvas, review a [supported game format](system-imports.md) before creating anything. A matching system and receiver are required. Use the [combination plan](../TESTING.md#module-and-system-combinations) to compare each action with a plain Note, a native text control and a denied role. Check the [Phase 3 evidence](attachment-verification.md#phase-3-integration-checks) for the exact versions and limits.
+For Actor imports, focus **Create Actor** or paste text on an eligible empty canvas. Check the [system guide](system-imports.md) for other destinations and the [optional module guide](../README.md#optional-modules) for package-specific actions. Use the [combination plan](../TESTING.md#module-and-system-combinations) to compare each action with a plain Note, a native text control and a denied role. See the [Phase 2](attachment-verification.md#phase-2-integration-checks) and [Phase 3](attachment-verification.md#phase-3-integration-checks) results for exact versions and limits.
 
 - **D&D 5e** [#127][127] recognizes an NPC statblock. **Pathfinder 2e** [#128][128] offers rule element review at an editable Item. Both can convert selected prose patterns in opted-in editors. Test native bypass and one undo before saving.
+- **Shadowdark** [#132][132] opens its native importer for a monster statblock or Shadowdarklings character. Version 4.1.3 requires a second paste of the character JSON in its importer.
 - **Call of Cthulhu** [#130][130], **ARS** [#136][136] and **Savage Worlds** [#133][133] have distinct NPC formats. Verify the native previews, manual Dhole’s House file selection and the SWADE companion enabled and disabled. **LANCER** [#129][129] is deferred until it supports Foundry 14.
 - **Daggerheart** [#131][131] reviews an adversary, environment or focused card artwork. **Shadowrun 2e** [#134][134] separates character data and private Shadowland handouts. **Swords & Wizardry** [#135][135] can review unidentified treasure, an NPC or a group with Tokens. Compare an item or journal receiver against an Actor receiver before confirming.
 - **Token Magic FX** [#119][119] accepts a limited list of filter parameters on an editable selection. **Mass Edit** [#124][124] retains its own preset paste and offers batch texture replacement with a separate undo. **Item Piles** [#122][122] requires a configured companion and a connected GM. Check creation, then change just one state image and verify the linked scope. **Battlemap Importer** [#120][120] stages supported maps for native submission. **Monk’s Enhanced Journal** [#123][123] resolves the active page before applying artwork, slides or an editor image.
@@ -265,7 +266,7 @@ At **Create Actor** or on an eligible empty canvas, review a [supported game for
 
 **Automated coverage for [#113][113].** The [registry tests](../test/unit/integration-registry.spec.js) exercise activation, vetoes and error isolation. The [pipeline tests](../test/unit/paste-pipeline.spec.js) cover synchronous claims, cancellation, target changes and map file batches. The [creation tests](../test/unit/created-documents.spec.js) and [explicit workflows](../test/unit/explicit-integrations.spec.js) distinguish new documents from updates, cancellations and private messages. The [Playwright scenarios](../test/playwright/integration-registry.spec.js) cover the chooser, a new Tile, whisper privacy, a detached field and Player permissions. Record browser observations separately in [client verification](attachment-verification.md).
 
-**Development checks.** The [Quick Insert tests](../test/unit/integrations/quick-insert.spec.js) cover focus and native event handling. The [Tagger tests](../test/unit/integrations/tagger.spec.js) cover new documents, replacement and permission changes. For [#137][137], follow the [combination matrix](../TESTING.md#module-and-system-combinations) with the same focus, selection and gesture. Distinguish a test adapter from a real package and a synthetic event from native input.
+**Integration checks.** The [Quick Insert tests](../test/unit/integrations/quick-insert.spec.js) cover focus and native event handling. The [Tagger tests](../test/unit/integrations/tagger.spec.js) cover new documents, replacement and permission changes. For [#137][137], follow the [combination matrix](../TESTING.md#module-and-system-combinations) with the same focus, selection and gesture. Distinguish a test adapter from a real package and a synthetic event from native input.
 
 ## Validation and maintenance
 
