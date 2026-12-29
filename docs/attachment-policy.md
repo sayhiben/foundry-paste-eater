@@ -21,6 +21,8 @@ Foundry 14.371 has [File Picker permissions](https://foundryvtt.com/article/file
 
 For example, `{"family":"image","field":"chat","role":"PLAYER","mode":"deny"}` stops Player image uploads to chat. Every applicable hard limit, including Attachment limits, stays in effect. Specific preferences rank field, format or MIME, family, user, role and destination in that order. The panel rejects conflicting ties and empty intersections. For a file shared across two fields, such as audio posted in chat, each field resolves its own mode. A denial on either field blocks the upload. Otherwise, review on either field prompts once before writing. With `keepOriginal`, a verified SVG retains its exact bytes even when it has only a viewBox. Optional previews can be skipped when the rules would require a separate review.
 
+For converted images, both the source and the encoded file must meet the upload restrictions. A JPEG that may only become PNG cannot be uploaded when PNG is denied. If another permitted format fits, the encoder can use that format within both sets of limits.
+
 **Design guidance.** Start with one recommended profile and a searchable exception list. Show an example file’s proposed output, storage location, maximum bytes, applicable authority and rule source. Support reset, export without secrets and a comparison before applying changes to existing worlds. Use one unobtrusive result for automatic work. Explain only decisions requiring intervention.
 
 - Configure the server ceiling, then world defaults, media family, validated format or MIME, destination type and specific field. Within a matching rule, allow scope by role or user. Apply the most specific preference, with explicit field plus format ahead of field alone. Reject contradictory ties when saving.
@@ -50,6 +52,8 @@ Treat response headers as hints. Count actual bytes from a [stream reader](https
 
 ## ADM03 · Automatic avatar and portrait optimization
 
+**Current build.** The following optional image rules take effect only after GM review. They apply to supported receivers. Adding a rule for a card does not add a card receiver.
+
 | Example target | Local source maximum | Long edge | Stored maximum | Preferred result |
 | --- | ---: | ---: | ---: | --- |
 | Small icon or preview | 8 MiB | 256 px | 96 KiB | Transparent WebP or PNG |
@@ -57,11 +61,13 @@ Treat response headers as hints. Count actual bytes from a [stream reader](https
 | Actor portrait or Token (AR02, CA07) | 16 MiB | 1,024 px | 512 KiB | WebP, preserve alpha |
 | Card face or illustrated handout (CT09, JO05) | 24 MiB | 2,048 px | 2 MiB | Favor legibility, allow lossless |
 
-These settings require an eligible receiver. [Portrait buttons](https://github.com/sayhiben/foundry-paste-eater/issues/26) remain a separate feature. A small compliant image can pass through unchanged if metadata rules permit.
+The example rules use `stripMetadata: true` to encode fresh pixels even for a small still. Set it to false only when retaining a compliant original with its metadata is appropriate. For required credit, enter the approved text in `attribution` and allow PNG. This writes that text as a UTF-8 Copyright field. Check the artwork's licensing terms first. Other source metadata is discarded on conversion. An animation that would require conversion is refused. The existing still-GIF texture route remains separate.
+
+For a custom avatar rule, use `{"field":"avatar","family":"image","mode":"optimize","source":16777216,"edge":512,"output":262144,"codecs":["webp","png","jpeg"],"quality":0.72,"qualities":[0.86,0.80,0.72],"stripMetadata":true}`. Use `minWidth` and `minHeight` to enforce a readability floor in pixels.
 
 1. For a **10 MB, 4,000 × 3,000** still photo, validate type and work limits, apply [orientation once](https://developer.mozilla.org/en-US/docs/Web/API/Window/createImageBitmap), convert to a consistent display color space and remove GPS, camera details and embedded thumbnails. Preserve attribution where required.
-2. Fit within both axes without cropping or stretching. The avatar becomes **512 × 384** in landscape orientation. Use high-quality filtered resampling, such as [Lanczos3](https://sharp.pixelplumbing.com/api-resize/) where available, with alpha-aware filtering to avoid halos. Keep pixel art on a separate nearest-neighbor profile.
-3. Try [WebP with transparency](https://developers.google.com/speed/webp/docs/compression) at encoder quality 0.86, then 0.80 and 0.72. Measure actual output each time. Retry from the source at successively smaller dimensions down to a configured readability floor. Bound retries. Quality numbers vary by encoder.
+2. Fit within both axes without cropping or stretching. The avatar becomes **512 × 384** in landscape orientation. The browser's high-quality canvas filter works on premultiplied alpha. Keep pixel art on a separate profile.
+3. Try [WebP with transparency](https://developers.google.com/speed/webp/docs/compression) at encoder quality 0.86, then 0.80 and 0.72. Measure actual output each time. Retry from the source at successively smaller dimensions down to a configured readability floor. At most four sizes and four quality settings per lossy codec are attempted. Quality numbers vary by encoder.
 4. Check the [actual encoded MIME](https://developer.mozilla.org/en-US/docs/Web/API/HTMLCanvasElement/toBlob), bytes, dimensions, alpha and successful decode. Permit PNG for lossless or transparent fallback and JPEG only for opaque artwork. Upload one compliant result with matching extension. If none fits, explain the failing limit. Never fall back to the oversize original. Save through the normal form lifecycle.
 
 ## ADM04 · Maps and legibility

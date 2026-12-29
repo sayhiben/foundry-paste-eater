@@ -3139,6 +3139,188 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/storage/optimize.js
+  var require_optimize = __commonJS({
+    "src/storage/optimize.js"(exports, module) {
+      var { bounded, check, checkDimensions, limits, refuse } = require_budgets();
+      var { rasterHeader } = require_preflight();
+      var { readBytes, verifyLocalFile } = require_media_response();
+      var { compatibleFormat } = require_media_capabilities();
+      function imageSizes(width, height, rule) {
+        const edge = rule.edge ?? Infinity;
+        const pixels = rule.pixels ?? Infinity;
+        const max = Math.min(Math.min(edge, pixels) / Math.max(width, height), Math.sqrt(pixels / (width * height)));
+        const min = Math.max((rule.minWidth || 0) / width, (rule.minHeight || 0) / height);
+        const fixed = rule.mode === "retain" || rule.scale === "none";
+        if (min > 1 || max < min || fixed && max < 1) {
+          refuse("The image cannot meet the required dimensions without losing detail. Check the scale and legibility limits.");
+        }
+        const sizes = [];
+        let factor = Math.min(1, max);
+        for (let attempt = 0; attempt < 4; attempt++) {
+          let w = Math.max(1, Math.round(width * factor));
+          let h = Math.max(1, Math.round(height * factor));
+          if (w * h > pixels) {
+            w = Math.max(1, Math.floor(width * factor));
+            h = Math.max(1, Math.floor(height * factor));
+          }
+          if (w * h <= pixels && w >= (rule.minWidth || 1) && h >= (rule.minHeight || 1) && !sizes.some(([x, y]) => x === w && y === h)) sizes.push([w, h]);
+          if (fixed || factor === min || w === 1 && h === 1) break;
+          factor = Math.max(min, factor * 0.8);
+        }
+        return sizes;
+      }
+      function addCredit(blob, credit) {
+        const data = new TextEncoder().encode("iTXtCopyright\0\0\0\0\0" + credit);
+        const chunk = new Uint8Array(data.length + 8);
+        const view = new DataView(chunk.buffer);
+        view.setUint32(0, data.length - 4);
+        chunk.set(data, 4);
+        let crc = -1;
+        for (const byte of data) {
+          crc ^= byte;
+          for (let i = 0; i < 8; i++) crc = crc >>> 1 ^ (crc & 1 ? 3988292384 : 0);
+        }
+        view.setUint32(chunk.length - 4, ~crc);
+        return new Blob([blob.slice(0, -12), chunk, blob.slice(-12)], { type: blob.type });
+      }
+      function pixelsOf(bitmap, width, height) {
+        const canvas2 = document.createElement("canvas");
+        canvas2.width = width;
+        canvas2.height = height;
+        const ctx = canvas2.getContext("2d", { willReadFrequently: true });
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(bitmap, 0, 0, width, height);
+        const pixels = ctx.getImageData(0, 0, width, height).data;
+        return { canvas: canvas2, pixels };
+      }
+      async function verifyResult(file, canvas2, pixels) {
+        await verifyLocalFile(file);
+        const result = await createImageBitmap(file);
+        try {
+          const { width, height } = canvas2;
+          if (result.width !== width || result.height !== height) return false;
+          const decoded = pixelsOf(result, width, height);
+          decoded.canvas.width = 0;
+          for (let i = 3; i < pixels.length; i += 4) {
+            if (pixels[i] !== decoded.pixels[i]) return false;
+          }
+          return true;
+        } finally {
+          result.close();
+        }
+      }
+      async function encode(source, width, height, rule, signal) {
+        checkDimensions(width, height);
+        const { memory } = limits();
+        check(source.width * source.height * 4 + width * height * 24, memory, "image working memory bytes");
+        const { canvas: canvas2, pixels } = pixelsOf(source, width, height);
+        let transparent = false;
+        for (let i = 3; i < pixels.length; i += 4) {
+          if (pixels[i] !== 255) {
+            transparent = true;
+            break;
+          }
+        }
+        const qualities = (rule.qualities ?? [0.86, 0.8, 0.72]).filter((q) => q >= (rule.quality || 0)).slice(0, 4);
+        for (const codec of new Set(rule.codecs ?? ["webp", "png", "jpeg"])) {
+          if (!["webp", "png", "jpeg"].includes(codec) || codec === "jpeg" && transparent || codec !== "png" && (rule.lossless || rule.attribution)) continue;
+          const type = "image/" + codec;
+          const name = "pasted_image." + (codec === "jpeg" ? "jpg" : codec);
+          if (!compatibleFormat({ blob: { type, name }, url: null }, "image")) continue;
+          for (const quality of codec === "png" ? [void 0] : qualities) {
+            signal.throwIfAborted();
+            let blob = await new Promise((resolve) => canvas2.toBlob(resolve, type, quality));
+            signal.throwIfAborted();
+            if (!blob?.size || blob.type !== type) break;
+            if (rule.attribution) blob = addCredit(blob, rule.attribution);
+            if (blob.size > rule.output) continue;
+            const file = new File([blob], name, { type });
+            if (await verifyResult(file, canvas2, pixels)) return file;
+          }
+        }
+        return null;
+      }
+      async function orientedBitmap(blob, type, signal) {
+        try {
+          return await createImageBitmap(blob, { imageOrientation: "from-image" });
+        } catch (error) {
+          if (type !== "image/jpeg" || error.name !== "InvalidStateError") throw error;
+          const image = new Image();
+          const url = URL.createObjectURL(blob);
+          try {
+            image.src = url;
+            await image.decode();
+            signal.throwIfAborted();
+            return await createImageBitmap(image);
+          } finally {
+            URL.revokeObjectURL(url);
+          }
+        }
+      }
+      function encodingAttempts(width, height, rule, sizes, { candidates }) {
+        if (!candidates) return sizes.map(([x, y]) => [x, y, rule]);
+        const attempts = [];
+        for (const candidate of candidates.values()) {
+          try {
+            for (const [x, y] of imageSizes(width, height, candidate)) attempts.push([x, y, candidate]);
+          } catch (error) {
+            if (!error.clipboardFileRejected) throw error;
+          }
+        }
+        if (!attempts.length) refuse("No encoded format meets the upload rules. Check the format and dimension restrictions.");
+        return attempts.sort((a, b) => b[0] * b[1] - a[0] * a[1]);
+      }
+      async function transform(blob, rule, signal, context) {
+        const type = blob.type.split(";")[0].trim().toLowerCase().replace(/^image\/jpg$/, "image/jpeg");
+        check(blob.size, rule.source, "image source bytes");
+        check(blob.size, limits().memory, "working memory bytes");
+        const allFrames = type === "image/gif" || type === "image/webp";
+        const [w, h, frames = 1] = rasterHeader(await readBytes(allFrames ? blob : blob.slice(0, 1024 * 1024)), type);
+        signal.throwIfAborted();
+        checkDimensions(w, h, frames);
+        const passthrough = !rule.stripMetadata && !rule.attribution && blob.size <= rule.output && (!rule.codecs || rule.codecs.includes(type.slice(6)));
+        if (passthrough && !rule.minWidth && !rule.minHeight && Math.max(w, h) <= (rule.edge ?? Infinity) && w * h <= (rule.pixels ?? Infinity)) return blob;
+        const source = frames === 1 ? await orientedBitmap(blob, type, signal) : null;
+        try {
+          signal.throwIfAborted();
+          const { width, height } = source || { width: w, height: h };
+          checkDimensions(width, height);
+          const sizes = imageSizes(width, height, rule);
+          const unscaled = sizes[0]?.[0] === width && sizes[0]?.[1] === height;
+          if (unscaled && passthrough) return blob;
+          if (!source || rule.mode === "retain") {
+            refuse("The original cannot meet the upload rules. Export a compatible file without changing its animation.");
+          }
+          for (const [x, y, outputRule] of encodingAttempts(width, height, rule, sizes, context)) {
+            signal.throwIfAborted();
+            const file = await encode(source, x, y, outputRule, signal);
+            if (file) return file;
+          }
+          refuse("No compatible image fits the byte, quality and legibility limits. Export a smaller image or ask the GM.");
+        } finally {
+          source?.close();
+        }
+      }
+      async function optimizeImage(blob, rule, context = {}) {
+        const caps = limits();
+        const resolved = {
+          ...rule,
+          source: Math.min(rule.source ?? Infinity, caps.source),
+          output: Math.min(rule.output ?? Infinity, caps.output, caps.stored)
+        };
+        try {
+          return await bounded((signal) => transform(blob, resolved, signal, context), null, context.signal);
+        } catch (error) {
+          if (error.clipboardFileRejected) throw error;
+          refuse("Could not process this image locally. Export a smaller compatible image and try again.");
+        }
+      }
+      module.exports = { optimizeImage, imageSizes };
+    }
+  });
+
   // src/storage/upload-policy.js
   var require_upload_policy = __commonJS({
     "src/storage/upload-policy.js"(exports, module) {
@@ -3146,8 +3328,8 @@ var FoundryPasteEaterRuntime = (() => {
       var { _clipboardGetSetting } = require_schema();
       var { _clipboardGetFileExtension, _clipboardNormalizeMimeType, _clipboardNormalizeSvgBlobForUpload } = require_media();
       var { check, checkOutput, refuse } = require_budgets();
-      var { readBytes, canonicalType } = require_media_response();
-      var { rasterHeader } = require_preflight();
+      var { canonicalType } = require_media_response();
+      var { optimizeImage } = require_optimize();
       var approvals = /* @__PURE__ */ new WeakMap();
       function artContext(target) {
         const { fieldName, documentName, document: doc } = target;
@@ -3201,18 +3383,27 @@ var FoundryPasteEaterRuntime = (() => {
         const format = _clipboardGetFileExtension(file).replace(/^jpg$/, "jpeg");
         if (rule.codecs && !rule.codecs.includes(format)) refuse("This output format is not permitted by the upload rules.");
       }
-      async function fitImage(blob, rule) {
-        if (rule.stripMetadata || rule.attribution || rule.minGrid) refuse("This rule needs a compatible local image processor.");
-        const bytes = await readBytes(blob);
-        let size;
-        try {
-          size = rasterHeader(bytes, blob.type);
-        } catch {
-          refuse("Cannot check image bounds for this format.");
+      function encodingRules(profile, input, rule, sourceSize) {
+        if (!profile.rules.some((row) => row.format || row.mime)) return null;
+        const inherited = { host: { ...rule, mode: void 0 }, rules: profile.rules };
+        const candidates = /* @__PURE__ */ new Map();
+        const encoders = ["webp", "png", "jpeg"];
+        for (const format of new Set(rule.codecs ?? encoders)) {
+          if (!encoders.includes(format)) continue;
+          const mime = "image/" + format;
+          const output = { ...input, format, mime, originalMime: void 0, originalFormat: void 0 };
+          let candidate;
+          try {
+            candidate = effectiveRule(inherited, output).rule;
+          } catch (error) {
+            if (!error.clipboardFileRejected) throw error;
+            continue;
+          }
+          if (candidate.mode === "deny" || candidate.keepOriginal || candidate.minGrid || sourceSize > candidate.source || candidate.codecs && !candidate.codecs.includes(format) || rule.attribution && candidate.attribution !== rule.attribution) continue;
+          if (candidate.mode !== "review") candidate.mode = rule.mode;
+          candidates.set(mime, { ...candidate, codecs: [format] });
         }
-        const [w, h] = size;
-        if (w < (rule.minWidth || 1) || h < (rule.minHeight || 1) || Math.max(w, h) > rule.edge || w * h > rule.pixels) refuse("The image cannot meet the upload dimensions.");
-        return blob;
+        return candidates;
       }
       async function prepareUpload(blob, destination, context) {
         const profile = parseProfile();
@@ -3223,7 +3414,7 @@ var FoundryPasteEaterRuntime = (() => {
         const source = fileContext(original, destination, context);
         input.originalMime = source.mime;
         input.originalFormat = source.format;
-        const { rule, matches } = effectiveRule(profile, input);
+        let { rule, matches } = effectiveRule(profile, input);
         if (context.optional && rule.mode === "review") return null;
         if (rule.mode === "deny") refuse("The upload rules do not allow this file or destination.");
         if (rule.keepOriginal && source.format !== input.format) refuse("This rule requires the original format.");
@@ -3231,8 +3422,18 @@ var FoundryPasteEaterRuntime = (() => {
         let output = blob;
         const rows = [profile.host, ...matches.map((index) => profile.rules[index - 1])];
         const sizing = rows.some((row) => row.edge || row.pixels || row.minWidth || row.minHeight || row.minGrid);
-        if (input.family === "image" && (sizing || rule.stripMetadata || rule.attribution)) {
-          output = await fitImage(blob, rule);
+        const conversion = rule.mode !== "retain" && (blob.size > rule.output || rule.codecs && !rule.codecs.includes(input.format));
+        if (input.family === "image" && (sizing || rule.stripMetadata || rule.attribution || conversion)) {
+          if (rule.minGrid || !["png", "jpeg", "webp", "gif", "apng", "avif", "bmp"].includes(input.format)) {
+            refuse("Cannot apply these image rules to this source. Export a compatible still.");
+          }
+          const candidates = encodingRules(profile, input, rule, Math.max(original.size, blob.size));
+          output = await optimizeImage(blob, rule, { ...input, candidates });
+          if (output !== blob && candidates) {
+            rule = candidates.get(canonicalType(output.type));
+            if (!rule) refuse("The upload rules do not allow this encoded format.");
+            if (context.optional && rule.mode === "review") return null;
+          }
         } else if (sizing && ["texture", "video"].includes(input.family)) {
           refuse("Cannot verify the requested dimensions on this format.");
         }
@@ -4969,6 +5170,34 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/storage/image-profiles.js
+  var require_image_profiles = __commonJS({
+    "src/storage/image-profiles.js"(exports, module) {
+      var sizes = [
+        ["avatar", 16, 512, 256],
+        ["portrait", 16, 1024, 512],
+        ["token", 16, 1024, 512],
+        ["icon", 8, 256, 96],
+        ["card", 24, 2048, 2048],
+        ["handout", 24, 2048, 2048]
+      ];
+      var imageProfiles = sizes.map(([field, sourceMiB, edge, outputKiB]) => ({
+        field,
+        family: "image",
+        mode: "optimize",
+        source: sourceMiB * 1024 ** 2,
+        edge,
+        output: outputKiB * 1024,
+        stripMetadata: true,
+        scale: "down",
+        codecs: ["webp", "png", "jpeg"],
+        quality: 0.72,
+        qualities: [0.86, 0.8, 0.72]
+      }));
+      module.exports = { imageProfiles };
+    }
+  });
+
   // src/settings/upload-panel.js
   var require_upload_panel = __commonJS({
     "src/settings/upload-panel.js"(exports, module) {
@@ -4976,7 +5205,7 @@ var FoundryPasteEaterRuntime = (() => {
       var { _clipboardGetSetting } = require_schema();
       var { parseProfile, validateProfile, effectiveRule, fields, roles, sources, families } = require_upload_rules();
       var examples = [
-        { family: "image", field: "avatar", mode: "retain", source: 16777216, output: 262144, edge: 512 },
+        ...require_image_profiles().imageProfiles,
         { family: "image", field: "map", mode: "review", output: 33554432, keepOriginal: true },
         { family: "audio", field: "audio", mode: "retain", output: 8388608 }
       ];

@@ -4,6 +4,22 @@
 
 **Baseline on 28 December 2026.** Windows host, Foundry VTT 14.371, Universal Tabletop 1.2.1, GM account, local build of Paste Eater 1.4.2. Record newer results alongside their versions. Count a native check only for the exact producer, gesture, target, role and device tested. Keep failures and blocked cases visible. A blank platform history means pending.
 
+## Encoded image restrictions
+
+**28 December 2026, Windows Chrome 159, Foundry 14.371, Universal Tabletop System 1.2.1, GM, User Data.** Runtime SHA-256 prefix `088d056600a1`. Two Playwright cases passed. A synthetic 128 x 64 JPEG paste with PNG as the sole output and PNG denied produced zero uploads and no chat message. Denying WebP by MIME while permitting PNG produced one message and one stored PNG. Decoding it confirmed the output-specific 64 x 32 dimensions. The large avatar case still produced one 512 x 384 image within 256 KiB. No physical gesture was tested.
+
+## Local image processing · ADM03, AR10 and AR02
+
+**28 December 2026 · Windows · browser-only.** Playwright ran the #45 source helpers with stubbed permissions and settings. Generated 4,000 × 3,000 PNGs had a transparent corner and a noisy band. Each avatar and portrait reopened as WebP at 512 × 384 and 1,024 × 768 respectively. Transparent and opaque samples measured alpha 0 and 255. Adding a required credit produced PNG. The separate icon probe used a smaller source because the 10 MB fixture exceeded the 8 MiB icon limit and was refused as intended.
+
+| Browser | Source bytes | Avatar bytes | Portrait bytes | Credited avatar bytes |
+| --- | --- | --- | --- | --- |
+| Chrome 159.0.8154.113 | 10,104,490 | 10,738 | 69,742 | 134,817 |
+| Firefox 146.0.1 | 10,208,919 | 30,184 | 115,858 | 169,579 |
+| Windows WebKit 26.0 | 9,989,224 | 33,014 | 125,988 | 165,012 |
+
+Firefox initially rejected the rotated JPEG Blob. The image-element fallback then passed. All three decoded the 100 × 80 orientation-6 JPEG as 80 × 100, red above blue, with no EXIF marker in the output. Half-transparent green composited over black and white within one channel level of the expected colors. These checks used generated files in memory. They do not verify upload destinations, real phone cameras, native gestures or actual Safari devices.
+
 ## Upload review for shared files
 
 **28 December 2026, Windows Chrome 159, Foundry 14.371, Universal Tabletop System 1.2.1, GM, User Data.** Runtime SHA-256 prefix `5f98409169fc`. Two Playwright cases passed with synthetic WAV pastes. With the recommended audio rule and a chat review rule, canceling upload review sent no file or message. A retry with confirmation sent one file and one chat card. The ordinary audio card case passed with no new canvas objects. The first attempt found the dialog title only as a heading. The rerun located it that way. Native clipboard gestures remain unverified.

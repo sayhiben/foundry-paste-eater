@@ -3,7 +3,7 @@ const {_clipboardGetSetting} = require("./schema");
 const {parseProfile, validateProfile, effectiveRule, fields, roles, sources, families} = require("./upload-rules");
 
 const examples = [
-  {family: "image", field: "avatar", mode: "retain", source: 16777216, output: 262144, edge: 512},
+  ...require("../storage/image-profiles").imageProfiles,
   {family: "image", field: "map", mode: "review", output: 33554432, keepOriginal: true},
   {family: "audio", field: "audio", mode: "retain", output: 8388608},
 ];

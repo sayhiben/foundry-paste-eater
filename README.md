@@ -224,7 +224,7 @@ Hosted video, music and podcast pages stay editable, including timestamps and pl
 
 ### Attachment limits
 
-A GM can set **Attachment limits** in Configure Settings. Enter a JSON object with the limits you want to change. For example, `{"files":4,"source":16777216,"output":262144}` accepts at most four files, allows up to 16 MiB per input and stores at most 256 KiB per output. The module checks the actual output after any supported conversion. It won't automatically shrink an oversized photo. Export a smaller copy if it doesn't fit.
+A GM can set **Attachment limits** in Configure Settings. Enter a JSON object with the limits you want to change. For example, `{"files":4,"source":16777216,"output":262144}` accepts at most four files, allows up to 16 MiB per input and stores at most 256 KiB per output. The module checks the actual output after any supported conversion. To shrink still images before upload, review the [avatar, portrait and icon examples](docs/attachment-policy.md#adm03--automatic-avatar-and-portrait-optimization). For example, the avatar rule fits a 4,000 × 3,000 photo into 512 × 384 pixels at 256 KiB or less. Only the verified result uploads. If the image cannot fit, the existing art stays in place. Add required credit before removing original metadata.
 
 Use `{}` for the [default limits and units](docs/attachment-policy.md#adm02--input-output-and-work-budgets). These checks apply to Paste Eater uploads on each client. They don't measure other uploads or enforce server quotas.
 
