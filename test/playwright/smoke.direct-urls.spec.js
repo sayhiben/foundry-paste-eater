@@ -180,6 +180,7 @@ test("extracts a media URL from pasted HTML and creates a tile", async ({foundry
 
 test("downloads a direct media url into a focused actor portrait field instead of creating canvas media", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
+  const previous = await setModuleSettings(page, {"paste-rules": JSON.stringify({"frame.portrait": "full"})});
   try {
     const actorSheet = await page.evaluate(() => {
       const appId = `clipboard-art-${Date.now()}`;
@@ -235,6 +236,7 @@ test("downloads a direct media url into a focused actor portrait field instead o
     expect(after.notes.length).toBe(before.notes.length);
     expect(after.messages.length).toBe(before.messages.length);
   } finally {
+    await restoreModuleSettings(page, previous);
     await page.evaluate(() => {
       for (const app of Object.values(ui.windows)) {
         if (app?.document?.documentName !== "Actor") continue;
@@ -428,6 +430,7 @@ test("downloads a direct media URL and creates a tile", async ({foundryPage: pag
 
 test("downloads a direct media URL and creates a token", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
+  const previous = await setModuleSettings(page, {"paste-rules": JSON.stringify({"frame.token": "full"})});
   try {
     const mouse = await getSafeCanvasPoint(page, 22);
     await focusCanvas(page);
@@ -451,6 +454,7 @@ test("downloads a direct media URL and creates a token", async ({foundryPage: pa
     expect(token.actorId).toBeTruthy();
     expect(actorInfo.actorExists).toBe(true);
   } finally {
+    await restoreModuleSettings(page, previous);
     await cleanupClipboardRun(page, run);
   }
 });
@@ -489,6 +493,7 @@ test("downloads a direct video url and creates a tile", async ({foundryPage: pag
 
 test("downloads a direct media URL and replaces a selected token in place", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
+  const previous = await setModuleSettings(page, {"paste-rules": JSON.stringify({"frame.token": "full"})});
   try {
     const mouse = await getSafeCanvasPoint(page, 23);
     await focusCanvas(page);
@@ -525,6 +530,7 @@ test("downloads a direct media URL and replaces a selected token in place", asyn
     expect(updated.width).toBe(token.width);
     expect(updated.height).toBe(token.height);
   } finally {
+    await restoreModuleSettings(page, previous);
     await cleanupClipboardRun(page, run);
   }
 });

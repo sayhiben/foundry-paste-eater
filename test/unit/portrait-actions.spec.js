@@ -50,6 +50,18 @@ describe("Portrait and icon actions (AR02–04, AR10, CT02–03, DI08, DI11, FIL
     expect(confirm).not.toHaveBeenCalled();
   });
 
+  it.each(["core.svg", "system.svg", "custom.png"])("preserves %s during portrait-only saves", async src => {
+    const actor = {
+      documentName: "Actor", prototypeToken: {texture: {src}}, update: vi.fn(),
+      constructor: {DEFAULT_ICON: "core.svg", getDefaultArtwork: () => ({texture: {src: "system.svg"}})},
+      toObject: () => ({img: "old.png"}),
+    };
+    await require("../../src/paste/portraits").savePortrait(actor, "new.png");
+    if (src !== "custom.png") {
+      expect(actor.update).toHaveBeenCalledExactlyOnceWith({img: "new.png", "prototypeToken.texture.src": src}, {diff: false});
+    } else expect(actor.update).toHaveBeenCalledExactlyOnceWith({img: "new.png"});
+  });
+
   it.each(["Actor", "Item"])("confirms only the current %s before an immediate change", async type => {
     const parent = {update: vi.fn()};
     const {owner, field} = open(type, {immediate: true, doc: {parent}});

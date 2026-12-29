@@ -580,6 +580,7 @@ test("pastes a Finder-copied jpeg as a tile through the native macOS paste event
 
 test("pastes an image as a token on the Tokens layer", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
+  const previous = await setModuleSettings(page, {"paste-rules": JSON.stringify({"frame.token": "full"})});
   try {
     const mouse = await getSafeCanvasPoint(page, 1);
     await focusCanvas(page);
@@ -639,6 +640,7 @@ test("pastes an image as a token on the Tokens layer", async ({foundryPage: page
       await page.evaluate(tokenId => canvas.scene.tokens.get(tokenId).actor.sheet.close(), token.id);
     }
   } finally {
+    await restoreModuleSettings(page, previous);
     await cleanupClipboardRun(page, run);
   }
 });

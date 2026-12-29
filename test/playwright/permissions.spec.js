@@ -472,6 +472,7 @@ test("non-gm scene controls require both the world toggle and canvas-media role 
     await preparePlayerUploadFolders(gmPage, run, ["canvas"]);
     previousSettings = await setModuleSettings(gmPage, {
       "allow-non-gm-scene-controls": false,
+      "paste-rules": JSON.stringify({"frame.token": "full"}),
       "enable-scene-paste-tool": true,
       "enable-scene-upload-tool": true,
       "minimum-role-canvas-media": "PLAYER",

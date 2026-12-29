@@ -1,5 +1,5 @@
 const {placeableArtTarget, samePalette, _clipboardOnRenderDrawingPalette} = require("./paste/placeable-art");
-const {_clipboardOnRenderPortrait, portraitTarget, portraitPicker} = require("./paste/portraits");
+const {_clipboardOnRenderPortrait, portraitTarget, portraitPicker, savePortrait} = require("./paste/portraits");
 const {
   _clipboardDescribeImageInput,
   _clipboardLog,
@@ -570,7 +570,7 @@ function _clipboardPopulateArtFieldTarget(targetInfo, value, imageInput = null) 
 
   if (targetInfo.imageAction) {
     // Never submit another field (especially Macro.command) on the user's behalf.
-    if (targetInfo.immediate) return targetInfo.document.update({img: value}).then(() => true);
+    if (targetInfo.immediate) return savePortrait(targetInfo.document, value).then(() => true);
     targetInfo.field.setAttribute("src", value);
     return true;
   }

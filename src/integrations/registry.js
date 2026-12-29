@@ -182,7 +182,10 @@ class IntegrationRegistry {
   /** null yields the whole event, [] means no adapter action. */
   inspect(metadata, internal, options) {
     const entries = this.checkVetoes(metadata, internal, options);
-    if (!entries) return null;
+    return entries ? this.resolve(entries) : null;
+  }
+
+  resolve(entries) {
     const actions = new Map();
     for (const {entry, view} of entries) {
       try {
@@ -193,6 +196,8 @@ class IntegrationRegistry {
           if (!validAction(action) || actions.has(action.id)) continue;
           const {id, label, icon, priority, exclusive, execute} = action;
           actions.set(id, {id, label, icon, priority, exclusive: exclusive === true, entry,
+            confirmChoice: entry.builtIn && action.confirmChoice === true,
+            isCurrent: entry.builtIn && typeof action.isCurrent === "function" ? action.isCurrent.bind(action) : undefined,
             execute: ctx => this.active(entry) && execute.call(action, ctx)});
         }
       } catch {

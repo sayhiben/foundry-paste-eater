@@ -29,6 +29,37 @@ describe("CA04 WI04 EX03 FILE03 • scope the integration pipeline to the winnin
     foundry.applications.api = {DialogV2: {wait}};
   });
 
+  it.each(["execute", "cancel", "stale", "core"])("WI04 resolves built-ins for only the chosen file (%s)", async mode => {
+    const registry = require("../../src/integrations").registry;
+    let allowed = true;
+    action.isCurrent = () => allowed;
+    const veto = vi.fn();
+    registry.register({moduleId: "paint", label: "Paint", targets: ["canvas"], kinds: ["image"],
+      shouldYield: veto, resolveActions: resolve}, true);
+    const other = new File(["other"], "other.png", {type: "image/png"});
+    wait.mockImplementationOnce(async ({buttons}) => {
+      if (mode === "stale") allowed = false;
+      return buttons[mode === "cancel" ? 2 : mode === "core" ? 1 : 0].callback();
+    });
+    const proto = window.HTMLDialogElement.prototype;
+    proto.showModal = function() { this.open = true; };
+    proto.close = function() { this.open = false; };
+    onTestFinished(() => { delete proto.showModal; delete proto.close; });
+    const event = paste([other, image], {"text/plain": "alternate"});
+    await route(event);
+    expect(resolve).not.toHaveBeenCalled();
+    document.querySelectorAll(".foundry-paste-eater-file-choice div button")[1].click();
+    await flush();
+    expect(veto).toHaveBeenCalledOnce();
+    expect(resolve).toHaveBeenCalledOnce();
+    expect(resolve.mock.calls[0][0]).toMatchObject({text: null, html: null, files: [image]});
+    expect(wait).toHaveBeenCalledOnce();
+    expect(execute).toHaveBeenCalledTimes(mode === "execute" ? 1 : 0);
+    if (mode === "execute") expect(execute.mock.calls[0][0].files[0]).toBe(image);
+    expect(canvas.scene.tiles.contents).toHaveLength(mode === "core" ? 1 : 0);
+    expect(env.MockFilePicker.upload).toHaveBeenCalledTimes(mode === "core" ? 1 : 0);
+  });
+
   it("publishes one frozen API during init and retains the registration through ready", async () => {
     const init = vi.fn(), ready = vi.fn();
     const remove = register({onInit: init, onReady: ready});

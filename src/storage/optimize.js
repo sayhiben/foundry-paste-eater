@@ -242,4 +242,4 @@ async function optimizeImage(blob, rule, context = {}) {
   }
 }
 
-module.exports = {optimizeImage, imageSizes, gridBounds};
+module.exports = {optimizeImage, imageSizes, gridBounds, orientedBitmap};

@@ -115,7 +115,7 @@ function eligible(owner, context, kind, checkJournal, drop) {
 async function choose(actions, element) {
   actions.sort((a, b) => b.priority - a.priority || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const winner = actions.find(action => action.exclusive);
-  if (winner || actions.length === 1) return winner || actions[0];
+  if (winner || (actions.length === 1 && !actions[0].confirmChoice)) return winner || actions[0];
   const Dialog = foundry.applications.api?.DialogV2;
   if (!Dialog?.wait) return null;
   try {
@@ -141,7 +141,8 @@ async function executeAdapter(action, plan) {
   const {entry} = action;
   const {metadata, internal, current} = plan;
   const structured = entry.builtIn && entry.identity.systems.length > 0 && ["text", "json"].includes(metadata.kind);
-  const valid = () => registry.active(entry) && current();
+  const valid = importer => registry.active(entry) && current(structured ? importer : undefined) &&
+    (!action.isCurrent || action.isCurrent() === true);
   const uploads = gestureUploads(internal.files, entry.subfolders, valid);
   try {
     if (!valid()) return false;
@@ -150,7 +151,7 @@ async function executeAdapter(action, plan) {
       text: internal.files.length ? null : internal.text, html: internal.files.length ? null : internal.html,
       ...(entry.builtIn && !structured && {rawEvent: internal.rawEvent}),
       ...(structured ? {surface: internal.surface, folder: internal.folder ?? null, html: null} :
-        {ensureUploaded: uploads.ensureUploaded}),
+        {ensureUploaded: entry.builtIn ? uploads.ensureUploaded : (file, route) => uploads.ensureUploaded(file, route)}),
       isCurrent: valid,
     });
     uploads.start();
@@ -175,13 +176,13 @@ function targetCheck(owner, context, kind, drop = false, systemOnly = false) {
   const element = owner.target;
   const originalDocument = element.ownerDocument;
   let checkJournal;
-  return () => {
+  return importer => {
     try {
       if (game.user !== user || game.system?.id !== id || game.system?.version !== version ||
           element.ownerDocument !== originalDocument || _clipboardTokenizerOpen()) return false;
       // Reuse the native ownership rules after dialogs and as uploads progress.
       // The original event is already consumed and its composed path may be gone.
-      const live = require("../ui/paste-events")._clipboardResolvePasteTarget({target: element});
+      const live = require("../ui/paste-events")._clipboardResolvePasteTarget({target: element}, importer);
       if (owner.surface) return live === owner && globalThis.canvas?.scene === scene && globalThis.canvas?.level === level;
       if (live?.target !== element || live.app !== owner.app || live.doc !== owner.doc ||
           live.isCanvasTarget !== owner.isCanvasTarget) return false;
@@ -210,17 +211,38 @@ function planCanvasFiles(event, owner, context, choices, modifiers) {
     if (!groups.has(kind)) groups.set(kind, []);
     groups.get(kind).push(choice.input.blob);
   }
-  const checks = new Map();
+  const plans = new Map();
   for (const [kind, files] of groups) {
     const current = targetCheck(owner, context, kind);
-    checks.set(kind, current);
+    plans.set(kind, {current});
     if (!current() || !registry.entries.size) continue;
     const {metadata, internal} = snapshot(event, owner, context, kind, files, modifiers);
-    if (registry.shouldYield(metadata, internal)) return null;
+    const entries = registry.checkVetoes(metadata, internal);
+    if (!entries) return null;
+    plans.set(kind, {current, metadata, internal, entries});
   }
-  // The file chooser also yields to other edits. In particular, a PDF must
-  // still be going to the Journal and audience captured before selection.
-  return ({kind, input}) => checks.get(kind === "media" ? _clipboardVisualKind(input) : kind)?.() ?? true;
+  // Retain the original selection, Journal audience and vetoes. Only bundled
+  // media actions receive the chosen file, never any alternate representations.
+  return async (choice, runCore) => {
+    const {input} = choice;
+    const kind = choice.kind === "media" ? _clipboardVisualKind(input) : choice.kind;
+    const plan = plans.get(kind);
+    if (!plan) return runCore();
+    const {current, entries} = plan;
+    if (!current()) return false;
+    if (!entries?.length) return runCore();
+    const index = plan.internal.files.indexOf(input.blob);
+    if (index < 0) return false;
+    const metadata = Object.freeze({...plan.metadata, files: Object.freeze([plan.metadata.files[index]])});
+    const internal = Object.freeze({...plan.internal, files: Object.freeze([input.blob]), text: null, html: null});
+    const actions = registry.resolve(entries.filter(({entry}) => entry.builtIn && !entry.identity.systems.length)
+      .map(({entry}) => ({entry, view: internal})));
+    if (!actions.length) return runCore();
+    const core = coreAction("canvas", kind, coreLabel(kind, context), runCore);
+    const action = await choose([...actions, core], owner.target);
+    if (action === core) return current() && runCore();
+    return action ? executeAdapter(action, {current, metadata, internal}) : false;
+  };
 }
 
 // Resolve and consume in the same stack frame. The workflow lock then covers
@@ -263,7 +285,7 @@ function dispatchPaste(event, owner, context, kind, input, workflow, modifiers) 
   event.preventDefault();
   event.stopPropagation();
   return _clipboardExecutePasteWorkflow(async () => {
-    const action = candidates.length === 1 ? candidates[0] : await choose(candidates, element);
+    const action = candidates.length === 1 && !candidates[0].confirmChoice ? candidates[0] : await choose(candidates, element);
     if (!action) return false;
     if (action !== core) return executeAdapter(action, plan);
     if (candidates.length > 1 && !current()) return false;

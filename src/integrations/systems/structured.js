@@ -68,7 +68,7 @@ function offer(view, {id, label, priority = 50, allow, map, preview, apply}) {
   return [{
     id, label: file ? "Review JSON for this destination" : label, priority, icon: "fa-solid fa-paste",
     async execute(ctx) {
-      const current = () => ctx.isCurrent() && allow(view);
+      const current = importerRoot => ctx.isCurrent(importerRoot) && allow(view);
       if (!current()) return false;
       let value = model;
       if (file) {

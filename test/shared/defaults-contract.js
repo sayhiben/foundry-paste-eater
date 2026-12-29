@@ -8,6 +8,7 @@ const SHIPPED_DEFAULT_SETTINGS = Object.freeze({
   "public-link-checks": "link",
   "public-link-hosts": "",
   "upload-rules": "{}",
+  // Missing frame.token / portrait / avatar / combatant keys all mean Ask.
   "paste-rules": "{}",
   "attachment-limits": "{}",
   "svg-upload-mode": "svg",

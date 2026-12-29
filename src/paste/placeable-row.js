@@ -98,7 +98,7 @@ function prepareRowPaste(doc, current, content) {
   };
   return {
     message: "Replace only this " + doc.documentName + "’s artwork in the current Scene.",
-    run: () => _clipboardHandleImageBlob(content.blob, {context}),
+    run: framed => _clipboardHandleImageBlob(content.blob, {context, framed}),
   };
 }
 

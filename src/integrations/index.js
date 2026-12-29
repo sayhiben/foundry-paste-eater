@@ -6,11 +6,17 @@ const registry = new IntegrationRegistry();
 
 // Bundled adapters belong here. The public wrapper deliberately never forwards
 // the internal registration flag or returns the registry itself.
-const builtIns = [
-  require("./adapters/quick-insert").quickInsert,
-  require("./adapters/tagger").tagger,
-];
 function initIntegrations() {
+  // Wait for the core modules to finish loading before adapters import their helpers.
+  const builtIns = [
+    require("./adapters/quick-insert").quickInsert,
+    require("./adapters/tagger").tagger,
+    require("./adapters/sequencer").sequencer,
+    require("./adapters/monks-active-tiles").monksActiveTiles,
+    require("./adapters/tidy5e").tidy5e,
+    require("./adapters/tokenizer").tokenizer,
+    require("./systems/shadowdark").shadowdark,
+  ];
   for (const adapter of builtIns) {
     // Module enablement reloads the world. The API itself may appear after init.
     if (!adapter.moduleId || game.modules.get(adapter.moduleId)?.active) registry.register(adapter, true);

@@ -8,7 +8,9 @@ const {startUploads, finishUploads} = require("../storage/artifacts");
 
 function _clipboardTokenizerOpen() {
   return game.modules.get("vtta-tokenizer")?.active &&
-    Object.values(ui.windows).some(windowApp => windowApp.id === "tokenizer-control");
+    require("../field-targets")._clipboardIterateApplicationInstances().some(app =>
+      app.id === "tokenizer-control" && app.rendered !== false &&
+      (app.element?.nodeType === 1 ? app.element : app.element?.[0])?.isConnected !== false);
 }
 
 function _clipboardHasPasteConflict({respectCopiedObjects = true} = {}) {

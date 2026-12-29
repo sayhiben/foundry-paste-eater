@@ -117,11 +117,11 @@ async function _clipboardCreatePastedTokenActorWithType({path, mediaKind, width,
   return recordCreated(actor);
 }
 
-async function _clipboardResolvePastedTokenCreationChoice() {
+async function _clipboardResolvePastedTokenCreationChoice(frame) {
   if (!_clipboardShouldCreateBackingActors()) return {createBackingActor: false, actorType: null};
   const configuredType = _clipboardGetConfiguredPastedTokenActorType();
   if (configuredType === CLIPBOARD_IMAGE_PASTED_TOKEN_ACTOR_TYPE_ASK) {
-    return _clipboardPromptPastedTokenActorType();
+    return _clipboardPromptPastedTokenActorType(frame);
   }
 
   return {
