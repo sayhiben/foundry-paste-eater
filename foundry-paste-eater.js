@@ -5098,6 +5098,7 @@ var FoundryPasteEaterRuntime = (() => {
       }
       function _clipboardIsCurrentCanvasContext(context, { kind = "media", checkSelection = true, allowPinned = false } = {}) {
         if (!_clipboardCanvasReady()) return false;
+        if (context?.rowCurrent && !context.rowCurrent()) return false;
         const owner = context?.[CANVAS_OWNER];
         if (owner && (owner.scene !== canvas.scene || owner.level !== canvas.level)) return false;
         if (!checkSelection) return true;
@@ -9890,6 +9891,7 @@ var FoundryPasteEaterRuntime = (() => {
         }
       }
       module.exports = {
+        checkHandoutTarget,
         _clipboardDescribePdfInput,
         _clipboardGetPdfFilename,
         _clipboardGetPdfDisplayName,
@@ -14018,6 +14020,230 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/paste/placeable-row.js
+  var require_placeable_row = __commonJS({
+    "src/paste/placeable-row.js"(exports, module) {
+      var { _clipboardCanReplaceDocument } = require_context();
+      var { _clipboardSettingEnabled, _clipboardCanUseCanvasMedia, _clipboardCanUseCanvasText, explainPasteRule } = require_settings();
+      var { _clipboardHasCoreFileUploadPermissions } = require_storage();
+      var {
+        _clipboardGetAssociatedTextNoteData,
+        _clipboardAttachPlaceablePdf,
+        _clipboardAppendPdfPageToSceneNote,
+        _clipboardEnsurePlaceableTextNote,
+        _clipboardAppendTextToSceneNote
+      } = require_notes();
+      var { _clipboardCheckTextDestination, _clipboardApplyJournalSelection, _clipboardJournalSelectionGuard } = require_journal_targets();
+      var { checkHandoutTarget, _clipboardGetEligiblePdfSceneNoteDocuments, _clipboardResolvePdfResource } = require_pdf_workflows();
+      var { _clipboardResolveAudioResource } = require_audio_workflows();
+      var { _clipboardHandleImageBlob } = require_canvas_media();
+      var kinds = {
+        Token: ["image", "video", "text", "pdf"],
+        Tile: ["image", "video", "text", "pdf"],
+        Note: ["image", "text", "pdf"],
+        AmbientSound: ["audio"],
+        Drawing: ["image"],
+        Wall: ["image"]
+      };
+      function allowed(doc, kind) {
+        const type = doc.documentName;
+        if (!kinds[type]?.includes(kind) || !_clipboardSettingEnabled("enable-scene-paste-tool") || !game.user.isGM && (game.paused || !_clipboardSettingEnabled("allow-non-gm-scene-controls")) || kind !== "text" && !_clipboardHasCoreFileUploadPermissions()) return false;
+        const target = type === "AmbientSound" ? "canvas" : ["Drawing", "Wall"].includes(type) ? "field" : type;
+        if (explainPasteRule(target, kind).action === "native") return false;
+        if (kind === "text" || kind === "pdf") return _clipboardCanUseCanvasText();
+        if (target === "field" || target === "canvas") return _clipboardCanUseCanvasMedia();
+        return _clipboardCanReplaceDocument(type, doc);
+      }
+      function eligible(doc) {
+        return doc && Object.hasOwn(kinds, doc.documentName) && doc.parent === canvas.scene && !doc.locked && !doc.hidden && doc.visible !== false && doc.viewed && (doc.documentName !== "Wall" || doc.door > 0 && doc.animation?.type) && doc.canUserModify?.(game.user, "update", {}) && kinds[doc.documentName].some((kind) => allowed(doc, kind));
+      }
+      function handout(doc, { kind, text, blob }, check) {
+        const note = doc.documentName === "Note";
+        const pdf = kind === "pdf";
+        const link = note ? doc : _clipboardGetAssociatedTextNoteData(doc);
+        const checkDestination = !pdf ? _clipboardCheckTextDestination : note ? (target) => _clipboardGetEligiblePdfSceneNoteDocuments([target]) : checkHandoutTarget;
+        const guard = _clipboardJournalSelectionGuard([doc], (target) => {
+          check();
+          checkDestination(target);
+        });
+        guard();
+        const scope = link?.entryId ? "Use the linked Journal and keep its readers." : pdf ? "Create a Journal with Observer access for all Players, including future pages." : "Create a new Journal.";
+        const effect = note ? pdf ? "Link this Note to the PDF page." : "Append to this Note\u2019s Journal." : "Use or create this object\u2019s linked Note.";
+        return {
+          message: scope + " " + effect,
+          async run() {
+            guard();
+            const resource = pdf && await _clipboardResolvePdfResource({ blob }, { beforeUpload: guard, preview: false });
+            if (pdf && !resource?.src) return false;
+            return _clipboardApplyJournalSelection([doc], guard, (target, pages, beforePin) => {
+              if (pdf) return note ? _clipboardAppendPdfPageToSceneNote(target, resource, pages, beforePin) : _clipboardAttachPlaceablePdf(target, resource, pages, beforePin);
+              return note ? _clipboardAppendTextToSceneNote(target, text, pages, beforePin) : _clipboardEnsurePlaceableTextNote(target, text, null, pages, beforePin);
+            }, { uploaded: pdf });
+          }
+        };
+      }
+      function prepareRowPaste(doc, current, content) {
+        const kind = content?.kind;
+        const rowCurrent = () => current() && allowed(doc, kind);
+        if (!rowCurrent()) return;
+        const check = () => {
+          if (!rowCurrent()) throw new Error("The Placeables row or its permissions changed. Choose it again.");
+        };
+        if (kind === "text" || kind === "pdf") return handout(doc, content, check);
+        if (kind === "audio") {
+          return {
+            message: "Replace the recording only. Keep the sound\u2019s position and playback settings.",
+            async run() {
+              check();
+              const audio = await _clipboardResolveAudioResource({ blob: content.blob }, { beforeUpload: check });
+              check();
+              if (!audio?.src) return false;
+              await doc.update({ path: audio.src });
+              return true;
+            }
+          };
+        }
+        const context = {
+          rowCurrent,
+          requireCanvasFocus: false,
+          pasteAction: "local",
+          replacementTarget: { documentName: doc.documentName, documents: [doc], requestedCount: 1 }
+        };
+        return {
+          message: "Replace only this " + doc.documentName + "\u2019s artwork in the current Scene.",
+          run: () => _clipboardHandleImageBlob(content.blob, { context })
+        };
+      }
+      module.exports = { eligible, prepareRowPaste };
+    }
+  });
+
+  // src/ui/placeable-rows.js
+  var require_placeable_rows = __commonJS({
+    "src/ui/placeable-rows.js"(exports, module) {
+      var { eligible, prepareRowPaste } = require_placeable_row();
+      var { documentFile } = require_document_files();
+      var { _clipboardExecutePasteWorkflow } = require_workflow_runner();
+      var { allowTransfer } = require_budgets();
+      var { _clipboardReadDataTransferText: read } = require_transfer_text();
+      var { _clipboardNormalizePastedText } = require_text();
+      function rowContent(transfer) {
+        if (!transfer || !allowTransfer(transfer)) return;
+        const files = Array.from(transfer.files || []);
+        const text = read(transfer, "text/plain", null);
+        if (text === null || read(transfer, "text/uri-list", null) !== "") return;
+        if (files.length || Array.from(transfer.types || []).includes("Files")) {
+          if (files.length !== 1 || read(transfer, "text/html", null) !== "" || /https?:\/\//i.test(text)) return;
+          return documentFile(files[0]);
+        }
+        const normalized = _clipboardNormalizePastedText(text);
+        if (normalized) return { kind: "text", text: normalized };
+      }
+      async function focusField(doc, current) {
+        const app = doc.sheet;
+        await app.render({ force: true });
+        if (!current() || app.document !== doc || !app.isEditable) return;
+        const drawing = doc.documentName === "Drawing";
+        if (drawing) app.changeTab("fill", "sheet");
+        const name = drawing ? "texture" : "animation.texture";
+        const field = app.form?.querySelector('file-picker[name="' + name + '"] input:enabled');
+        if (field) {
+          field.focus();
+          field.select();
+        }
+      }
+      function review(button, doc, current) {
+        const owner = button.ownerDocument;
+        const dialog = owner.createElement("dialog");
+        dialog.className = "foundry-paste-eater-draft placeable-row-paste";
+        dialog.setAttribute("aria-label", button.title);
+        dialog.innerHTML = '<h2></h2><label class="excerpt">Paste here<textarea rows="4" autofocus></textarea></label><p role="status"></p><footer><button type="button">Cancel</button><button type="button" disabled>Apply</button></footer>';
+        dialog.querySelector("h2").textContent = button.title;
+        const input = dialog.querySelector("textarea");
+        input.placeholder = doc.documentName === "AmbientSound" ? "Paste one local recording" : "Paste text or one local file";
+        const [cancel, apply] = dialog.querySelectorAll("button");
+        const status = dialog.querySelector("p");
+        let pending;
+        function reset() {
+          pending = null;
+          apply.disabled = true;
+          status.textContent = "";
+        }
+        input.addEventListener("input", reset);
+        input.addEventListener("paste", (event) => {
+          if (event.defaultPrevented || event.isComposing || require_paste_events().bypassPaste(owner, event)) return;
+          event.preventDefault();
+          event.stopPropagation();
+          reset();
+          input.value = "";
+          try {
+            const content = rowContent(event.clipboardData);
+            if (content) pending = prepareRowPaste(doc, current, content);
+            if (pending) {
+              input.value = content.text || content.blob.name || content.blob.type;
+              status.textContent = pending.message;
+              apply.disabled = false;
+              return;
+            }
+          } catch {
+          }
+          status.textContent = "Check the row, permissions and file type. Paste one supported item.";
+        });
+        dialog.addEventListener("close", () => dialog.remove(), { once: true });
+        cancel.addEventListener("click", () => dialog.close());
+        apply.addEventListener("click", async () => {
+          if (!dialog.open || !pending || apply.disabled) return;
+          const { run } = pending;
+          dialog.close();
+          if (!await _clipboardExecutePasteWorkflow(run, { respectCopiedObjects: false, privateChat: true })) {
+            ui.notifications.warn("Row paste stopped. Check the target and uploads before retrying.");
+          }
+        });
+        owner.body.append(dialog);
+        dialog.showModal();
+      }
+      function bindPlaceableRows(tab, root) {
+        const { scene, level } = canvas;
+        const type = tab.documentClass?.documentName;
+        const Tab = CONFIG[type]?.sidebar?.applicationClass;
+        if (!Tab || !(tab instanceof Tab) || !scene || !level) return;
+        for (const row of root.querySelectorAll(".placeable-entry[data-entry-id]")) {
+          const id = row.dataset.entryId;
+          const doc = scene.getEmbeddedDocument(type, id);
+          if (!eligible(doc) || row.querySelector("[data-paste-row]")) continue;
+          const button = root.ownerDocument.createElement("button");
+          button.type = "button";
+          button.className = "inline-control icon fa-solid fa-paste";
+          button.title = "Paste to " + type + " \xB7 " + (row.querySelector(".label")?.textContent || id);
+          button.setAttribute("aria-label", button.title);
+          button.dataset.pasteRow = type;
+          button.addEventListener("dblclick", (event) => event.stopPropagation());
+          button.addEventListener("click", (event) => {
+            event.stopPropagation();
+            const snapshot = () => JSON.stringify([
+              doc.name,
+              doc.texture?.src,
+              doc.path,
+              doc.x,
+              doc.y,
+              doc.entryId,
+              doc.pageId,
+              doc.actorId,
+              doc._stats?.modifiedTime
+            ]);
+            const before = snapshot();
+            const current = () => canvas.ready && canvas.scene === scene && canvas.level === level && tab.rendered && tab.options.directory?.tab === tab && tab.element.contains(row) && button.isConnected && row.contains(button) && row.dataset.entryId === id && !button.closest("[hidden], [inert], :disabled, [aria-hidden=true]") && button.checkVisibility?.({ visibilityProperty: true }) !== false && doc.object && tab.isEntryVisible(doc.object) && scene.getEmbeddedDocument(type, id) === doc && eligible(doc) && before === snapshot();
+            if (!current()) return ui.notifications.warn("Select a visible, editable row in the current Level.");
+            if (["Drawing", "Wall"].includes(type)) return focusField(doc, current);
+            review(button, doc, current);
+          });
+          row.append(button);
+        }
+      }
+      module.exports = { bindPlaceableRows };
+    }
+  });
+
   // src/index.js
   var require_index = __commonJS({
     "src/index.js"(exports, module) {
@@ -14050,6 +14276,7 @@ var FoundryPasteEaterRuntime = (() => {
           require_directory_art().artDirectory(app, root);
         });
         Hooks.on("getSceneControlButtons", uiHandlers._clipboardAddSceneControlButtons);
+        Hooks.on("renderPlaceableTab", require_placeable_rows().bindPlaceableRows);
         Hooks.on("renderDrawingPalette", fieldTargets._clipboardOnRenderDrawingPalette);
         Hooks.on("renderDocumentSheetV2", fieldTargets._clipboardOnRenderPortrait);
         Hooks.on("renderChatInput", uiHandlers._clipboardOnRenderChatInput);

@@ -456,6 +456,7 @@ async function _clipboardHandlePdfFieldInput(pdfInput, target) {
 }
 
 module.exports = {
+  checkHandoutTarget,
   _clipboardDescribePdfInput,
   _clipboardGetPdfFilename,
   _clipboardGetPdfDisplayName,

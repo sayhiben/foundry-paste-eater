@@ -29,6 +29,7 @@ Hooks.once("init", function() {
     require("./ui/directory-art").artDirectory(app, root);
   });
   Hooks.on("getSceneControlButtons", uiHandlers._clipboardAddSceneControlButtons);
+  Hooks.on("renderPlaceableTab", require("./ui/placeable-rows").bindPlaceableRows);
   Hooks.on("renderDrawingPalette", fieldTargets._clipboardOnRenderDrawingPalette);
   Hooks.on("renderDocumentSheetV2", fieldTargets._clipboardOnRenderPortrait);
   Hooks.on("renderChatInput", uiHandlers._clipboardOnRenderChatInput);
