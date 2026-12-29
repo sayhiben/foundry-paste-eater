@@ -109,7 +109,7 @@ Existing focus, native bypass, copied-object, role and world rules still apply. 
 
 Keep `shouldYield(ctx)` and `resolveActions(ctx)` synchronous and free of side effects. Never read bytes, fetch, upload or open dialogs here. Promises cannot claim a native event. Inspection exposes scope, focus, modifiers, canvas scene, level, position and selection, and file metadata (type, size and optional extension). Raw events, filenames, clipboard content and upload methods stay private during inspection. Treat the live Foundry and DOM objects as read-only.
 
-Return `true` from `shouldYield` to leave the entire event untouched. Before opening the canvas file chooser, Paste Eater checks vetoes once per eligible kind, sharing metadata only for that kind. The file chooser keeps its own actions. Return `[]` from `resolveActions` to let other actions compete. Give each action a unique `module-id:action` ID (`core:` is reserved), plain label, Font Awesome classes and finite priority. Higher values sort first, then IDs break ties. Core actions use 10.
+Return `true` from `shouldYield` to leave the entire event untouched. Before opening the canvas file chooser, Paste Eater checks vetoes once per eligible kind, sharing metadata only for that kind. After file selection only bundled media actions can compete with core for the chosen file. The public API receives no additional file data from this step. Return `[]` from `resolveActions` to let other actions compete. Give each action a unique `module-id:action` ID (`core:` is reserved), plain label, Font Awesome classes and finite priority. Higher values sort first, then IDs break ties. Core actions use 10.
 
 A sole action runs immediately. Reserve `exclusive: true` for unambiguous matches. The highest-ranked exclusive action skips the chooser. Otherwise competing actions open **Paste As…**. Closing, cancelling or failing to open the chooser causes no upload. An error in the chosen action ends that paste.
 
@@ -126,7 +126,7 @@ Return an array of newly created Foundry documents from `execute`, or return not
 
 ### Bundled system adapters
 
-The [system adapter work](https://github.com/sayhiben/foundry-paste-eater/issues/126) provides routing and review for future system-specific mappings. No game system import format ships with this change. The public registration API above remains scoped to a module.
+The [system adapter work](https://github.com/sayhiben/foundry-paste-eater/issues/126) provides routing and review for system-specific mappings. The [Shadowdark adapter](../src/integrations/systems/shadowdark.js) checks character exports and monster text before opening the native importer. A bundled importer may pass the exact newly opened form root to `current(root)` while that form has focus. The original receiver, user, scene and permissions still have to match. The public registration API above remains scoped to a module.
 
 - Register a unique `system:<name>` with the exact supported system ID or IDs. Include `moduleId` only for a required companion. Check the installed document models and version before offering any mapping.
 - Use a focused world Actor, Item or Journal create button, or [bind an exact sheet receiver](../src/integrations/systems/receivers.js) with a live capability check. Editors require explicit opt-in. Selected canvas documents keep their own behavior. An eligible empty canvas keeps **Paste as Journal text** as a choice.

@@ -8,6 +8,8 @@ Start with the [attachment index](attachments.md) for link and file variants. Th
 
 ## Start with the gesture
 
+For the [development integrations](attachment-verification.md#phase-2-integration-checks), record the enabled package versions and which window owns the paste. Compare keyboard paste with Tidy’s explicit clipboard read. Deny that read and retry by keyboard. On a detached portrait sheet, try cancelling the frame, closing the window and pasting again on the main canvas. Check keyboard nudging, pointer capture and touch separately. A generated browser event or emulated pointer cannot establish real clipboard or device support.
+
 | Entry point | Current behavior and limits | Proposed rule |
 | --- | --- | --- |
 | Keyboard, browser menu or OS Paste | The browser can deliver a [paste event](https://developer.mozilla.org/en-US/docs/Web/API/Element/paste_event) and [clipboardData](https://developer.mozilla.org/en-US/docs/Web/API/ClipboardEvent/clipboardData) without a preceding keydown. Paste Eater [routes this event](../src/ui/paste-events.js). | Capture files, types and relevant strings during that event. Respect a handled event, native bypass, composing text and protected fields. Only consume a paste with a known destination and action. A second clipboard read could pick up different content. |

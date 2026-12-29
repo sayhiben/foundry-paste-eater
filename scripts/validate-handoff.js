@@ -286,6 +286,10 @@ function main() {
     }
   }
 
+  if (current.files_to_read?.[0] !== "WORK_LOG.md" || !current.resume_prompt?.includes("WORK_LOG.md") ||
+      !markdown.includes("](../WORK_LOG.md)")) {
+    fail("Keep WORK_LOG.md first in files_to_read, link it from current.md and require it in the resume prompt.");
+  }
   for (const [index, filePath] of (current.files_to_read || []).entries()) {
     const resolved = resolveRepoRelativePath(filePath, `$.files_to_read[${index}]`);
     if (resolved && !fs.existsSync(resolved.absolutePath)) {

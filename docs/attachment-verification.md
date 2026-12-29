@@ -18,7 +18,40 @@ In separate disposable worlds, use a GM and a Player. On Universal Tabletop Syst
 
 **Setup findings.** Quick Insert's default subtype filters failed on Universal Tabletop, including when re-enabling the option. Disable **Add default filters for subtypes** there and reload. D&D 5e passed with its normal filters. The first reload checks also exposed a test helper setting the canvas pointer to null. Keeping it outside the scene resolved Foundry's mouse-move error. Module settings and enabled sets were restored.
 
-The structured tests use a synthetic score recognizer in a test-only build. They do not establish support for a system's character or statblock format. Tidy 5e and Tokenizer action competition, Sequencer and Tile Trigger choices, and the remaining combinations depend on the [pending adapters](../TESTING.md#module-and-system-combinations).
+The initial structured tests use a synthetic score recognizer in a test-only build. The package-specific runs below use the development runtime. Keep untested combinations in the [comparison plan](../TESTING.md#module-and-system-combinations).
+
+### Canvas effects and trigger Tiles
+
+On the same Foundry and Universal Tabletop builds, compare Paste Eater alone, Sequencer 4.3.2 alone, Monk’s Active Tile Triggers 14.01 alone and both with Tagger 1.6.0. Use synthetic browser paste events with the WebM, PNG and WAV fixtures. These checks count upload requests and inspect documents, saved state and playback hooks. They do not measure speaker output or exercise a native OS paste.
+
+The three-module repeat used the same OGG on one controlled trigger Tile. Choosing Sequencer produced one upload, one start and one end on each of the GM and Player clients. The Tile and its tags were unchanged. Choosing Monk’s added the action silently and played on the later trigger. Motion playback was checked with WebM. Animated WebP depends on a loader that can play it.
+
+- **Pass · [#116](https://github.com/sayhiben/foundry-paste-eater/issues/116) · CA03, CA04, CA07, AU01, FILE07, FILE08.** The baseline WebM created one Tile. Sequencer offered playback beside the core action. Cancel produced zero uploads. One-shot WebM and sound each started and ended once, with one upload and no new placeable, Actor, Note or message. Two controlled Tokens shared one upload and retained two separate attached effects after reload. Choosing core created one WebM Tile with one tag when Tagger was active. The initial positional sound did not finish without a listening Token. The final one-shot action explicitly plays for everyone.
+- **Pass · [#118](https://github.com/sayhiben/foundry-paste-eater/issues/118) · CA09, AU01, WI09, FILE03, FILE08.** On a configured Tile, the restricted Player, Shift bypass and cancelled chooser or sound review produced no upload or edit. Appending an image and a Play Sound action produced two uploads and two flag changes, preserving the texture, geometry, existing entries and tags. The competing Sequencer action remained visible. Staging the real action picker emitted one input and change event. Saving and cancelling each staged one upload without an early Tile write. After reload, one manual trigger played the saved sound once on both GM and Player clients at volume 1 with looping off. No extra upload or Ambient Sound appeared.
+
+### Image framing
+
+[View the combined Token scope and framing dialog](review/target-107.png). The screenshot uses the test fixture and shows the scene-only default before a choice.
+
+**Pass · [#107](https://github.com/sayhiben/foundry-paste-eater/issues/107) · CA03, CA07, CA17, AR02, AR03, AR10, DI02, ADM03.** In Chrome on Universal Tabletop, run [image framing](../test/playwright/image-framing.spec.js) with the config, directory, portrait, Player upload and optimization cases. A 240 × 80 synthetic PNG cropped to the rightmost 80 × 80 retained red corners and a transparent center. One request stored the crop. Batch mode then stored the complete 240 × 80 image on the same Token. Undo restored review. A changed selection stopped before upload. Chat accepted the PNG without framing. A JPEG marked Orientation 6 produced upright 80 × 240 pixels. Saving just the Token override survived reload.
+
+The combined chooser kept scene-only replacement as its default. Escape initially reached the game menu. After the fix, Escape cancelled before storage and allowed a retry. The synthetic Actor confirmation left the base Actor and Token art alone. The Actor draft and Player avatar staged successfully. A 10 MB avatar kept its transparency after resizing. The live Placeables check used a Tile. Token row scope, pointer capture and closing a window mid-review also have unit coverage. Native clipboard, physical touch and detached framing remain separate manual checks.
+
+### D&D 5e artwork
+
+**Pass · [#121](https://github.com/sayhiben/foundry-paste-eater/issues/121), [#117](https://github.com/sayhiben/foundry-paste-eater/issues/117) · AR02, AR03, ED08, WI09, FILE03.** Compare D&D 5e 6.1.2 alone, Tidy 5e Sheets 15.3.0, Tokenizer 5.0.3, then both with Quick Insert 3.8.0. Tokenizer’s packaged manifest lists Foundry 13 as verified. These results describe this particular Foundry 14.371 pairing.
+
+- With an NPC sheet over a selected Token, the baseline stayed native. On an editable Tidy sheet, a synthetic PNG paste offered Tidy and Tokenizer together. Quick Insert retained its search query. Shift bypass, play mode, a restricted Item and chooser cancellation caused no upload. A Player owning the Actor could cancel the choice when granted upload permissions. Without those permissions the paste stayed unclaimed.
+- Confirming the Tidy action changed only the NPC portrait in one upload. The first run exposed Foundry’s automatic update to a default prototype. The fix preserved that texture, both placed Tokens and a synthetic portrait override. Character, group and vehicle checks passed with Tidy alone. The registered header command used a mocked clipboard read. The Item action required confirmation and one upload.
+- Tokenizer received a single stored input. Its own paste handler added one layer. Closing the editor kept existing art. With only Token output enabled, the linked save changed the prototype and the unlinked save changed just the placed texture. Each used one input upload and one Tokenizer output. Changes survived reload. Wildcard and disabled output guards also have unit coverage. Detached Tidy sheets and native OS clipboard gestures remain manual checks.
+
+### Shadowdark import review
+
+**Pass · [#132](https://github.com/sayhiben/foundry-paste-eater/issues/132) · CA05, DI02, FILE01, FILE12.** Shadowdark 4.1.3 reported `Player` and `NPC` in its Actor data models. Use a four-line synthetic monster and a Shadowdarklings export with empty inventory and a class available in the installed packs. Compare direct native import with text at **Create Actor**, a single JSON file there and monster text on the empty canvas. Count changes after both clients finish signing in.
+
+The system mapped Bard to its installed legacy variant. The character matched the native result including ancestry, class, 12 gear slots and seven embedded items. The CS6 variant was unavailable in these packs even during direct native import. Character review needs a second explicit paste of the JSON into the system form. A file reached review and could be cancelled. The monster field was prefilled and the final NPC matched the direct import. No Actor existed until native submission. No upload, chat, scene or Journal write accompanied the imports.
+
+A restricted Player, missing score or modifier, two monsters, Shift bypass, an invalid file, missing source, an already open importer and cancellation produced no unintended write. Repeating after a native import exposed a closed window retained by Foundry. The repeat passed after ignoring the stale window. The browser events were synthetic. The native forms and system callbacks were real.
 
 ## 1.5.0-rc.1 release checks
 

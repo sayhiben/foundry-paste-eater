@@ -1,6 +1,6 @@
 # Foundry Paste Eater work log
 
-**Current phase — 2 of 3.** Finish the original ten-issue integration series. Phase 3 is deferred. Read this file with the [handoff](handoff/current.md) and [snapshot](handoff/current.json) before planning, resuming or reporting completion. Check the working tree, GitHub status and [client evidence](docs/attachment-verification.md) against each row. A merged batch covers only the rows it actually delivered.
+**Phase 2 implementation and live checks complete. Phase 3 deferred.** Read this file with the [handoff](handoff/current.md) and [snapshot](handoff/current.json) before planning, resuming or reporting completion. Check the working tree, GitHub status and [client evidence](docs/attachment-verification.md) against each row. A merged batch covers only the rows it actually delivered.
 
 ## Phase 1 · Released
 
@@ -10,16 +10,16 @@
 
 | Rank | Issue and intended result | State and evidence |
 | --- | --- | --- |
-| 1 | [#137](https://github.com/sayhiben/foundry-paste-eater/issues/137) · Verify combinations across modules and systems | Ongoing across the series. [Comparison plan](TESTING.md#module-and-system-combinations) and [first results](docs/attachment-verification.md#phase-2-integration-checks) landed. Keep this tracker open for combinations that depend on later adapters. |
+| 1 | [#137](https://github.com/sayhiben/foundry-paste-eater/issues/137) · Verify combinations across modules and systems | Phase 2 [comparison plan](TESTING.md#module-and-system-combinations) and [results](docs/attachment-verification.md#phase-2-integration-checks) cover three real systems, competing actions and role checks. Keep this tracker open for later adapters and native device checks. |
 | 2 | [#126](https://github.com/sayhiben/foundry-paste-eater/issues/126) · Scope paste actions by game system and optional companion | Merged in [#140](https://github.com/sayhiben/foundry-paste-eater/pull/140). Verified matching, unrelated, companion and stale registrations. |
 | 3 | [#115](https://github.com/sayhiben/foundry-paste-eater/issues/115) · Tag only new editable placeables | Merged in #140. Verified new Tile, backed Token and sound, replacement and reload. |
 | 4 | [#114](https://github.com/sayhiben/foundry-paste-eater/issues/114) · Keep Quick Insert search and visibility intact | Merged in #140. Universal Tabletop requires disabling Quick Insert's default subtype filters. |
-| 5 | [#116](https://github.com/sayhiben/foundry-paste-eater/issues/116) · Play Sequencer effects and sounds or attach effects to selected Tokens | In progress. Check playback, persistence, uploads and cancellation. |
-| 6 | [#118](https://github.com/sayhiben/foundry-paste-eater/issues/118) · Stage a picker value or add a file or sound to a trigger Tile | In progress. Check saved flags and real playback after a trigger. |
-| 7 | [#107](https://github.com/sayhiben/foundry-paste-eater/issues/107) · Preview cropping for Token, portrait and avatar art | Pending. Preserve replacement scope and opt-out. |
-| 8 | [#121](https://github.com/sayhiben/foundry-paste-eater/issues/121) · Paste portraits on Tidy 5e sheets | Pending. Check real editable and protected sheets. |
-| 9 | [#117](https://github.com/sayhiben/foundry-paste-eater/issues/117) · Send pasted art to Tokenizer | Pending. Verify competing portrait actions and cancellation. |
-| 10 | [#132](https://github.com/sayhiben/foundry-paste-eater/issues/132) · Shadowdark character and monster import previews | Pending. Exercise the actual system and a nonmatching world. |
+| 5 | [#116](https://github.com/sayhiben/foundry-paste-eater/issues/116) · Play Sequencer effects and sounds or attach effects to selected Tokens | Implemented. [Canvas checks](docs/attachment-verification.md#canvas-effects-and-trigger-tiles) passed including one-shot playback and two persistent effects from one upload. |
+| 6 | [#118](https://github.com/sayhiben/foundry-paste-eater/issues/118) · Stage a picker value or add a file or sound to a trigger Tile | Implemented. [Trigger checks](docs/attachment-verification.md#canvas-effects-and-trigger-tiles) passed solo and with Tagger and Sequencer. |
+| 7 | [#107](https://github.com/sayhiben/foundry-paste-eater/issues/107) · Preview cropping for Token, portrait and avatar art | Implemented. [Framing checks](docs/attachment-verification.md#image-framing) passed for crop pixels, EXIF rotation, batch undo, permission boundaries and saved preferences. |
+| 8 | [#121](https://github.com/sayhiben/foundry-paste-eater/issues/121) · Paste portraits on Tidy 5e sheets | Implemented. [D&D 5e checks](docs/attachment-verification.md#dd-5e-artwork) passed for four Actor types, Item, protected sheets, Player permissions and Quick Insert. |
+| 9 | [#117](https://github.com/sayhiben/foundry-paste-eater/issues/117) · Send pasted art to Tokenizer | Implemented. [D&D 5e checks](docs/attachment-verification.md#dd-5e-artwork) passed for competing portrait actions, editor cancel, linked and synthetic saves and reload. |
+| 10 | [#132](https://github.com/sayhiben/foundry-paste-eater/issues/132) · Shadowdark character and monster import previews | Implemented. [Native comparisons](docs/attachment-verification.md#shadowdark-import-review) passed for Player and NPC. Version 4.1.3 requires pasting the JSON text again in its character importer. |
 
 ## Phase 3 · Deferred backlog of 25
 
@@ -41,3 +41,6 @@ Keep these groups separate from the Phase 2 work above. Change the scope only on
 
 - **2026-12-29 UTC.** Merged the first Phase 2 batch [#140](https://github.com/sayhiben/foundry-paste-eater/pull/140) at `bbe731e` after [CI](https://github.com/sayhiben/foundry-paste-eater/actions/runs/52481906314) passed on `87f0f00`. Fast-forwarded local main and confirmed tree parity. That batch closed three issues and advanced #137.
 - **2026-12-29 UTC.** Reconciled the original ten Phase 2 priorities and 25 Phase 3 issues. Continued the six outstanding features on `codex/phase-2-carryover` from `bbe731e`. One coordinator owns bundle builds and the disposable QA world.
+- **2026-12-29 UTC.** Added the six feature implementations. Verified #116 and #118 with the released modules on Foundry 14.371. The remaining four need live evidence before counting this batch as finished.
+- **2026-12-29 UTC.** Completed the four remaining live checks. Verified framing, D&D 5e artwork and both Shadowdark importers. Corrected Escape handling, preserved default prototype art and allowed repeat imports after closing the native window. The follow-up branch is `codex/phase-2-carryover`. Confirm its [PR and merge status](https://github.com/sayhiben/foundry-paste-eater/pulls?q=is%3Apr+head%3Acodex%2Fphase-2-carryover) before resuming. No new version was released.
+- **2026-12-29 UTC.** Runtime commit `999a0ca` passed lint, typecheck, 1,828 unit tests in 62 files with full function coverage, bundle parity and packaging. The series exercised 28 distinct Playwright cases across targeted runs, including reruns after fixes. See [client evidence](docs/attachment-verification.md#phase-2-integration-checks) for package versions and limits. Restored the original QA world. The stable release remains 1.5.0.
