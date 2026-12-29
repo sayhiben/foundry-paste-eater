@@ -11,6 +11,54 @@ The local Windows server runs Foundry 14.371 at `http://127.0.0.1:30000`. The `p
 
 ## Current Repo State
 
+Merged [PR #125](https://github.com/sayhiben/foundry-paste-eater/pull/125) at fc3861a after CI passed on af02557. The integration registry supports scoped paste actions and lazy uploads. Pending Journal pastes now stop when either entry or page permissions change. [Issue #113](https://github.com/sayhiben/foundry-paste-eater/issues/113) has since closed. No release was published.
+
+The verification update at 973bc60 incorporates [PR #138](https://github.com/sayhiben/foundry-paste-eater/pull/138) from main at 793fd6c. Commit 26433b0 adds the offline guide check, scoped hooks and Playwright discovery. Commit c1b90c7 adds 174 issue links across the two inventories. The combination matrix and pending checks for #137 remain in the [testing guide](../TESTING.md#module-and-system-combinations).
+
+Lint, the guide check and both inventories passed. The checker caught six invalid examples. Eleven hook path selections matched the YAML. One PDF upload assertion failed on the initial run, then passed in isolation and in two complete runs of 265 tests across five files. Playwright discovery selected one private PDF case, one SVG case and nine registry cases without changing the HTML report. No live tests ran for this cleanup.
+
+The checkout notes in the earlier series below describe those sessions. The local edits they mention are now committed.
+
+### Earlier series through #112 at merge
+
+PRs #102 through #106 were already merged. Reproduced all three review findings. Fixed chat audio review and retained SVG bytes in #108, enforced source and output format limits in #109, then integrated both changes through #110, #111 and #112. Verified and merged each of the five remaining PRs into main. All ten issues closed as completed. No approval or release was issued.
+
+Remote main reached 7096196. Its tree matches the clean combined branch codex/54-usage-report at 582dadd. Local main at 796be44 retains the existing uncommitted guidance, inventory, hook and offline checker edits. The live QA module link is restored and the build and QA reservations are free.
+
+### Earlier series at submission through #112
+
+Claimed ten open unassigned enhancements before implementation and opened ten stacked PRs from origin/main 25561ce. All ten passed GitHub CI. The issues remain assigned to sayhiben. The review series is open with no approvals or merges. The coordinator released the runtime build and QA reservations.
+
+Local main remains at 796be44 with uncommitted guidance, inventory and tooling edits, including scripts/check-docs.js. Preserve these changes before integrating upstream. The earlier PRs through #101 have merged upstream. Work on the new series used a separate clean checkout at codex/54-usage-report (af5141d).
+
+Review order is [#102](https://github.com/sayhiben/foundry-paste-eater/pull/102) for #47 (`3e6e471`), [#103](https://github.com/sayhiben/foundry-paste-eater/pull/103) for #59 (`1158bd1`), [#104](https://github.com/sayhiben/foundry-paste-eater/pull/104) for #35 (`fee5845`), [#105](https://github.com/sayhiben/foundry-paste-eater/pull/105) for #39 (`00867e6`), [#106](https://github.com/sayhiben/foundry-paste-eater/pull/106) for #40 (`cd45ca8`), [#108](https://github.com/sayhiben/foundry-paste-eater/pull/108) for #42 (`7dc1d18`), [#109](https://github.com/sayhiben/foundry-paste-eater/pull/109) for #45 (`753ec0a`), [#110](https://github.com/sayhiben/foundry-paste-eater/pull/110) for #46 (`07e136e`), [#111](https://github.com/sayhiben/foundry-paste-eater/pull/111) for #51 (`2e2455d`), [#112](https://github.com/sayhiben/foundry-paste-eater/pull/112) for #54 (`af5141d`).
+
+### Earlier series through #81 at handoff
+
+PR #80 is ready for review at e31c4cc on #79 (1152b66). Commit 853832e fixes denied clipboard reads, filenames without file bytes, late direct reads and the covered sound dialog. The final commit adds the report and two screenshots. CI passed. No approvals or merges. Shared runtime and QA reservations released.
+
+All 1,028 unit tests passed on #80. Windows Foundry 14.371 passed 11 Chrome, four Edge and four Firefox cases. The #81 changes at 5df4da9 applied cleanly on top. That build passed 1,060 unit tests and five live Chrome cases including two-file cancellation and retry. Both builds passed lint, type checks, bundle parity, inventory and 13 Linux browser checks with Foundry stubbed. Physical input, file managers, macOS, native touch, Foundry desktop and Wayland PRIMARY remain open. See the [retest record](https://github.com/sayhiben/foundry-paste-eater/blob/e31c4ccd64f666165ea4cf44a628537adaf586c3/docs/attachment-verification.md#pr-80-verification-on-28-december-2026).
+
+GitHub still showed the earlier base in the #81 preview at verification time. The actual base branch pointed to e31c4cc. A local comparison of the two published tips matched the tested tree with final evidence (cc9779d). The published #81 branch was unchanged.
+
+Local `main` at `796be44` retains the earlier uncommitted guidance, hooks and offline checker. Preserve these edits. The previous series (#62 through #71) has merged upstream. This round used a separate checkout based on `origin/main` at `114c69c`. The clean `codex/5-file-choice` worktree contains the stack through `5df4da9`.
+
+Claimed ten open enhancements before implementation and opened PRs #72 through #81 in order from upstream 114c69c. All ten issues remain assigned to sayhiben. #80 passed the follow-up verification and is ready for review. No approvals, merges or releases. Shared bundle and QA reservations released.
+
+Review order is [#72](https://github.com/sayhiben/foundry-paste-eater/pull/72) for #7, [#73](https://github.com/sayhiben/foundry-paste-eater/pull/73) for #15, [#74](https://github.com/sayhiben/foundry-paste-eater/pull/74) for #13, [#75](https://github.com/sayhiben/foundry-paste-eater/pull/75) for #17, [#76](https://github.com/sayhiben/foundry-paste-eater/pull/76) for #27, [#77](https://github.com/sayhiben/foundry-paste-eater/pull/77) for #41, [#78](https://github.com/sayhiben/foundry-paste-eater/pull/78) for #61, [#79](https://github.com/sayhiben/foundry-paste-eater/pull/79) for #58, [#80](https://github.com/sayhiben/foundry-paste-eater/pull/80) for #20, [#81](https://github.com/sayhiben/foundry-paste-eater/pull/81) for #5. Each PR after #72 targets its predecessor. Recheck and retarget to main as predecessors land.
+
+All ten PR heads passed CI. The combined source at 952d8f6 passed 1,046 unit tests, coverage, lint, types, bundle parity and inventory validation. Final documentation at 5df4da9 passed the guide check. Foundry 14.371 passed focused Chrome and Firefox cases. Automated Ctrl+V with a real Windows file list offered both files in Chrome and Edge. Firefox exposed only the first and uploaded it once. Physical input, other platforms, v13 and alternate storage remain unverified for this series. See [placement and field checks](https://github.com/sayhiben/foundry-paste-eater/blob/1bee8337f7cf0bd9b136d0a854dde70948b39365/docs/attachment-verification.md#placement-and-field-review-series) and [link and clipboard checks](https://github.com/sayhiben/foundry-paste-eater/blob/5df4da9aa9f8250516708fe18d3e41dec8e3f3dd/docs/attachment-verification.md#link-and-clipboard-review-series).
+
+### Previous series at submission
+
+Local `main` at `796be44` has uncommitted [verification guidance](../TESTING.md#pick-a-check), an offline guide checker, scoped pre-commit hooks and text-only test discovery. The runtime, CI and formal release gate are unchanged. The PR notes below describe the original submission. The local `origin/main` ref has since advanced to include #62.
+
+Pushed fixes for the nine open reviews (#63–#71) without rewriting branch history. Updated verification on each PR. All nine heads passed CI and were mergeable against their current bases. #67 and #68 are ready for review. No approvals or merges were performed. See the [review follow-up](https://github.com/sayhiben/foundry-paste-eater/blob/9cc84f6ff4ae58e7ed678115729649d10a76a151/docs/attachment-verification.md#review-follow-up-on-28-december-2026-utc).
+
+At submission, ten open issues were claimed before implementation. One PR per issue was opened in a stack based on 796be44 after the 1.4.2 release. All ten were assigned to sayhiben. No PR was approved or merged during that work. Shared build and QA reservations were released.
+
+Original review order was [#62](https://github.com/sayhiben/foundry-paste-eater/pull/62) for #1, [#63](https://github.com/sayhiben/foundry-paste-eater/pull/63) for #2, [#64](https://github.com/sayhiben/foundry-paste-eater/pull/64) for #9, [#65](https://github.com/sayhiben/foundry-paste-eater/pull/65) for #10, [#66](https://github.com/sayhiben/foundry-paste-eater/pull/66) for #11, [#67](https://github.com/sayhiben/foundry-paste-eater/pull/67) for #19, [#68](https://github.com/sayhiben/foundry-paste-eater/pull/68) for #21, [#69](https://github.com/sayhiben/foundry-paste-eater/pull/69) for #4, [#70](https://github.com/sayhiben/foundry-paste-eater/pull/70) for #6, [#71](https://github.com/sayhiben/foundry-paste-eater/pull/71) for #3. See the [combined test record](https://github.com/sayhiben/foundry-paste-eater/blob/d8c735357763f163a152834e7eeb79e806550d6f/docs/attachment-verification.md#paste-routing-review-series).
+
 Paste Eater 1.4.2 asks for confirmation before uploading a file from a whisper draft. Private PDF Journals limit access to the sender and recipients. Existing Journal permissions and storage access stay unchanged. Unfinished drafts preserve pasted URLs and block automatic file posts. The per-client native paste modifier defaults to Shift and also supports Alt/Option and Disabled.
 
 Both the [latest manifest](https://github.com/sayhiben/foundry-paste-eater/releases/latest/download/module.json) and [versioned ZIP](https://github.com/sayhiben/foundry-paste-eater/releases/download/1.4.2/foundry-paste-eater_1.4.2.zip) matched the local assets by SHA-256. The JSON snapshot records both hashes.
@@ -21,11 +69,11 @@ The [attachment index](../docs/attachments.md) adds 14 URL groups, 18 file and c
 
 [Enhancements #1 through #61](https://github.com/sayhiben/foundry-paste-eater/issues?q=is%3Aissue%20label%3Aenhancement) cover follow-up work. Several have active reservations in separate worktrees. The first 17 received additional 14.371 checks. Issues #18 through #40 cover the target inventory. The attachment survey added #41 through #61 and expanded #3, #4, #5, #6, #8, #13, #20, #33, #35 and #38. The release did not claim or close these issues. Check #18 for defaults, #19 for focus, #20 for client verification, #41 for link privacy, #42 for policy precedence and #55 for trusted enforcement.
 
-Read `CONTRIBUTING.md` and the issue and PR skills under `.agents/skills/` before coordinating work. Choose the smallest meaningful check in `TESTING.md` and reuse shared results where the tested code still matches.
+Read `CONTRIBUTING.md` and the issue and PR skills under `.agents/skills/` before coordinating work. Follow `TESTING.md` and reuse shared results where the tested code still matches.
 
 ## User Preferences And Working Norms
 - Commit and push serially, never in parallel.
-- Prefer strong verification before declaring work complete.
+- Take broader coverage when it costs a few seconds. Prefer both relevant test files even if that takes six seconds instead of two. Scope multi-minute runs to specific risks and reserve the full release gate for release candidates, periodic regression and explicit requests.
 - Prefer behavior-preserving refactors and explicit reasoning about defaults.
 - Keep docs, tests, and runtime aligned.
 - Favor practical GM-facing UX and "just works" defaults where safe.
@@ -70,6 +118,30 @@ Release 1.4.0 included these changes.
 
 ## Latest Validation
 
+All 731 focused tests passed across 15 files. PR CI passed 1,641 tests in 53 files. Main CI also passed. In Windows Chrome 159 on Foundry 14.371 with User Data, a synthetic paste on f315134 wrote to a newly shared page. The fix cancelled that write and allowed a fresh paste. The test removed its Note and Journal. Native gestures and Foundry 13 were not retested. See [PR CI](https://github.com/sayhiben/foundry-paste-eater/actions/runs/52438947137), [main CI](https://github.com/sayhiben/foundry-paste-eater/actions/runs/52439093488) and [client evidence](https://github.com/sayhiben/foundry-paste-eater/blob/af02557/docs/attachment-verification.md#ca13--page-permissions-during-paste-as).
+
+### Earlier verification through #112
+
+The final build at 582dadd passed 1,553 tests in 48 files with 99.66% statement coverage, 100% function coverage and 90.47% branch coverage. Lint, type checking, bundle parity, guide links, target inventory and diff checks passed. All five updated PRs and the five corresponding main merges passed CI. Nine combined Windows Chrome 159 tests passed on Foundry 14.371 with Universal Tabletop System 1.2.1, User Data and GM and Player sessions. These include chat audio cancellation and retry, blocked and permitted image conversion, avatar sizing, sprites, maps, two PDF cases and two GM audit cases. Clipboard events were synthetic. Physical input, alternate storage, v13 and mobile clients remain unverified for the fixes. See [main CI](https://github.com/sayhiben/foundry-paste-eater/actions/runs/52423288251) and [client evidence](https://github.com/sayhiben/foundry-paste-eater/blob/7096196/docs/attachment-verification.md#encoded-image-restrictions).
+
+### Previous combined run
+
+The combined JavaScript at a0e36bd passed all 1,536 tests in 48 files with coverage of 99.68% statements, 100% functions and 90.48% branches. Lint, types, bundle parity, inventory, offline guide links and diff checks passed. Windows Foundry 14.371 with Universal Tabletop System 1.2.1 and User Data passed 20 distinct Chrome cases across the series and four Firefox cases. Follow-up checks included counting saved files on draft failures and preventing audit layout overlap. Synthetic pastes leave native gestures, mobile clients, v13, production providers and alternate storage unverified. See the [combined verification record](https://github.com/sayhiben/foundry-paste-eater/blob/af5141d62ca24d345aa130748d47583d1740fdfe/docs/attachment-verification.md#clipboard-destinations-and-upload-policy).
+
+### Earlier checks
+
+Three checks passed on the #67 runtime at 17876d3 in Windows Chrome 159 on Foundry 14.371. Automated Ctrl+V and Chrome’s title-bar Paste menu each staged one unmodified Windows clipboard URL in a detached PDF sheet. The adjacent title stayed native. The test left no uploads, saved changes or page errors and restored the empty clipboard. Physical keystrokes remain unverified. See the [detached window results](https://github.com/sayhiben/foundry-paste-eater/blob/a89dcf1dff6f518eebd5babf266a7bed2a9e9719/docs/attachment-verification.md#review-follow-up-on-28-december-2026-utc). The documentation commit `a89dcf1` passed CI. The local merge check with #68 was clean.
+
+The combined branch passed 887 unit tests, coverage, lint, types, bundle parity, inventory and diff checks. Foundry 14.371 on Windows passed eight automated window checks, one Chrome menu action with a substituted PDF URL, nine native Region sequences with automated input and five targeted chat checks after correcting the initial test dispatch. No physical OS clipboard or v13 claim. The revised stack ends at `9cc84f6`. The shared QA world is free.
+
+On `796be44` the two complete routing and UI files passed 172 cases in 5.42 seconds. The four-case PDF filter took 1.26 seconds. Prefer the complete files for routine coverage. The two Playwright examples each selected one case offline and left the HTML report intact. No live tests were needed. The offline guide checker, focused ESLint and 14 pre-commit path selections passed. Hook selection was checked against the configuration without installing hooks.
+
+### Combined PR series
+
+CI passed on all ten heads. Every commit reproduced its bundle. The combined branch passed lint, type checking, 825 unit tests, target inventory and diff checks. Windows Chrome 159 on Foundry 14.371 with Universal Tabletop 1.2.1 and User Data passed 35 distinct programmatic cases after corrections. Four isolated browser probes passed. Physical input and v13 remain unverified.
+
+### Released 1.4.2
+
 Lint, 696 unit tests, type checking, inventory, bundle parity and packaging passed. All 16 ZIP entries matched Git. On Foundry 14.371 with Windows Chrome 159, 104 of 108 Playwright cases passed with zero failures and four macOS Finder skips. The three-account private PDF test passed. Live S3 upload, metadata and rendering passed, and the QA prefix was empty after cleanup. The Windows release wrapper could not spawn npm. The same checks ran individually with Node 24, Git Bash and the QA launcher. The packaged runtime matched the one served by Foundry.
 
 ### Earlier development checks
@@ -105,6 +177,7 @@ The later documentation and packaging pass verified 30 targeted unit cases, two 
 
 ## Open Threads
 
+- Track pending module and system checks in [#137](https://github.com/sayhiben/foundry-paste-eater/issues/137). The [comparison plan](../TESTING.md#module-and-system-combinations) describes expected outcomes.
 - Run the Finder cases on macOS and record native clipboard and touch checks in [client verification](../docs/attachment-verification.md). See [#20](https://github.com/sayhiben/foundry-paste-eater/issues/20).
 - Possible future PDF enhancements: compendium curation/export, deduplication, page-range links, stronger thumbnail generation through bundled PDF.js, and text extraction.
 - Refresh issue assignments, related PRs and active worktrees before taking any follow-up.
@@ -114,7 +187,7 @@ The later documentation and packaging pass verified 30 targeted unit cases, two 
 
 ## Immediate Next Step For A New Agent
 
-Check open issues, branch reservations and active worktrees before taking on a follow-up. Verify the QA world is free and serves the intended bundle before running browser checks.
+Check the current main revision, issue assignments, open PRs and worktrees before starting new work. Use the compatibility plan in #137 for relevant adapter changes.
 
 ## Files To Read First
 - src/paste/chat-audience.js
@@ -125,6 +198,7 @@ Check open issues, branch reservations and active worktrees before taking on a f
 - `docs/paste-targets.md`
 - `docs/clipboard-platforms.md`
 - `scripts/check-paste-targets.js`
+- `scripts/check-docs.js`
 - `.agents/skills/paste-eater-issue/SKILL.md`
 - `.agents/skills/paste-eater-pr-check/SKILL.md`
 - `handoff/current.md`
@@ -194,3 +268,13 @@ Recommended budgeting heuristics:
 - The clipboard inventory refresh adds core and system evidence, native boundaries, a generated offline index and coverage through issue #40.
 - The attachment survey indexed 42 groups and extended coverage through issue #61.
 - The 1.4.2 release entry records the full validation run, CI and verification of both public assets.
+- The verification update adapts the sibling project's focused checks and evidence reuse to Foundry.
+- Review fixes for #63 through #71 preserve earlier work and add native Foundry window, Region and late chat failure evidence.
+- The series #72 through #81 records focused checks and Windows file-list behavior on three browsers.
+- The #80 verification follow-up recorded four unresolved behaviors and the observed Windows and Linux coverage.
+- The fixes for #80 passed the retest and the combined #81 checks. The branch and evidence are published.
+- The December 28 clipboard and upload series records ten open PRs from #102 through #112, excluding issue #107. All ten passed CI.
+- The follow-up closes the ten-issue series after fixing review, SVG preservation and output format checks. Remote main reached 7096196.
+- Reviewed #125, reproduced and fixed the page permission change, and merged after CI passed. Main reached fc3861a.
+- Recorded the verification tools, module and system test plan and inventory links on codex/verification-guidance. Issue #113 closed after the #125 merge.
+- Reconciled the verification guidance with PR #138 at 793fd6c. The resulting tree at 973bc60 matches the verified cleanup at b8b7b7c.

@@ -25,10 +25,13 @@ Start readiness questions with inspection. Read the [contribution workflow](../.
 
 For routing changes, compare the [affected inventory rows](../../../docs/paste-targets.md) with their nearest competing targets. Use the [platform guide](../../../docs/clipboard-platforms.md) to distinguish actual system paste from a synthetic event. Report the delivered formats and observed side effects without private payloads.
 
-1. **Plan.** Describe the paste behavior at risk, including what must stay unchanged. Pick the smallest applicable [test tier](../../../TESTING.md#pick-a-check). Look for matching results and work already running, including on other branches.
-2. **Verify.** Check the actual inputs and run only missing checks. For live cases, confirm the isolated world, loaded build, roles and storage target. [Share related runs](../../../TESTING.md#checking-several-changes-together) under one coordinator. Review screenshots of visible changes.
-3. **Diagnose.** Check actual case selection, skips and exit status. Reproduce the first failure narrowly. Distinguish permission, setup, stale build and browser failures from runtime regressions. Widen only for a specific risk or request.
-4. **Hand off.** Compare the tested inputs with the final diff. Check `git diff --check origin/main...HEAD` against the correct base and `git diff --check HEAD` for local edits. Inspect untracked files separately. Repeat changed tests and affected boundaries. Reuse evidence for unchanged behavior.
+Match the action to the request. An inspection or plan needs no test run.
+
+- **Inspect** the diff, checks and existing evidence. Keep files, refs and GitHub unchanged during inspection.
+- **Plan** around the behavior at risk and what must stay unchanged. [Favor broad, fast coverage](../../../TESTING.md#quick) when extra cases cost seconds. Look for matching results and work already running on other branches. Before a multi-minute run, name the remaining risk it would check.
+- **Verify** related unit files together. [Combine overlapping checks](../../../TESTING.md#checking-several-changes-together) under one coordinator. [Limit expensive runs](../../../TESTING.md#when-to-run-more) to the affected paths. For live cases confirm the disposable world, loaded build, roles and storage target. Review captures of visible changes.
+- **Diagnose** the first failure narrowly. Check actual case names, counts, skips, diagnostics and exit status. Discovery runs zero cases. Distinguish permission, setup, stale build and browser failures from runtime regressions.
+- **Hand off** after comparing the tested revision, local inputs and relevant upstream changes with the final candidate. Check `git diff --check origin/main...HEAD` against the correct base and `git diff --check HEAD` for local edits. Inspect untracked files separately. Repeat only invalidated checks, such as an edited assertion or both sides of a changed interface.
 
 ## Check module and system combinations
 
@@ -40,4 +43,4 @@ For adapters and changes to shared routing, permissions, uploads or creation cal
 
 ## Report readiness
 
-Report results in [PR template](../../../.github/pull_request_template.md) order using [PR evidence](../../../TESTING.md#pr-evidence). Separate actual GitHub status from readiness advice. Name missing checks, risks and the next action when a review is blocked.
+Report results in [PR template](../../../.github/pull_request_template.md) order using [PR evidence](../../../TESTING.md#pr-evidence). Separate GitHub status from readiness advice. Recommend a draft for failed or missing required verification. Identify the remaining risk and smallest next action. Unrelated suites can stay out of scope.

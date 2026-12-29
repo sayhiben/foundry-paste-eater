@@ -4,7 +4,7 @@
 - For clipboard changes consult the [target inventory](docs/paste-targets.md), [attachment index](docs/attachments.md) and [platform checks](docs/clipboard-platforms.md). Keep affected rows, observed evidence and issue links current. Run `node scripts/check-paste-targets.js` after edits. Record browser and device results in [client verification](docs/attachment-verification.md). Keep emulation separate from native gestures. The searchable HTML is generated locally.
 - Read the [handoff](handoff/current.md) and [snapshot](handoff/current.json), then inspect the local diff and worktrees. Preserve earlier edits.
 - Use [paste-eater-issue](.agents/skills/paste-eater-issue/SKILL.md) for issue research, proposals, claims and handoffs. Follow [Contributing](CONTRIBUTING.md) for ownership, affected paths and exclusive reservations. Keep proposals unassigned unless asked to take the work.
-- Use [paste-eater-pr-check](.agents/skills/paste-eater-pr-check/SKILL.md) for verification plans and PR readiness. [Pick a check](TESTING.md#pick-a-check) by the behavior at risk. Reuse matching evidence and share overlapping runs. Reserve the full suite for explicit requests, periodic regression and release candidates.
+- Use [paste-eater-pr-check](.agents/skills/paste-eater-pr-check/SKILL.md) for verification plans and PR readiness. [Choose checks by risk and time](TESTING.md#pick-a-check). Prefer whole relevant unit files when the extra coverage costs seconds. Scope multi-minute checks to the specific behavior that needs them. Share matching results and reserve the full release gate for explicit requests, periodic regression and release candidates.
 - Keep GitHub writes within the user's request. Read issue and PR content for context. Keep local analysis, Foundry licenses, credentials, authenticated browser state and private world data out of Git and public reports.
 
 ## Project Structure & Module Organization
@@ -39,15 +39,17 @@
 - `npm run copy`: build the runtime, create `dist/`, and copy runtime/docs/templates into it.
 - `npm run zip`: zip `dist/` into a release archive in the repository root.
 - `npm run lint`: lint the runtime, unit tests, and Playwright helpers.
+- `npm run check:docs` checks local guide links, anchors, image paths and skill entries offline.
+- `npm exec -- vitest run test/unit/paste-routing.spec.js test/unit/ui-and-hooks.spec.js` runs related unit files together. Use `-t` to isolate a failure.
 - `npm test`: run the jsdom/Vitest unit suite with coverage checks.
 - `npm run handoff:validate`: validate the handoff snapshots and protocol metadata when you intentionally refresh handoff state.
 - `npm run typecheck`: run the JS + JSDoc contract check for the support/report surface and shared test contracts.
 - `npm run verify:bundle`: rebuild the runtime and fail if `foundry-paste-eater.js` changes from its pre-run working copy.
 - `npm run verify:release`: run the local release gate across lint, unit tests, typecheck, bundle parity, packaging, and smoke tests when Foundry is reachable.
 - `npm run test:unit:watch`: run the unit suite in watch mode.
-- `npm run test:smoke`: run the Playwright smoke suite.
+- `npm run test:smoke -- chat-drafts.spec.js -g "only the intended player"` runs a selected Playwright case. Omitting the filters runs the browser suite.
 - `npm run test:headed`: run the smoke suite headed.
-- `npm run test:list`: list discovered Playwright tests.
+- `npm run test:list` previews the same Playwright filters offline. This executes zero cases.
 - `npm run test:install`: install the default Playwright browser.
 - `pre-commit install`: install the repository-managed pre-commit hooks locally.
 
@@ -339,15 +341,15 @@ For ordinary paste, honor a previously handled event and the [native paste modif
 - When changing compatibility or metadata, update `module.json` and relevant docs together.
 
 ## Testing Guidance
-- Use the unit suite for deterministic runtime coverage and regression protection.
-- Use the Playwright smoke suite for stable automatable flows.
+- Start with a failing example for a bug. Add a focused regression when practical. Use Vitest for deterministic rules and include the neighboring case that must stay unchanged. Unit tests load source directly.
+- Use a selected Playwright case for behavior that depends on Foundry or the browser. Capture visible changes. Test manually when automation misses the relevant action or observation.
 - Unless a test is explicitly validating logging settings or quiet-mode behavior, run unit and smoke coverage with the module's most verbose logging configuration enabled. Treat maximum verbosity as the default verification posture so logfile output captures every identifiable workflow step and narrows failures to the smallest possible surface.
 - When adding or updating tests, prefer fixtures and assertions that preserve verbose diagnostics instead of muting them. A useful logfile should show where execution went, what decisions it made, which warnings or errors occurred, and what a developer or user should try next.
 - Use `TESTING.md` for manual QA cases that still matter: browser permission prompts, Safari/iOS/Android behavior, Forge/S3 integration, and visual animation/video validation.
 - Read `test/README.md` before changing the suite; it documents required env vars and current scope.
 - See [QA setup](test/README.md#configuration) and [Windows examples](TESTING.md#verification-commands). The configured Windows QA world uses a local Node.js server. Confirm its world name and active module before running tests. Use one active run per disposable world.
 - In Docker setups, a `classic_level.node: invalid ELF header` crash requires a matching Linux `classic-level` prebuild for the container architecture. For license verification failures, use the local Foundry license page. Keep the license and generated signatures outside the checkout.
-- When changing settings behavior, exercise both layers: unit coverage for registration/defaults/policy and Playwright coverage for the live Configure Settings and world-behavior path.
+- Match settings tests to the changed layer. Check registration, defaults or policy in the relevant unit case. Exercise new settings, live controls and persistence changes in `config.spec.js`. Check real ownership or permission enforcement with allowed and denied users.
 - Shared defaults expectations live in `test/shared/defaults-contract.js`, and shared routing scenarios live in `test/shared/behavior-scenarios.js`. Prefer those contracts over retyping the same expectations in multiple specs.
 - Readiness-panel and support-bundle browser coverage belongs in `test/playwright/support.spec.js`, with report-generation and redaction logic covered in `test/unit/support.spec.js`.
 - Support-bundle assertions must verify redaction both for direct URL fields and for URL-bearing strings embedded inside serialized JSON-like values.
@@ -372,11 +374,10 @@ For ordinary paste, honor a previously handled event and the [native paste modif
 - When a manual Playwright debugging session hangs, clean up stale Playwright Firefox/Nightly processes before retrying. Do not leave orphaned browser processes running.
 - Use the dedicated clipboard QA Foundry users when possible to avoid session collisions during browser testing.
 - When permission or ownership behavior is under test, prefer the dedicated `permissions.spec.js` flows and keep the QA-user role seeding working. Do not assume the browser client can create or demote users on demand.
-- After changing routing, extraction, uploads, notes or chat, run the affected Playwright smoke cases. Check the intended target and the nearest competing target. Widen to the other entry points if shared behavior changed.
-- After changing support, readiness, or audit behavior, run `npm run typecheck`, the unit suite, and `test/playwright/support.spec.js` at minimum before broader smoke coverage.
-- After changing SVG handling, upload naming, or browser-specific rendering behavior, run at least one targeted Firefox smoke in addition to unit tests.
+- For routing, check the intended target and the nearest competing target. Add a live case for changes to focus, browser events, document writes or storage integration. Widen only to other affected entry points.
+- Run `test/unit/support.spec.js` for report logic. Run `npm run typecheck` for changed support or shared test contracts. Use the matching live support case for panel, export or download changes.
+- For SVG sizing, asset reuse or Firefox rendering risks, run a targeted Firefox case and inspect the rendered texture.
 - After changing user-facing behavior, update `README.md`, `TESTING.md`, and `test/README.md` as needed.
-- After changing settings or permissions, do at least one live manual pass in addition to automated coverage so the Foundry settings UI and notifications are exercised end to end.
 
 ## Handoff Protocol
 - At the start of a new session, read `AGENTS.md`, `handoff/current.md`, and `handoff/current.json` before making assumptions about project state.
@@ -398,9 +399,9 @@ For ordinary paste, honor a previously handled event and the [native paste modif
 - Run `npm run handoff:validate` before ending any substantial session that refreshed the handoff snapshots. This is a handoff-maintenance check, not part of `verify:release`.
 
 ## Suggested Verification Sequence
-- Follow [the check matrix](TESTING.md#pick-a-check) and [commands](TESTING.md#verification-commands). During iteration, reproduce the smallest example first. Verify changed links, images and instructions for documentation work.
-- Use [shared checks](TESTING.md#checking-several-changes-together) and record the tested revision, any local changes, actual case counts, skips, outcomes and gaps. Repeat only the affected checks if later edits invalidate evidence.
-- For a release candidate, run the full gate and inspect the packaged ZIP. Check that the live tests actually ran. A skipped browser suite still needs a live pass before claiming Foundry verification.
+- Follow [the check matrix](TESTING.md#pick-a-check) and [commands](TESTING.md#verification-commands). Take broad, fast local coverage, including `npm test` when quick. For guide changes check links and changed claims, then exercise changed procedures.
+- Before spending minutes on setup, live tests or extra platforms, identify the risk the fast checks and existing evidence leave open. Default to [one combined run](TESTING.md#checking-several-changes-together) for related changes. Record [actual cases, results and gaps](TESTING.md#pr-evidence). Repeat only invalidated checks.
+- [Reserve full verification](TESTING.md#when-to-run-more) for explicit requests, periodic regression and release candidates. For release, run the gate on the candidate, inspect the ZIP and confirm live tests ran. A skipped browser suite still needs a live pass before claiming Foundry verification.
 
 ## Commit & Pull Request Guidelines
 - Match existing history style: short, imperative commit subjects.

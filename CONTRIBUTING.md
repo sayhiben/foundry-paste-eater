@@ -28,7 +28,7 @@ Use the [enhancement template](.github/ISSUE_TEMPLATE/enhancement.md). File one 
 - Describe a reproducible current path, including Foundry and module versions when known. Distinguish a published build from local development.
 - State the desired result and boundaries. Include a success case and a case where the module should defer, cancel safely or explain why the action failed.
 - List likely source and test paths. Mention the generated bundle if the runtime changes. Link dependencies and identify any shared decisions.
-- Give the [smallest useful check](TESTING.md#pick-a-check). Keep private notes, credentials, world data, signed URLs and raw logs out of public issues.
+- Name the [relevant checks](TESTING.md#pick-a-check) and any behavior that needs live verification. Keep private notes, credentials, world data, signed URLs and raw logs out of public issues.
 
 If another issue already covers the outcome, link to it. Record a reproducible defect separately with the `bug` label, steps, expected and observed results. Keep speculative enhancements separate from confirmed regressions.
 
@@ -43,8 +43,18 @@ Before picking up a proposal, refresh the overlap check. Read the issue, its lat
 
 One coordinator integrates the work. Helpers own bounded paths and return results before expanding scope. Use a single writer for a shared QA world. Update blockers, dependencies and reservations when they change. On handoff, record the branch, last commit, local changes, checks and next step. Release only your own reservations when the affected files are safe for others to edit.
 
+## Focused verification
+
+Name the behavior at risk and [choose checks by cost and coverage](TESTING.md#pick-a-check). Reproduce bugs before fixing them. Prefer broad local coverage when the extra cases take seconds. [Spend minutes](TESTING.md#when-to-run-more) on specific risks that need it, such as a permission enforced by Foundry.
+
+- For guides or skills, run `npm run check:docs` and try any changed procedure.
+- Run [whole relevant unit files](TESTING.md#quick) together. Use a [name filter](TESTING.md#targeted) to debug failures. For browser behavior, select the affected [live cases](TESTING.md#integration).
+- For related PRs, [share a run](TESTING.md#checking-several-changes-together) and link it from each PR. Check for matching CI or local results before starting another run. Keep full verification for a release candidate, periodic regression or an explicit request.
+
+If you use the optional [pre-commit hooks](.pre-commit-config.yaml), Markdown changes trigger the offline guide check. JavaScript changes trigger lint. Runtime, unit, shared test, coverage and dependency inputs trigger unit coverage. CI still runs all its checks on PRs.
+
 ## Prepare a pull request
 
 Prefer one PR per independent issue. Change the rule in its owning module under `src/`, update tests and docs, and regenerate the bundle with `npm run build:runtime` when the runtime changes. Keep version bumps and publication separate from ordinary fixes. See [repository guidance](AGENTS.md) for behavior contracts and [test depth](TESTING.md#pick-a-check) for checks.
 
-Use the [PR template](.github/pull_request_template.md). Use `Closes #123` only for an issue the PR resolves. Give the tested revision, relevant local edits, observed results, skipped checks and reusable evidence. Include a sanitized screenshot or clip for visible behavior. If a required check failed or was blocked, describe the gap and keep the PR in draft until it is resolved.
+Use the [PR template](.github/pull_request_template.md). Use `Closes #123` only for an issue the PR resolves. Compare the [tested inputs](TESTING.md#pr-evidence) with the PR head. Give actual counts or observations, reusable results and gaps. Include a sanitized screenshot or clip for visible behavior. Keep the PR in draft if required verification failed or is missing. Reviewers can rely on matching evidence without replaying the checks.
