@@ -7,7 +7,7 @@
     "foundry_target": "v14 (verified 14.371)"
   },
   "conversation": {
-    "intent": "Track the Foundry 14 integrations and validation work after release 1.5.0. PR #142 closed 22 issues. Prioritize the remaining compatible work and defer systems without Foundry 14 support.",
+    "intent": "Maintain Foundry Paste Eater after stable 1.6.0 for Foundry 14. Track remaining host, provider and compatibility checks. Defer systems without Foundry 14 support.",
     "tags": {
       "domain": [
         "foundry",
@@ -86,41 +86,41 @@
   ],
   "repo_state": {
     "branch": "main",
-    "package_version": "1.5.0",
-    "latest_tag": "1.5.0",
-    "head_commit": "9eeb330",
-    "head_commit_subject": "Record merged Foundry 14 work and the four remaining issues",
+    "package_version": "1.6.0",
+    "latest_tag": "1.6.0",
+    "head_commit": "c5cf8a5",
+    "head_commit_subject": "Record the 1.6.0 publication and public download checks",
     "worktree_clean": true,
     "modified_files": [],
     "untracked_paths": [],
-    "note": "Snapshot on main before committing this handoff. The runtime merged at 21c1bd9. Read WORK_LOG.md first."
+    "note": "Snapshot on main after the 1.6.0 release log and before this handoff. Read WORK_LOG.md first."
   },
   "release_state": {
-    "released_version": "1.5.0",
-    "release_commit": "459b82a",
-    "release_title": "Foundry Paste Eater 1.5.0",
-    "release_url": "https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.5.0",
+    "released_version": "1.6.0",
+    "release_commit": "c290b7e",
+    "release_title": "Foundry Paste Eater 1.6.0",
+    "release_url": "https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.6.0",
     "manifest_url": "https://github.com/sayhiben/foundry-paste-eater/releases/latest/download/module.json",
-    "download_url": "https://github.com/sayhiben/foundry-paste-eater/releases/download/1.5.0/foundry-paste-eater_1.5.0.zip",
-    "post_release_note": "Published 1.5.0 from 459b82a after main CI passed. The public latest manifest, tagged manifest and ZIP matched the local assets by SHA-256.",
+    "download_url": "https://github.com/sayhiben/foundry-paste-eater/releases/download/1.6.0/foundry-paste-eater_1.6.0.zip",
+    "post_release_note": "Published stable 1.6.0 at 2026-12-29T23:58:28Z. Both downloaded draft assets, the public latest and versioned manifests and the versioned ZIP matched the tested files by SHA-256.",
     "sha256": {
-      "module.json": "6df618bf5751e93b533c41b0eb6c45cadfe718246b208bec375ff95ddeab8f91",
-      "foundry-paste-eater_1.5.0.zip": "a4002d22d0740a211e5b66f0a09d59ed6a47c8e528faa5324d33d1b566694974"
+      "module.json": "25fdef6fa5d61d069da7165f41fd2fbd709061ef1996c7b67393b7ba8bfe2496",
+      "foundry-paste-eater_1.6.0.zip": "c938c4ece7f1acc0e67959538b067acd71d1b5d09816f1fc9c7a292f31eddc77"
     }
   },
   "validation_state": {
     "latest_local_release_pass": {
-      "command": "npm.cmd run verify:release, node scripts/check-paste-targets.js and npm.cmd run zip",
+      "command": "npm.cmd run verify:release, then targeted browser reruns and repeat offline checks on the corrected build, node scripts/check-paste-targets.js and npm.cmd run zip",
       "lint": "passed",
-      "unit_tests": "1641 passed in 53 files",
+      "unit_tests": "2,051 passed in 83 files",
       "typecheck": "passed",
       "build_runtime": "passed",
       "verify_bundle": "passed",
-      "copy_package_zip": "58 files checked. All six README screenshots loaded offline at 390 and 1120 px.",
-      "smoke": "Published 1.5.0-rc.1 from d75deb7 with a separate manifest. Updated packaged guides and corrected two Playwright fixtures. The full Windows Chrome run and rerun passed 185 distinct cases including S3. Four Finder cases skipped on Windows. Five Firefox checks passed.",
-      "verify_release": "Offline gate passed during QA redeployment. Live checks ran separately. The extracted stable ZIP loaded as 1.5.0 in Foundry 14.371. Recommended defaults, restricted Player PDF denial, animated Tile and PDF upload passed.",
+      "copy_package_zip": "64 files including 15 guides and 43 PNGs. Six README images loaded offline at 390 and 1120 px. Checked 76 links to tagged sources.",
+      "smoke": "Full Windows Chrome run had 180 passes, 4 failures, 8 unrun and 4 Finder skips. All 23 cases in the four affected files passed on the corrected build. Verified 192 distinct passes, including S3. Seven Firefox checks passed.",
+      "verify_release": "Runtime 3c5be37 fixed a blank review image. Verified the displayed and stored EXIF pixels, phone pair and PSD, defaults, permissions, touch emulation and nine module configurations. The original QA world is restored. Six files served by Foundry matched the extracted ZIP.",
       "foundry_target": "14.371",
-      "note": "Published 1.5.0 from 459b82a after main CI passed. The public latest manifest, tagged manifest and ZIP matched the local assets by SHA-256.",
+      "note": "Published stable 1.6.0 at 2026-12-29T23:58:28Z. Both downloaded draft assets, the public latest and versioned manifests and the versioned ZIP matched the tested files by SHA-256.",
       "inventory": "133 paste targets and 42 attachment and policy groups passed."
     },
     "latest_local_unit": {
@@ -130,7 +130,7 @@
         "functions": 100,
         "branches": 90.56
       },
-      "source": "3625d30"
+      "source": "3c5be37"
     },
     "latest_manual_v14_exercises": [
       "The QA server reported Foundry 14.371 and module 1.4.2 with the canvas active. A live UI pass saved Alt through Configure Settings, verified it after reload, tested URL insertion and Escape cancellation in chat, and restored the original setting.",
@@ -140,12 +140,12 @@
     ],
     "latest_handoff_validation": {
       "script": "npm run handoff:validate",
-      "status": "passed for the post-merge Phase 3 snapshot"
+      "status": "passed for the 1.6.0 release handoff"
     },
     "ci": {
-      "latest_successful_run": 52627919470,
+      "latest_successful_run": 52641155556,
       "latest_status": "success",
-      "latest_head_commit": "21c1bd9",
+      "latest_head_commit": "c290b7e",
       "historical_coverage_margin_fix_commit": "f5ac610",
       "historical_handoff_validator_lint_fix_commit": "2dd3643"
     },
@@ -808,10 +808,6 @@
   "recent_turns": [
     {
       "speaker": "user",
-      "summary": "Push the branch, open a PR and merge once CI passes. Then switch back to main and bring it up to date."
-    },
-    {
-      "speaker": "user",
       "summary": "Evaluate all open Issues and PRs and determine our next course of action."
     },
     {
@@ -845,6 +841,10 @@
     {
       "speaker": "user",
       "summary": "Skip integrations without Foundry 14 support. Investigate the open issues, implement the next batch and aim to close and merge at least half."
+    },
+    {
+      "speaker": "user",
+      "summary": "Cut a new release."
     }
   ],
   "summary_lineage": [
@@ -1032,6 +1032,11 @@
       "id": "phase-3-merged",
       "kind": "implementation",
       "note": "PR #142 merged the Foundry 14 batch at 21c1bd9 and closed 22 of 26 open issues. All seven high-priority integrations ran on 14.371. Read WORK_LOG.md for #52 and #55 host checks, #137 compatibility work and #129 deferred pending Foundry 14 support. The latest release remains 1.5.0."
+    },
+    {
+      "id": "stable-1-6-0",
+      "kind": "release",
+      "note": "Foundry Paste Eater 1.6.0 for Foundry 14 shipped from c290b7e after #144 and main CI passed. Public latest and tagged manifests and the ZIP matched both local assets. Keep #52 and #55 open for independent host checks, #137 for compatibility and #129 deferred until LANCER supports Foundry 14."
     }
   ],
   "compaction_protocol": {
@@ -1047,5 +1052,5 @@
       "Preserve facts, decisions, preferences, open questions, and risks as distinct categories."
     ]
   },
-  "resume_prompt": "Read WORK_LOG.md first. Reconcile all 25 Phase 3 rows and #137 with Git status, worktrees, live issues and PRs. After #142 the open issues were #52, #55, #137 and deferred #129. Update the log at each milestone and before handoff."
+  "resume_prompt": "Read WORK_LOG.md first. Reconcile the handoff with Git, worktrees, live issues and PRs. Stable 1.6.0 shipped at c290b7e. The remaining issues were #52 and #55 for host checks, #137 for compatibility, and deferred #129. Record milestones and recheck the log before handoff."
 }
