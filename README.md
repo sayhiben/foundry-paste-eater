@@ -2,9 +2,7 @@
 
 Copy a portrait, select a Token, and paste to change its art. Paste a sentence on the same Token to start a Journal. Paste the portrait into chat to show it to the party.
 
-**Foundry VTT 13 and 14** · Examples from **14.371** · [Releases](https://github.com/sayhiben/foundry-paste-eater/releases) · [Report an issue](https://github.com/sayhiben/foundry-paste-eater/issues)
-
-This guide covers **1.5.0-rc.1**, a prerelease. See [what changed](CHANGELOG.md) or use the [1.4.2 guide](https://github.com/sayhiben/foundry-paste-eater/blob/1.4.2/README.md) for the stable release.
+**Foundry VTT 14** · Verified on **14.371** · [What's new in 1.5.0](CHANGELOG.md) · [Releases](https://github.com/sayhiben/foundry-paste-eater/releases) · [Report an issue](https://github.com/sayhiben/foundry-paste-eater/issues)
 
 ![Foundry scene with the Paste Media tool highlighted, Ember Warden and Ashwing on the map, and a Cinder Pass PDF and compass image in chat](docs/screenshots/cinder-pass.png)
 
@@ -13,26 +11,20 @@ This guide covers **1.5.0-rc.1**, a prerelease. See [what changed](CHANGELOG.md)
 ## Install
 
 1. In Foundry Setup, open **Add-on Modules → Install Module**.
-2. Paste **one** of these addresses into **Manifest URL** and select **Install**.
-
-   **Latest stable release** for regular play
+2. Paste the following address into **Manifest URL** and select **Install**.
 
    ```text
    https://github.com/sayhiben/foundry-paste-eater/releases/latest/download/module.json
    ```
 
-   **1.5.0-rc.1** for testing. Both versions use the same module ID. Use a separate Foundry user data folder with a disposable world to keep your regular games on stable.
-
-   ```text
-   https://github.com/sayhiben/foundry-paste-eater/releases/download/1.5.0-rc.1/module.json
-   ```
-
-   The candidate stays on its own manifest. To switch back, uninstall the test copy in Setup and reinstall from the stable manifest above. Use the same steps when 1.5.0 ships. Foundry may treat the candidate as newer than the final version.
-
 3. Launch the world. Under **Game Settings → Manage Modules**, enable **Foundry Paste Eater** and save.
 
+**Tested 1.5.0-rc.1?** Uninstall the candidate in Setup and reinstall from the stable manifest above. The candidate checks its own manifest and Foundry may treat it as newer than 1.5.0.
+
+**Still on Foundry 13?** Use the [1.4.2 manifest](https://github.com/sayhiben/foundry-paste-eater/releases/download/1.4.2/module.json) and [1.4.2 guide](https://github.com/sayhiben/foundry-paste-eater/blob/1.4.2/README.md).
+
 > [!IMPORTANT]
-> **Upgrading from 1.4.1?** Update to **1.4.2** before sharing files in a whisper. In 1.4.1, a file could post in the current chat mode and a new PDF Journal could be readable by all players. Review the permissions on any earlier handouts. Updating leaves existing Journals and file storage permissions unchanged.
+> **Upgrading from 1.4.1?** Update to **1.4.2 or later** before sharing files in a whisper. In 1.4.1, a file could post in the current chat mode and a new PDF Journal could be readable by all players. Review the permissions on any earlier handouts. Updating leaves existing Journals and file storage permissions unchanged.
 
 ## Choose a target
 

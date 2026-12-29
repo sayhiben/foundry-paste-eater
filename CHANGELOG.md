@@ -1,8 +1,8 @@
 ### Unreleased
 
-### 1.5.0-rc.1
+### 1.5.0
 
-This release candidate is for testing. For regular play, use the stable release. See the [installation guide](README.md#install) for both manifests.
+**Requires Foundry VTT 14**, verified on 14.371. For Foundry 13, use [1.4.2](https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.4.2). If you tested 1.5.0-rc.1, [reinstall from the stable manifest](README.md#install).
 
 * **Canvas and sound.** Review how many linked Tokens a portrait change will affect. Replace a recording without moving its sound zone, keep new Tiles inside the scene and paste directly onto a Placeables row in Foundry 14.
 * **Journals and chat.** Select a Token or Tile to attach a PDF to its Journal, or create a Journal page from the clipboard. Use **Attach to draft** to review the audience and send a caption and file together. File access still depends on storage permissions.

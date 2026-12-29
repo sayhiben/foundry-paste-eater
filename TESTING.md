@@ -145,9 +145,9 @@ Many workflows choose between replacement and creation based on the current scen
 
 ## Test Environment
 
-For a focused live check, prepare only the roles, fixtures and browsers that the case needs. Use a supported Foundry VTT 13 or 14 build with the module enabled.
+For a focused live check, prepare only the roles, fixtures and browsers that the case needs. Use Foundry VTT 14 with the module enabled.
 
-For release validation, start as GM on the supported builds under review. At the time of writing, the manifest floor is v13 and the current verified build is `14.371`.
+For release validation, start as GM on the builds under review. The [manifest](module.json) targets Foundry 14 and lists `14.371` as the verified build.
 
 Prepare a world with:
 - One scene with a visible grid
@@ -251,7 +251,7 @@ For Firefox set `PW_BROWSER=firefox` and choose the affected case, for example `
 
 On the prepared revision, `npm run verify:release` runs lint, unit coverage, type checking, bundle verification, packaging and then Playwright if the configured server is reachable. Confirm the intended QA world first. Check for skipped smoke tests. If the live suite was missed, run `npm run test:smoke` against that world. Record platform and optional storage gaps. Before publication run the [manual release checks](#release-checklist), build `npm run zip` and inspect the archive and its offline README images.
 
-Use `npm.cmd run verify:release` in Windows PowerShell. The configured local Windows launcher with `-RunTests` and no filter runs the complete browser suite including S3. For a release, run `npm run zip` from a Git checkout. It runs the same copy step as `npm run copyWin`, includes tracked guides and screenshots, and checks local links inside `dist/`. Links to source files open the release tag on GitHub. Inspect the extracted archive and check the pinned manifest and ZIP links before publishing.
+Use `npm.cmd run verify:release` in Windows PowerShell. The configured local Windows launcher with `-RunTests` and no filter runs the complete browser suite including S3. For a release, run `npm run zip` from a Git checkout. It runs the same copy step as `npm run copyWin`, includes tracked guides and screenshots, and checks local links inside `dist/`. Links to source files open the release tag on GitHub. Inspect the extracted archive before publishing. Check that the ZIP URL includes the release tag. Stable releases use `releases/latest/download/module.json` for updates. Prereleases use their own tagged manifest.
 
 ## Release Checklist
 

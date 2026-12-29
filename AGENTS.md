@@ -290,7 +290,7 @@ For ordinary paste, honor a previously handled event and the [native paste modif
 | `src/settings/` | Split schema, recommended-defaults, policy, migration, and register helpers behind `src/settings.js`. |
 
 ## Foundry-Specific Lessons
-- Support Foundry 13 and 14 as specified in `module.json`. Check compatibility claims on a real instance. Avoid V12-era assumptions in docs or tests.
+- Target Foundry 14 as specified in `module.json`. Check compatibility claims on a real instance. Foundry 13 users can install 1.4.2.
 - Do not assume Foundry supports simultaneous token and tile control across active-layer changes. Tests should follow real UI semantics, not invented mixed-selection states.
 - Nested upload destinations, including organized context or user or month subfolders, must be created segment-by-segment through `FilePicker`; a single deep `createDirectory` call is not reliable.
 - Remote media URLs are downloaded in the browser before upload. Failures must surface clearly and should not leave partial scene state behind.
