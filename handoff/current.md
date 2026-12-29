@@ -13,7 +13,7 @@ The local Windows server runs Foundry 14.371 at `http://127.0.0.1:30000`. The `p
 
 Merged [PR #125](https://github.com/sayhiben/foundry-paste-eater/pull/125) at fc3861a after CI passed on af02557. The integration registry supports scoped paste actions and lazy uploads. Pending Journal pastes now stop when either entry or page permissions change. [Issue #113](https://github.com/sayhiben/foundry-paste-eater/issues/113) has since closed. No release was published.
 
-Local branch codex/verification-guidance starts at origin/main fc3861a. Commit 26433b0 adds the offline guide check, scoped hooks, Playwright discovery and verification guidance. Commit c1b90c7 preserves 174 new issue links across the two inventories. Local main remains at 796be44. No push or release.
+The verification update at 973bc60 incorporates [PR #138](https://github.com/sayhiben/foundry-paste-eater/pull/138) from main at 793fd6c. Commit 26433b0 adds the offline guide check, scoped hooks and Playwright discovery. Commit c1b90c7 adds 174 issue links across the two inventories. The combination matrix and pending checks for #137 remain in the [testing guide](../TESTING.md#module-and-system-combinations).
 
 Lint, the guide check and both inventories passed. The checker caught six invalid examples. Eleven hook path selections matched the YAML. One PDF upload assertion failed on the initial run, then passed in isolation and in two complete runs of 265 tests across five files. Playwright discovery selected one private PDF case, one SVG case and nine registry cases without changing the HTML report. No live tests ran for this cleanup.
 
@@ -187,7 +187,7 @@ The later documentation and packaging pass verified 30 targeted unit cases, two 
 
 ## Immediate Next Step For A New Agent
 
-Compare codex/verification-guidance with origin/main before publishing or integrating it. Check current issues, PRs and worktrees before starting new work.
+Check the current main revision, issue assignments, open PRs and worktrees before starting new work. Use the compatibility plan in #137 for relevant adapter changes.
 
 ## Files To Read First
 - src/paste/chat-audience.js
@@ -277,3 +277,4 @@ Recommended budgeting heuristics:
 - The follow-up closes the ten-issue series after fixing review, SVG preservation and output format checks. Remote main reached 7096196.
 - Reviewed #125, reproduced and fixed the page permission change, and merged after CI passed. Main reached fc3861a.
 - Recorded the verification tools, module and system test plan and inventory links on codex/verification-guidance. Issue #113 closed after the #125 merge.
+- Reconciled the verification guidance with PR #138 at 793fd6c. The resulting tree at 973bc60 matches the verified cleanup at b8b7b7c.

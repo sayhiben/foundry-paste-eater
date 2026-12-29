@@ -7,7 +7,7 @@
     "foundry_target": "v13-v14.371"
   },
   "conversation": {
-    "intent": "Review the unstaged changes and clean the checkout by removing or committing them.",
+    "intent": "Publish the verification and inventory updates in one PR, merge after CI passes and update local main.",
     "tags": {
       "domain": [
         "foundry",
@@ -86,15 +86,15 @@
     "Avoid brittle Foundry editor helper behavior that mutates wrapper DOM instead of the real editable field."
   ],
   "repo_state": {
-    "branch": "codex/verification-guidance",
+    "branch": "main",
     "package_version": "1.4.2",
     "latest_tag": "1.4.2",
-    "head_commit": "c1b90c7",
-    "head_commit_subject": "Link paste targets and attachments to integration proposals",
+    "head_commit": "973bc60",
+    "head_commit_subject": "Merge main and retain the compatibility checks from #138",
     "worktree_clean": true,
     "modified_files": [],
     "untracked_paths": [],
-    "note": "Local branch codex/verification-guidance starts at origin/main fc3861a. Commit 26433b0 adds the offline guide check, scoped hooks, Playwright discovery and verification guidance. Commit c1b90c7 preserves 174 new issue links across the two inventories. Local main remains at 796be44. No push or release."
+    "note": "The verification update at 973bc60 incorporates PR #138 from main at 793fd6c. Commit 26433b0 adds the offline guide check, scoped hooks and Playwright discovery. Commit c1b90c7 adds 174 issue links across the two inventories. The combination matrix and pending checks for #137 remain in the testing guide."
   },
   "release_state": {
     "released_version": "1.4.2",
@@ -786,10 +786,6 @@
   "recent_turns": [
     {
       "speaker": "user",
-      "summary": "Why are 67 and 68 drafts?"
-    },
-    {
-      "speaker": "user",
       "summary": "Mark #68 ready for review and complete the remaining verification for #67, then mark it ready if it passes."
     },
     {
@@ -823,6 +819,10 @@
     {
       "speaker": "user",
       "summary": "Figure out what our unstaged changes include and clean them up by removing them or committing them"
+    },
+    {
+      "speaker": "user",
+      "summary": "Push the branch, open a PR and merge once CI passes. Then switch back to main and bring it up to date."
     }
   ],
   "summary_lineage": [
@@ -980,6 +980,11 @@
       "id": "verification-guidance",
       "kind": "tooling",
       "note": "Recorded the verification tools, module and system test plan and inventory links on codex/verification-guidance. Issue #113 closed after the #125 merge."
+    },
+    {
+      "id": "integrate-verification-guidance",
+      "kind": "verification",
+      "note": "Reconciled the verification guidance with PR #138 at 793fd6c. The resulting tree at 973bc60 matches the verified cleanup at b8b7b7c."
     }
   ],
   "compaction_protocol": {
@@ -994,5 +999,5 @@
       "Preserve facts, decisions, preferences, open questions, and risks as distinct categories."
     ]
   },
-  "resume_prompt": "Compare codex/verification-guidance with origin/main before publishing or integrating it. Check current issues, PRs and worktrees before starting new work."
+  "resume_prompt": "Check the current main revision, issue assignments, open PRs and worktrees before starting new work. Use the compatibility plan in #137 for relevant adapter changes."
 }
