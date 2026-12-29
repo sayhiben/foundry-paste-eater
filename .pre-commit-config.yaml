@@ -1,14 +1,22 @@
 repos:
   - repo: local
     hooks:
+      - id: check-docs
+        name: Check local guide links and skills
+        entry: node scripts/check-docs.js
+        language: system
+        files: '\.md$|^scripts/check-docs\.js$'
+        pass_filenames: false
       - id: npm-lint
         name: npm run lint
         entry: npm run lint
         language: system
+        files: '\.js$|^package(-lock)?\.json$'
         pass_filenames: false
       - id: npm-unit-tests
         name: npm run test:unit
         entry: npm run test:unit
         language: system
+        files: '^(src/|test/(unit|shared)/|vitest\.config\.js$|scripts/check-coverage\.js$|package(-lock)?\.json$)'
         pass_filenames: false
         require_serial: true

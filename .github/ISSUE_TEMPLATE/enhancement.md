@@ -35,4 +35,4 @@ None.
 
 ## Verification
 
-<!-- Name the smallest regression check, any live Foundry steps and the expected observations. -->
+<!-- Name the relevant fast checks, what needs live Foundry verification and the expected observations. -->

@@ -1,8 +1,20 @@
 # Playwright Smoke Tests
 
-This repository now includes a Playwright smoke suite for the automatable subset of the module's Foundry workflows.
+## Run one case
 
-The unit suite lives separately under `test/unit/` and is organized by behavior domain rather than by one large catch-all spec file.
+[Choose a check](../TESTING.md#pick-a-check) before starting Foundry. Use [Vitest](../TESTING.md#targeted) for a deterministic rule. For a browser or Foundry interaction, select the spec and case by name. Preview the selection offline if needed.
+
+```sh
+npm run test:list -- chat-drafts.spec.js -g "only the intended player"
+```
+
+That preview lists one private PDF test and executes zero cases. For a live run, confirm the [configuration](#configuration), tested bundle and **disposable QA world** first. Setup can reset sessions, change QA users and clear scene documents. Use one run per world.
+
+```sh
+npm run test:smoke -- chat-drafts.spec.js -g "only the intended player"
+```
+
+This case uses a GM and two Players. Check the actual result, including any skips. [Reuse matching results](../TESTING.md#pr-evidence) across related changes. Leave unfiltered browser runs for release candidates, periodic regression or explicit requests.
 
 ## Scope
 
@@ -95,27 +107,27 @@ $env:FOUNDRY_WORLD_ID = 'paste-eater-qa'
 $env:FOUNDRY_CLASSIC_LEVEL_PATH = 'D:\Foundry\app\node_modules\classic-level'
 $env:PW_HEADLESS = 'true'
 $env:PW_CHROMIUM_CHANNEL = 'chrome'
-npm.cmd run test:smoke
+npm.cmd run test:smoke -- smoke.canvas-media.spec.js -g "intrinsic square SVG"
 ```
 
 ```bash
 FOUNDRY_URL=http://127.0.0.1:30000 \
 FOUNDRY_GM_USER=Gamemaster \
 FOUNDRY_GM_PASSWORD=secret \
-npm run test:smoke
+npm run test:smoke -- smoke.canvas-media.spec.js -g "intrinsic square SVG"
 ```
 
 ```bash
 env -u FOUNDRY_GM_PASSWORD \
 FOUNDRY_URL=http://127.0.0.1:30000 \
 FOUNDRY_GM_USER=Gamemaster \
-npm run test:smoke
+npm run test:smoke -- smoke.canvas-media.spec.js -g "intrinsic square SVG"
 ```
 
 ```bash
 FOUNDRY_URL=http://127.0.0.1:30000 \
 FOUNDRY_STORAGE_STATE=test/.auth/gm.json \
-npm run test:headed
+npm run test:headed -- smoke.canvas-media.spec.js -g "intrinsic square SVG"
 ```
 
 ```bash
@@ -127,14 +139,14 @@ npm run test:smoke:s3
 
 ## Commands
 
-- `npm run test:smoke`
-  Run the Playwright smoke suite. This is headed by default in local development.
-- `npm run test:headed`
-  Run the smoke suite in a headed browser explicitly.
+- `npm run test:smoke -- <spec> -g "<name>"`
+  Run matching cases. Local runs default to headed. Omitting both filters runs the whole suite.
+- `npm run test:headed -- <spec> -g "<name>"`
+  Run matching cases in a headed browser explicitly.
 - `npm run typecheck`
   Run the JS + JSDoc contract check for the support/report surface and shared test contracts.
 - `npm run verify:bundle`
-  Rebuild the runtime and fail if `foundry-paste-eater.js` differs from the committed artifact.
+  Rebuild the runtime and fail if `foundry-paste-eater.js` differs from its pre-run working copy.
 - `npm run verify:release`
   Run the local release gate: lint, unit tests, typecheck, bundle parity, packaging, and smoke tests when Foundry is reachable.
 - `npm run test:smoke:s3`
@@ -143,8 +155,8 @@ npm run test:smoke:s3
   Run the unit suite and coverage checks without launching Foundry.
 - `npm run test:install`
   Install the default Chromium browser for Playwright.
-- `npm run test:list`
-  List the discovered Playwright tests without executing them.
+- `npm run test:list -- <spec> -g "<name>"`
+  List the selected Playwright tests without executing them or replacing the last HTML report.
 
 ## Notes
 

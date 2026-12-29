@@ -1,44 +1,111 @@
 # Testing Guide
 
-Start with the behavior that could break. Test one representative input and the closest case that must remain unaffected. Use the [release checklist](#release-checklist) for a release candidate or systematic regression pass.
+**Take the extra coverage when it costs a few seconds.** For routine code changes, run the relevant unit files together. If a filter takes two seconds and the complete files take six, run the complete files. Save filters for debugging and for checks that would otherwise take several minutes.
+
+Before starting a multi-minute run, identify what it would prove beyond the fast checks and existing evidence. Select the cases that answer that question. Include setup, repeated logins and extra browsers in the time estimate. A real permission or rendering risk still needs a live check.
 
 ## Pick a check
 
-For clipboard work, choose the affected [target IDs](docs/paste-targets.md), [attachment cases](docs/attachments.md) and [client checks](docs/clipboard-platforms.md). Log the browser, input method and evidence level in [client verification](docs/attachment-verification.md). Run `node scripts/check-paste-targets.js` to check row structure, stable ID uniqueness, kinds and issue references. Add `--html` to generate both searchable local views. This offline check validates link structure only. Verify actual issue state on GitHub when filing or coordinating work.
+Read the diff, including local and untracked inputs. Use the [command examples](#verification-commands) to cover the affected behavior and nearby cases that should stay unchanged. If no row fits, reproduce the behavior directly and record what remains uncertain.
 
-| Depth | When to use it | Typical warm run |
+| Change | First check | When to go further |
 | --- | --- | --- |
-| Targeted | One changed rule, a failed example or a documentation correction | Seconds |
-| Quick | Shared runtime or test infrastructure, before handing off a change | Aim for under a minute |
-| Integration | Browser events, focus, real documents, permissions or a storage boundary | Usually minutes for selected cases |
-| Full | Explicit request, periodic regression or release candidate | Allow time for the entire suite |
+| Guides, agent instructions, templates or skills | `npm run check:docs` and compare changed claims with the source. | Walk through one example for a changed procedure. Inspect the rendered view for layout or image changes. Prose needs no Foundry setup. |
+| File type, URL parsing or text extraction | Run `media-helpers` or `text-helpers`. For WebM, compare an explicit audio context with an extension alone. | Use `smoke.direct-urls` for browser retrieval, decoding or blocked-host fallback. |
+| Routing, focus or native paste | Try the affected decision in `paste-routing`, `field-targets` or `ui-and-hooks`. Check which handler yields. | Use the affected browser entry point for real focus, event cancellation or copied objects. Native clipboard claims need the actual gesture. |
+| Module or system adapter, shared paste actions or creation callbacks | Identify the competing handler and [choose combinations](#module-and-system-combinations) as you implement the route. Exercise the adapter and registry tests together. | Compare the affected packages individually and together in Foundry. Repeat affected cases after routing changes. |
+| Canvas, art, notes or scene tools | Run the relevant `context`, `workflows` or `journal-and-upload` files. Check the intended change and absence of a fallback write. | Use the relevant `smoke.canvas-media`, `smoke.canvas-text`, `smoke.art-fields`, `smoke.misc` or `config` case for real document updates, prompts or rendering. |
+| Chat, audio or PDF | Use `chat-privacy` or `workflows` for audience, draft and cancellation rules. Check for unintended uploads or posts. | Use `smoke.chat` or `chat-drafts` for the editor or message. For private PDF access, send as one user and check the card and Journal as both the recipient and an excluded player. |
+| Settings and roles | Choose `settings-schema` for defaults, `settings-policy` for allowed and denied decisions, or `ui-and-hooks` for registration. | Exercise new settings and changed persistence in `config`. Use `permissions` with real users for ownership or enforcement. Manually check UI or notifications the selected case misses. |
+| Uploads and rendering | Check path or name construction in `journal-and-upload` or `media-helpers`. | Verify writes on the affected backend. Use a focused Firefox case for SVG sizing, filename reuse or texture caching. Inspect the rendered asset. Use live S3 for S3 integration risks or an explicit run. |
+| Support, readiness, audit or errors | Run `support` or `diagnostics`. For redaction, check direct and embedded signed URLs. | Typecheck changed report contracts. Use the matching live `support` case for panel behavior or downloads, or `error-reporting` for notifications and relay. |
+| Tests, harness or verification tools | Run the edited case or one representative consumer. For a checker, try a known good and bad input. | Sample another consumer if setup differs, such as a separate Player session. Test a changed command with the real runner. |
+| Bundle, packaging or manifest | Check the changed output. Use `npm run verify:bundle` for parity, `npm run copy` for installed files or `npm run zip` for the archive. | Inspect changed packaged paths and open affected assets offline. Verify startup on the actual Foundry build before expanding compatibility. |
 
-These are planning estimates. Separate installation and server startup from test time. Keep checks running to completion. A focused pass is sufficient when it covers the identified risks.
+Short names identify `test/unit/<name>.spec.js` in the first check and `test/playwright/<name>.spec.js` for live cases.
 
-| What changed | First check | When to go further |
+For routine clipboard changes, select the affected [target IDs](docs/paste-targets.md), [attachment cases](docs/attachments.md) and [platform checks](docs/clipboard-platforms.md). Expand across devices, roles or hosts only where the change or compatibility claim depends on them. After inventory edits run `node scripts/check-paste-targets.js`. Add `--html` only to regenerate the local views. Check issue status on GitHub when coordinating work. Record browser and device observations in [client verification](docs/attachment-verification.md), separating synthetic events, emulation and native gestures.
+
+## When to run more
+
+Start with Quick for routine code changes. Treat these estimates as planning guidance. Let selected cases finish.
+
+| Depth | Use it for | Time to plan |
 | --- | --- | --- |
-| Markdown, screenshots, templates or skills | Check changed links, anchors and image paths, inspect the rendered result, compare examples to the code and check skill metadata. | Exercise changed commands or procedures. Refresh screenshots for changed UI. |
-| Classification, paste routing or focus | `test/unit/media-helpers.spec.js`, `paste-routing.spec.js` or `ui-and-hooks.spec.js` | Exercise the affected entry point and nearest competing target in a live spec. Cover an unsupported input or cancellation. |
-| Canvas, token art, fields or notes | `context.spec.js`, `field-targets.spec.js`, `workflows.spec.js` or `journal-and-upload.spec.js` | Select `smoke.canvas-media`, `smoke.art-fields`, `smoke.canvas-text` or `config`. Check focus and which documents actually changed. |
-| Chat, audio, PDF or direct URLs | `chat-privacy.spec.js`, `workflows.spec.js` or `media-helpers.spec.js` | Use `chat-drafts`, `smoke.chat` or `smoke.direct-urls` and the affected canvas or field spec. Check recipients and access from separate accounts for visibility changes. |
-| Settings, roles or permissions | `settings-schema.spec.js`, `settings-policy.spec.js` and the affected registration tests | Use `config` or `permissions` and try the changed UI manually. Verify both allowed and denied behavior. |
-| Uploads, browser rendering or storage | `journal-and-upload.spec.js` and relevant media helpers | Check the actual destination and rendered asset in Foundry. Add Firefox for SVG, unique upload names or rendering changes. Use live S3 only for the affected integration or an explicit run. |
-| Support, readiness, audit or errors | `support.spec.js` or `diagnostics.spec.js` | For support changes run `npm run typecheck`, `npm test` and the live `support.spec.js`. Use `error-reporting` for notifications or relay changes. Verify redaction. |
-| Build, packaging or manifest | Check version and asset paths, then `npm run verify:bundle` and `npm run copy` as applicable | Inspect packaged files. Validate actual startup on the claimed Foundry version before expanding compatibility. |
+| [Quick](#quick) | Whole relevant unit files, lint and applicable contract checks | Usually seconds on a warm checkout |
+| [Targeted](#targeted) | Reproducing a failure, iterating on one case or checking prose | Seconds |
+| [Integration](#integration) | A boundary that needs Foundry, a browser, real users or storage | Minutes for selected cases |
+| [Full](#full) | An explicit request, periodic regression after `main` changes or a release candidate | Allow the whole suite to finish |
 
-Unit files live in `test/unit/`. Live specs live in `test/playwright/` and end in `.spec.js`. For shared changes, use the [verification commands](#verification-commands) below. Widen to another target, browser, user role or backend when there is a concrete risk. If only one case failed, repeat it first.
+- **While editing**, reproduce the failure first. Prefer one regression that fails before the fix and passes afterward. For a new rule, assert observable outcomes near its owner. Reuse existing cases for a refactor. For a visual change, repeat the action in the affected view and capture the result.
+- **Before review**, cover both sides of a changed boundary. Include inexpensive neighboring cases. Add live checks for specific gaps and skip manual repeats when automation observes the same outcome.
+- **During review**, compare existing evidence with the diff first. [CI](.github/workflows/ci.yml) already runs lint, inventory, unit coverage, types, bundle parity and packaging on PRs and pushes to main. It leaves live Foundry checks to the team. Avoid repeating matching jobs locally.
+- **For performance work**, time the affected operation against a comparable baseline with the same fixture, browser and settings. Routine reviews need no benchmarks.
+- **At the next periodic regression**, skip `main` if its revision already passed. Reproduce a failed stage narrowly before repeating the wider run. **For release**, run [Full](#full) on the actual candidate and complete the [release checklist](#release-checklist).
 
 ## Checking several changes together
 
-Use one coordinator and one run for overlapping checks. Review active worktrees, matching CI results and known QA sessions first. Record the base and ordered commits or local changes in the combined checkout. Build once per runtime revision and share the same evidence across the issues it covers. Keep one Playwright worker and one run per QA world. Reserve the linked module directory, generated runtime, test users and storage prefix for that run.
+Default to one combined run for related changes. Check existing results and work underway in other worktrees first. Keep separate issue commits and PRs. Use the stack tip or a temporary checkout with the changes applied in order on a known base. One coordinator builds each needed runtime once and runs each missing case once. For live tests reserve the linked module directory, generated runtime, users and storage prefix. Keep one Playwright worker and one run per disposable QA world.
 
-Repeat only the affected checks after a change. An edited assertion needs a rerun of that test. A routing change needs both sides of the changed decision. A prose edit can reuse runtime evidence. Split a batch to isolate failures or cover a missing case. Measure performance separately when a change makes a timing claim.
+Link the shared result from each PR with the base, ordered commits, combined revision and behavior covered here. A later fix can hide a failure on an earlier head. Check that dependency before reusing the result. Split a run only to isolate a failure, fill a gap or answer a request for individual measurements. A new PR alone requires no repeat.
+
+## Module and system combinations
+
+**Test the combinations that can change the outcome of this paste.** Start with the adapter issue and the [compatibility matrix in #137](https://github.com/sayhiben/foundry-paste-eater/issues/137). Identify the [target](docs/paste-targets.md), [input](docs/attachments.md), expected handler and nearest control that should keep its native behavior. Prioritize packages that share focus, accept the same format, upload to the same destination or observe the same new document.
+
+### Choose the level
+
+| Level | What to compare | When |
+| --- | --- | --- |
+| 1. Baseline | Paste Eater alone on the chosen game system. Check the intended target and its neighbor. | Establish the reference for each affected route. |
+| 2. Individual | Enable one integration with its dependencies, then disable it and repeat. For a system adapter, try the same input in an unrelated system's world. | Each adapter PR. |
+| 3. Pairs | Run A alone, B alone and both together, keeping required dependencies enabled. | Two handlers can affect the same gesture or result. |
+| 4. Groups | Exercise a real workflow with three or more modules. Repeat on a second supported system where relevant. | Shared routing changes or a specific interaction risk. |
+| 5. Populated world | Record a compatible set spanning search, sheets, editors, canvas and imports. Reload and replay representative gestures. Disable modules in groups to isolate a failure. | Periodic regression and release candidates. |
+
+For a routine PR, explain which rows apply and run the smallest set that covers the risk. [Reuse matching results](#checking-several-changes-together) and rerun affected combinations as the implementation changes. A full sweep of every pairing is unnecessary.
+
+### Run a comparison
+
+1. **Prepare the world.** You are authorized and encouraged to download, install and enable compatible systems, modules, plugins and dependencies from official listings or upstream releases in the [disposable test environment](test/README.md#configuration). Use a separate [isolated world](#scene-isolation) per system, one runner per world and synthetic fixtures. Keep live campaigns untouched and downloaded packages, licenses, credentials and private data out of Git.
+2. **Repeat the gesture.** Restore the same starting documents, settings, focus, layer, selection and clipboard input between runs. Change only the package set under comparison. Check as a GM or authorized owner and a restricted Player. Where applicable exercise native bypass (WI09), copied objects (CA01), a private draft (CH03), cancellation before upload, loss of focus or permission during review and disabling the competing package.
+3. **Count the effects.** Check that Paste Eater yields to protected controls and conflicting field registrations. For competing eligible actions, check for one **Paste As…** chooser unless an exclusive action wins. Verify one chosen action, at most one upload per file and destination, and one notification per newly created document per observer. Updates emit no creation notifications. Cancelling the chooser writes nothing. A failed action must never trigger another import, chat post, Note, Actor or scene change.
+
+### Cases to exercise
+
+These are expected results to verify as adapters become available. Use the combination checks in each issue for additional cases.
+
+| Packages and inventory IDs | Try this | Expected result |
+| --- | --- | --- |
+| Sequencer + Monk’s Active Tile Triggers + Tagger · CA04, CA09, AU01, FILE07, FILE08 | Paste an OGG on an editable trigger Tile. Try adding a trigger and playing the sound separately. Then choose core Tile creation for a WebM on the empty Tiles layer. | Adding the trigger stays silent. Playback creates no placeable. Only the new Tile gets tagged, once. |
+| Mass Edit + Token Magic FX · CA07, CA09, ED07, FILE03, FILE12 | Paste a preset in the Preset Browser and a code editor. On an owned canvas selection try the preset, then a valid filter. Paste a PNG on two editable Tiles and undo. | Native controls keep their paste. The preset never becomes a filter. The filter applies once without an upload or Note. The Tiles share one upload, retain geometry and undo together. |
+| D&D 5e + Quick Insert + Tidy 5e + Tokenizer · ED08, AR02, WI03, FILE01, FILE03 | Open search over an owned Tidy sheet with a Token selected behind it. Paste a query, close search and paste a PNG on the portrait. Cancel, then try each eligible action separately. Repeat in a detached window where supported. | Only the query changes during search. When both art actions qualify, one chooser opens. Only the selected art changes on save. |
+| Monk’s Enhanced Journal + D&D 5e or PF2e · JO04, ED01, FILE01, FILE03 | In each world paste prose into an editable page with enrichment off and on. Paste a PNG separately. | Default prose stays native. An opted-in supported view gets one undoable conversion, preserving existing tags. The image inserts once without a duplicate upload. |
+| Item Piles + system companion + Tagger · CA03, CA04, FILE03 | In D&D 5e and PF2e, create a pile from an image, then update its state art. Repeat with Tagger off and check the missing companion path. | Tagger sees the new Token once and never retags a replacement. A missing companion cannot cause a pile write. |
+| SWADE NPC Importer and Universal Battlemap Importer · EX02, EX03, FILE01, FILE12, FILE13 | Toggle each importer separately. Try the same NPC text in SWADE and an unrelated world. Paste and drop a Universal VTT map on the canvas. Cancel each available handoff. | Only the matching system offers the NPC action. A map reaches its enabled importer once per gesture. Cancellation causes no second import or fallback placement. |
+| vonkow’s Swords & Wizardry and JaredStowell’s Shadowrun 2e · CA03, CA05, JO01, FILE01 | Place an encounter with Tagger on and off. Create a private Matrix handout in the SR2 world. Swap the inputs between worlds. | Each new encounter Token gets tagged once when enabled. The handout creates one private Journal and no Token. The unrelated adapter stays silent. |
+
+### Record compatibility evidence
+
+Use the [client verification record](docs/attachment-verification.md#how-to-add-real-evidence) and link it from the PR. Include the tested revision, Foundry build, system and package IDs and versions, enabled set, relevant settings, browser, role, gesture, delivered formats, target and selection. Compare expected and actual handlers, upload counts, document changes and fallback. Separate [native gestures, emulation and synthetic events](docs/clipboard-platforms.md) (FILE18). Identify real packages and test adapters separately. A simulated pass alone cannot establish package compatibility.
+
+Record **pass**, **fail**, **blocked** or **pending** for each selected case with a reason and a link to the issue or PR. If a version or adapter is unavailable, name the missing prerequisite and continue with the available cases. For failures, report the smallest reproducing combination. Distinguish optional future coverage from missing checks required for this PR.
 
 ## PR evidence
 
-Record the tested revision, any local inputs, commands, actual cases or manual observations and gaps in the [PR template](.github/pull_request_template.md). Include Foundry build, browser, roles and backend where relevant. For shared evidence, link the original result and explain why the candidate still matches. Keep screenshots and reports free of private content.
+In the [PR template](.github/pull_request_template.md) distinguish the published head from the tested revision and local inputs. Give the command or action, actual count or observation and gaps for each risk. Include Foundry build, browser, roles and backend when relevant. Sanitize logs and captures. Count overlapping cases once.
 
-Check the case names, counts and exit status. Report passes, failures, skips and blocked prerequisites separately. Keep pending checks distinct from completed runs. Count each unique test once across overlapping runs. Test discovery proves selection only. [CI](.github/workflows/ci.yml) checks lint, unit coverage, types, bundle parity and package construction. Live Foundry checks run separately.
+| Result | Evidence |
+| --- | --- |
+| Passed | The intended cases ran and the observations, diagnostics and exit status agree. |
+| Reused | Link the result and explain why the relevant implementation, tests, assets and environment still match. |
+| Failed | Give the first unexpected result, even after a zero exit. Record intermittent failures before retrying. |
+| Blocked | A prerequisite prevented the check. State what would unblock it. |
+| Pending | A planned combination awaits an adapter or compatible version. Link the prerequisite and [record what ran](#record-compatibility-evidence). |
+| Skipped | The runner skipped a case or it was outside scope. List pending work separately. |
+| Unverified | Inputs or results are uncertain. Discovery, zero matches and a build alone prove no behavior. |
+
+At handoff compare the final diff and relevant upstream changes with the tested inputs. Repeat an edited assertion, recheck affected callers of a changed rule and keep runtime evidence after a prose edit. Leave a PR in draft when required verification failed or is missing. Unrelated checks can stay out of scope.
 
 ## Automated Coverage
 
@@ -78,9 +145,9 @@ Many workflows choose between replacement and creation based on the current scen
 
 ## Test Environment
 
-Validate on a supported Foundry VTT 13 or 14 build as a GM with the module enabled.
+For a focused live check, prepare only the roles, fixtures and browsers that the case needs. Use a supported Foundry VTT 13 or 14 build with the module enabled.
 
-For release validation, run this checklist against the newest supported build or builds you care about. At the time of writing, the manifest floor is v13 and the current verified build is `14.371`.
+For release validation, start as GM on the supported builds under review. At the time of writing, the manifest floor is v13 and the current verified build is `14.371`.
 
 Prepare a world with:
 - One scene with a visible grid
@@ -126,40 +193,69 @@ These flows should stay true across the test matrix:
 
 ## Verification Commands
 
-Use a source checkout for the developer links and commands in this guide. Run from the project root after `npm ci`. Choose the relevant group. PowerShell users can substitute `npm.cmd` for `npm`.
+Run from a source checkout. Use `npm ci` to install dependencies when needed. PowerShell users can substitute `npm.cmd` for `npm`. Pick the example that fits the risk.
 
-**Targeted.** Run one Vitest file or filter by test name. Preview Playwright selection offline before starting the server.
+### Quick
+
+For registry changes, exercise competing actions, vetoes, teardown and upload reuse. Include the relevant adapter tests in the same run.
 
 ```sh
-npm exec -- vitest run test/unit/paste-routing.spec.js
+npm exec -- vitest run test/unit/integration-registry.spec.js test/unit/paste-pipeline.spec.js test/unit/gesture-uploads.spec.js
+```
+
+Vitest loads `src/index.js` directly. For a PDF routing change, run both the routing and event handler files together. This also covers neighboring chat, canvas and editable-field behavior.
+
+```sh
+npm exec -- vitest run test/unit/paste-routing.spec.js test/unit/ui-and-hooks.spec.js
+```
+
+Use `npm run lint` for JavaScript and `npm run typecheck` for [support, report and shared test contracts](tsconfig.typecheck.json). Use `npm test` when whole-suite unit coverage is quick or the change affects the harness or coverage collection. It runs without Foundry. Check [installed hooks](.pre-commit-config.yaml) and CI before duplicating their results.
+
+Regenerate `foundry-paste-eater.js` with `npm run build:runtime` for changed runtime code before live checks or handoff. Review the diff. `npm run verify:bundle` rebuilds and compares against the pre-run working file. A stale bundle fails and leaves the rebuilt file on disk. Use existing matching parity results when available.
+
+### Targeted
+
+For debugging, isolate the failing example with `-t`. Once fixed, run the relevant files together for regression coverage.
+
+```sh
 npm exec -- vitest run test/unit/chat-privacy.spec.js -t "confirmed image"
-npm run test:list -- chat-drafts.spec.js -g "confirmed recipient"
 ```
 
-For guide changes, check links and preview the affected sections at desktop and narrow widths. If an image or packaging path changed, run `npm run zip` once and open the extracted README offline. Check that each screenshot loads from `docs/screenshots/` and shows only demonstration data. Check `npm run copyWin` on Windows when changing that path.
+For prose, `npm run check:docs` checks local Markdown links, heading fragments, images and skill entries offline with Git and Node. Include linked files in the change, since the checker can also see new untracked files. For the inventory use `node scripts/check-paste-targets.js`.
 
-**Quick.** For shared runtime changes, run `npm run lint`, `npm test` and `npm run typecheck`. The unit command enforces project coverage. For runtime edits, regenerate the bundle before live checks. `npm run verify:bundle` rebuilds and compares the working file to its pre-run contents. Review the resulting diff. The optional pre-commit hooks also run lint and unit coverage.
+### Integration
 
-**Integration.** Configure the [QA environment](test/README.md#configuration). Verify the world, checkout and module version before starting. Run the applicable command below. On Windows with Foundry 14.371, use installed Chrome via `PW_CHROMIUM_CHANNEL=chrome`.
+For registry changes, confirm the [disposable QA world](#scene-isolation) before running `npm run test:smoke -- integration-registry.spec.js`. This exercises the browser pipeline with a test adapter. Run the selected [real package cases](#cases-to-exercise) separately.
+
+Preview a filter offline if selection is uncertain. For example, the private PDF access case uses three accounts. The `confirmed recipient` filter alone selects different cases.
 
 ```sh
-npm run build:runtime
-npm run test:smoke -- chat-drafts.spec.js -g "confirmed recipient"
+npm run test:list -- chat-drafts.spec.js -g "only the intended player"
 ```
 
-On the configured Windows workstation the optional PowerShell 7 launcher lives outside this repository. It supplies the local server and browser settings, including opt-in S3. Use the explicit file and filter to avoid a full run.
+For the actual run, confirm the [disposable QA world](#scene-isolation), loaded bundle, module version, accounts and [browser configuration](test/README.md#configuration). On Windows with Foundry 14.371 use installed Chrome via `PW_CHROMIUM_CHANNEL=chrome`. Choose **one** way to run the selected test.
+
+```sh
+npm run test:smoke -- chat-drafts.spec.js -g "only the intended player"
+```
+
+The optional local PowerShell 7 launcher supplies server and browser settings, including opt-in S3. Pass the same file and filter.
 
 ```powershell
-& ..\foundry-paste-eater-tools\Start-PasteEaterQA.ps1 -RunTests -TestFiles @('chat-drafts.spec.js', '-g', 'confirmed recipient')
+& ..\foundry-paste-eater-tools\Start-PasteEaterQA.ps1 -RunTests -TestFiles @('chat-drafts.spec.js', '-g', 'only the intended player')
 ```
 
-For Firefox, set `PW_BROWSER=firefox` in the test environment and select the relevant rendering case. For live storage changes, use `npm run test:smoke:s3` with a dedicated test prefix, approved credentials and [S3 configuration](test/README.md#configuration). Verify upload, rendering and cleanup. Leave private configuration outside the checkout.
+For Firefox set `PW_BROWSER=firefox` and choose the affected case, for example `npm run test:smoke -- smoke.canvas-media.spec.js -g "intrinsic square SVG"`. For live S3 use `npm run test:smoke:s3` with a dedicated test prefix, approved credentials and [S3 configuration](test/README.md#configuration). Verify upload, rendering and cleanup. Keep private configuration outside the checkout.
 
-**Full.** On a prepared release candidate, `npm run verify:release` runs lint, unit coverage, type checking, bundle verification, packaging and then Playwright if the configured server is reachable. Check the output for skipped smoke tests. If necessary, run the missing live suite with `npm run test:smoke` against the intended QA world. Record platform and optional storage gaps. Run the relevant [manual checks](#release-checklist), build `npm run zip` and inspect its contents before publication.
+### Full
 
-If Windows reports `spawnSync npm ENOENT`, run the same checks individually using `npm.cmd`. For packaging use Git Bash as npm's script shell, for example `npm.cmd --script-shell="C:\Program Files\Git\bin\bash.exe" run zip` where installed. The ZIP command already performs the copy step. For the configured local Windows world, the launcher with `-RunTests` and no filter runs the complete browser suite including S3.
+On the prepared revision, `npm run verify:release` runs lint, unit coverage, type checking, bundle verification, packaging and then Playwright if the configured server is reachable. Confirm the intended QA world first. Check for skipped smoke tests. If the live suite was missed, run `npm run test:smoke` against that world. Record platform and optional storage gaps. Before publication run the [manual release checks](#release-checklist), build `npm run zip` and inspect the archive and its offline README images.
+
+If Windows reports `spawnSync npm ENOENT`, run the same checks individually using `npm.cmd`. For packaging use Git Bash as npm's script shell, for example `npm.cmd --script-shell="C:\Program Files\Git\bin\bash.exe" run zip` where installed. The ZIP command already performs the copy step. Check `npm run copyWin` when changing the Windows copy path. The configured local Windows launcher with `-RunTests` and no filter runs the complete browser suite including S3.
 
 ## Release Checklist
+
+Include the [level 5 populated world check](#choose-the-level) for release candidates. Record the enabled packages and any combinations still awaiting verification.
 
 ### 1. Canvas Media Creation
 
@@ -468,6 +564,8 @@ Review the browser console while testing and confirm:
 - If `vtta-tokenizer` is open, media paste is still suppressed as intended
 
 ## Suggested Test Passes
+
+Use these groupings to plan manual checks alongside the [full release gate](#full).
 
 For a quick sanity pass before a small release:
 - One browser on desktop
