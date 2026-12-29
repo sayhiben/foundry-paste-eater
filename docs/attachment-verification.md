@@ -4,6 +4,29 @@
 
 **Baseline on 28 December 2026.** Windows host, Foundry VTT 14.371, Universal Tabletop 1.2.1, GM account, local build of Paste Eater 1.4.2. Record newer results alongside their versions. Count a native check only for the exact producer, gesture, target, role and device tested. Keep failures and blocked cases visible. A blank platform history means pending.
 
+## 1.5.0-rc.1 release checks
+
+**29 December 2026 UTC · Windows build 26300 · Foundry 14.371 · Universal Tabletop System 1.2.1.** Chrome 159.0.8154.113 ran the full Playwright suite with GM and Player accounts, User Data and S3. The served runtime matched the packaged JavaScript (SHA-256 prefix `5e3b8d32789e`). Browser checks used synthetic clipboard events, automated UI actions and test files unless noted otherwise.
+
+| Check | Result |
+| --- | --- |
+| Chrome · 189 cases | **185 distinct passes** across the full run and a focused rerun. Four macOS Finder cases skipped on Windows. The first run passed 180, failed two and left three in the serial error suite unrun. |
+| Chat recovery and error reports | **6 passed on rerun**, including one repeat. The original local PDF URL was outside the allowed static folders. With a delayed 404 under the module path, the newer draft and selection survived. Player tests now use an owned Token because empty Tile creation requires scene rights. Verified errors with and without a connected GM, denied file permissions and a rejected backend write. These changes affected fixtures only. |
+| S3 · FS01, FS04 | **Pass.** Focused picker and canvas uploads used the configured destination. The PNG metadata matched and the disposable prefix contained zero objects after cleanup. |
+| Firefox 146.0.1 | **5 passed.** Square SVG sizing, external SVG rejection and local conversion, chat upload, scene upload and manual paste after clipboard denial. |
+| Additional Chrome checks | **Pass.** Cancelling `/gm` and `/players` confirmations preserved both drafts with no upload. A restricted Player's PDF stopped at Note update rights. Applying recommended defaults preserved the upload destination, client preferences and hidden settings. |
+| Canvas and controls | **Pass.** Scene-only, default and Chess Piece Token creation respected the rotation setting. A two-frame WebP was accepted as Tile art. The scene paste prompt and upload button each produced one PDF Journal and Note. Chat and scene uploads also passed with Chrome touch emulation. |
+
+### Module combinations for [#137](https://github.com/sayhiben/foundry-paste-eater/issues/137)
+
+In Chrome, reload after changing the enabled set. Start with Paste Eater alone, then try Tagger 1.6.0 and Sequencer 4.3.2 separately and together. Repeat with Quick Insert 3.8.0 and Monk’s Enhanced Journal 14.02 separately and together. For the populated world, enable all four plus Monk’s Active Tile Triggers 14.01 and Universal Battlemap Importer 6.1.2. Repeat with the original set after disabling the extra modules.
+
+- **Pass · CA04, CA09, WI09, FILE03.** With the Tiles layer active and the minimum canvas role set to Assistant, the GM's Shift bypass produced no upload. A 25,658-byte `image/png` created one Tile with one upload. Replacing the controlled Tile uploaded once and preserved position and dimensions. The restricted Player produced no upload or write. No extra Notes, Actors or messages appeared.
+- **Pass with configuration · ED08, EX01, FILE01.** With a Journal open and a Tile selected, the Quick Insert input retained a synthetic `text/plain` paste. The event was left unconsumed. Separate keyboard input reached the query. No upload or scene change followed.
+- **Upstream startup failure · [#114](https://github.com/sayhiben/foundry-paste-eater/issues/114).** Quick Insert 3.8.0 could not initialize its default subtype filters because this system omitted Item subtypes. This also reproduced with Paste Eater disabled. Turning off **Add default filters for subtypes** and reloading enabled search for the comparisons above. Original settings were restored after testing.
+
+These checks cover coexistence with real packages. The registry suite below uses a test adapter. Automatic tags, effect playback, trigger editing and other proposed adapter actions remain pending. Foundry 13, physical gestures, macOS Finder and native mobile input were not verified for this candidate.
+
 ## Integration actions · [#113](https://github.com/sayhiben/foundry-paste-eater/issues/113)
 
 **28 December 2026 · Windows · Chrome 159.0.8154.113 · Foundry 14.371 · User Data.** Playwright served the branch JS and CSS to an isolated test browser in the disposable world. A test adapter used the public API. File transfers came from synthetic paste and drop events. These checks do not establish native OS clipboard behavior, Foundry 13 compatibility or compatibility with a specific third-party module.
