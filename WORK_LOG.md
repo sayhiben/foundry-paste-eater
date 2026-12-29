@@ -1,6 +1,6 @@
 # Foundry Paste Eater work log
 
-**Phase 2 merged. Phase 3 [PR #142](https://github.com/sayhiben/foundry-paste-eater/pull/142) merged and closed 22 of 26 open issues.** See [remaining work](#remaining-work) for the four open issues. Read this file with the [handoff](handoff/current.md) and [snapshot](handoff/current.json) before planning, resuming or reporting completion. Check the working tree, GitHub status and [client evidence](docs/attachment-verification.md) against each row. A merged batch covers only the rows it actually delivered.
+**[1.6.0](https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.6.0) released for Foundry 14 at `c290b7e`.** Phase 2 merged. Phase 3 [PR #142](https://github.com/sayhiben/foundry-paste-eater/pull/142) merged and closed 22 of 26 open issues. See [remaining work](#remaining-work) for the four open issues. Read this file with the [handoff](handoff/current.md) and [snapshot](handoff/current.json) before planning, resuming or reporting completion. Check the working tree, GitHub status and [client evidence](docs/attachment-verification.md) against each row. A merged batch covers only the rows it actually delivered.
 
 ## Phase 1 · Released
 
@@ -55,6 +55,12 @@ Track each result separately. [#137](https://github.com/sayhiben/foundry-paste-e
 | Host | [#53](https://github.com/sayhiben/foundry-paste-eater/issues/53) · Concurrent quotas | **Merged and closed.** Two 700 KiB requests against 1 MiB accepted exactly one. Verified cancellation, retry bytes, expiry and restart with SQLite. |
 | Host | [#56](https://github.com/sayhiben/foundry-paste-eater/issues/56) · Download cards | **Merged and closed.** Three-session Foundry test passed for a GM-only CSV, including denied and revoked reads. SQLite used test identities. TXT, TSV, denied formats and Journal insertion have unit coverage. |
 
+## 1.6.0 · Released
+
+[PR #144](https://github.com/sayhiben/foundry-paste-eater/pull/144) shipped the Phase 2 and Phase 3 changes and a fix for blank photo previews on Foundry 14.371. [PR CI](https://github.com/sayhiben/foundry-paste-eater/actions/runs/52640981460) passed on `05ab442` and [main CI](https://github.com/sayhiben/foundry-paste-eater/actions/runs/52641155556) passed on `c290b7e`. The tagged tree matched the reviewed branch.
+
+The [stable manifest](https://github.com/sayhiben/foundry-paste-eater/releases/latest/download/module.json), [tagged manifest](https://github.com/sayhiben/foundry-paste-eater/releases/download/1.6.0/module.json) and [ZIP](https://github.com/sayhiben/foundry-paste-eater/releases/download/1.6.0/foundry-paste-eater_1.6.0.zip) matched the tested files by SHA-256 after publication. See [client results](docs/attachment-verification.md#160-release-checks) for the full run, focused reruns and remaining platform gaps. The separate host service was not deployed.
+
 ## Remaining work
 
 - [#52](https://github.com/sayhiben/foundry-paste-eater/issues/52) · Test storage routing across real providers. Verify the destination and reader access when an audience or role changes.
@@ -101,3 +107,4 @@ Track each result separately. [#137](https://github.com/sayhiben/foundry-paste-e
 - **2026-12-29 UTC.** The final 23-case Chrome rerun passed on `3c5be37`. Compared names against the full run again. The only four without a pass require native Finder. Added the sanitized [preview](docs/review/target-57.png) and [release results](docs/attachment-verification.md#160-release-checks). Started the populated-world check in the disposable Universal world.
 - **2026-12-29 UTC.** All 23 Chrome cases in the four affected files passed together on the final build. Nine module configurations passed with Quick Insert subtype filters disabled on Universal Tabletop. Separate Tagger flag updates from texture updates when counting writes. Restored the original module configuration and Quick Insert preference, and removed only the six temporary junctions. Final archive and remote CI pending.
 - **2026-12-29 UTC.** Confirmed the original QA world is running with only Paste Eater enabled and the eight recorded settings intact. The final ZIP matched all 64 packaged files, including 15 guides, 43 PNGs and 76 release-tag source links. Offline README checks passed at 390 and 1,120 pixels with all six images. Submit the [release branch](https://github.com/sayhiben/foundry-paste-eater/pulls?q=is%3Apr+head%3Acodex%2Frelease-1.6.0) for CI. Publication remains pending.
+- **2026-12-29 UTC.** Merged [#144](https://github.com/sayhiben/foundry-paste-eater/pull/144), fast-forwarded `main` and verified the six served module files against the extracted ZIP. Tagged `c290b7e` and verified both downloaded draft assets. Published [1.6.0](https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.6.0) as latest at 23:58 UTC. Both public manifest URLs and the ZIP passed hash verification. QA restored. The four remaining issues are unchanged.
