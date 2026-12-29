@@ -129,6 +129,22 @@ describe("JO01 JO02 JO03 DI07 FILE01 FILE07 FILE08 FILE10 explicit Journal creat
     expect(canvas.scene.createEmbeddedDocuments).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])("ADM09 counts draft uploads when page creation succeeds or fails (success %s)", async success => {
+    render();
+    const api = env.api._clipboardCreateRuntimeApi();
+    if (!success) entry.createEmbeddedDocuments.mockRejectedValueOnce(new Error("private detail"));
+    action("footer");
+    paste([file()]);
+    expect(api.collectMediaAuditReport().usage.session.confirmedWrites).toBe(0);
+    create().click();
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(api.collectMediaAuditReport().usage.session).toMatchObject({
+      attempts: 1, confirmedWrites: 1, confirmedBytes: 4, incomplete: success ? 0 : 1,
+    });
+    expect(JSON.stringify(ui.notifications.warn.mock.calls)).not.toContain("private detail");
+    if (!success) expect(ui.notifications.warn).toHaveBeenCalledWith(expect.stringContaining("4 bytes were saved"));
+  });
+
   it("creates one reviewed entry in the selected folder and never fetches the pasted link", async () => {
     env.onHandlers.renderDocumentDirectory(directory, root);
     action("[data-folder-id]");

@@ -237,7 +237,11 @@ test("ADM09 FS10 Uploaded Media Audit renders grouped referenced media and expor
     await originalReport.waitForElementState("hidden");
     await expect(report.locator('select[name="kind"]')).toHaveValue("preview");
     await expect(report).toContainText("0 of 0 for review");
-    if (process.env.PE_CAPTURE) await report.screenshot({path: "docs/review/target-54.png"});
+    if (process.env.PE_CAPTURE) {
+      await report.evaluate(section => section.scrollIntoView({block: "center", behavior: "instant"}));
+      await expect(report.getByRole("button", {name: "Refresh"})).toBeInViewport();
+      await report.screenshot({path: "docs/review/target-54.png", animations: "disabled"});
+    }
 
     await resetClipboardUi(page);
     await page.click("#foundry-paste-eater-uploaded-media-audit [data-action='download-media-audit']");

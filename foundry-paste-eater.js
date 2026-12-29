@@ -13341,7 +13341,7 @@ var FoundryPasteEaterRuntime = (() => {
       var { svgMode } = require_svg();
       var { _clipboardGetFileExtension } = require_media();
       var { documentFile, canUpload } = require_document_files();
-      var { _clipboardHasPasteConflict } = require_workflow_runner();
+      var { _clipboardExecutePasteWorkflow, _clipboardHasPasteConflict } = require_workflow_runner();
       var { _clipboardReadDataTransferText } = require_transfer_text();
       var { _clipboardExtractTextFromHtml } = require_text();
       function addAction(container, title, open) {
@@ -13461,12 +13461,17 @@ var FoundryPasteEaterRuntime = (() => {
           const draft = { name: field.value.trim(), text: input.value, file, type: select.value };
           create.disabled = cancel.disabled = input.disabled = field.disabled = select.disabled = true;
           dialog.addEventListener("cancel", (event) => event.preventDefault());
-          try {
-            if (!valid() || !await save(draft, valid)) {
+          const submit = async () => {
+            try {
+              if (valid() && await save(draft, valid)) return true;
               ui.notifications.warn("Creation stopped. Check the destination and uploads before retrying.");
+            } catch {
+              ui.notifications.warn("Could not finish creation. Check file support, permissions and uploads before retrying.");
             }
-          } catch {
-            ui.notifications.warn("Could not finish creation. Check file support, permissions and uploads before retrying.");
+            return false;
+          };
+          try {
+            await _clipboardExecutePasteWorkflow(submit, { respectCopiedObjects: false, privateChat: true, notifyError: false });
           } finally {
             dialog.close();
           }

@@ -11,6 +11,9 @@ test("SC05 SC06 attach a briefing and stopped recording to an inactive Scene", a
   const run = await beginClipboardRun(page, testInfo, {cleanScenePlaceables: false});
   const targetSelector = "dialog.document-draft textarea";
   try {
+    const savedFiles = () => page.evaluate(() =>
+      game.modules.get("foundry-paste-eater").api.collectMediaAuditReport().usage.session.confirmedWrites);
+    const before = await savedFiles();
     const original = await page.evaluate(async name => {
       const journal = await foundry.documents.JournalEntry.create({name, pages: [{name, type: "text"}]});
       const playlist = await foundry.documents.Playlist.create({name});
@@ -36,11 +39,13 @@ test("SC05 SC06 attach a briefing and stopped recording to an inactive Scene", a
     if (process.env.PE_CAPTURE) await dialog.screenshot({path: "docs/review/target-39.png"});
     await dialog.getByRole("button", {name: "Create page and select"}).click();
     await expect(dialog).toHaveCount(0);
+    expect(await savedFiles()).toBe(before);
     await activate("playlistSound");
     await dispatchFilePaste(page, {targetSelector, filename: "test-audio.wav", mimeType: "audio/wav"});
     await dialog.getByRole("button", {name: "Create track and select"}).click();
     await expect(dialog).toHaveCount(0);
     expect(await inspect()).toEqual([original.active, original.before, null, 2, 1, false]);
+    expect(await savedFiles()).toBe(before + 1);
     const selected = await page.evaluate(id => {
       const form = game.scenes.get(id).sheet.form;
       const ids = [form.elements.journalEntryPage.value, form.elements.playlistSound.value];
