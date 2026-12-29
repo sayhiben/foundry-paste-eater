@@ -3209,7 +3209,7 @@ var FoundryPasteEaterRuntime = (() => {
           if (!["webp", "png", "jpeg"].includes(codec) || codec === "jpeg" && transparent || codec !== "png" && (rule.lossless || rule.attribution)) continue;
           const type = "image/" + codec;
           const name = "pasted_image." + (codec === "jpeg" ? "jpg" : codec);
-          if (!compatibleFormat({ blob: { type, name } }, "image")) continue;
+          if (!compatibleFormat({ blob: { type, name }, url: null }, "image")) continue;
           for (const quality of codec === "png" ? [void 0] : qualities) {
             signal.throwIfAborted();
             let blob = await new Promise((resolve) => canvas2.toBlob(resolve, type, quality));
@@ -5106,14 +5106,15 @@ var FoundryPasteEaterRuntime = (() => {
   // src/storage/image-profiles.js
   var require_image_profiles = __commonJS({
     "src/storage/image-profiles.js"(exports, module) {
-      var imageProfiles = [
+      var sizes = [
         ["avatar", 16, 512, 256],
         ["portrait", 16, 1024, 512],
         ["token", 16, 1024, 512],
         ["icon", 8, 256, 96],
         ["card", 24, 2048, 2048],
         ["handout", 24, 2048, 2048]
-      ].map(([field, sourceMiB, edge, outputKiB]) => ({
+      ];
+      var imageProfiles = sizes.map(([field, sourceMiB, edge, outputKiB]) => ({
         field,
         family: "image",
         mode: "optimize",

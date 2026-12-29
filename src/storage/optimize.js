@@ -98,7 +98,7 @@ async function encode(source, width, height, rule, signal) {
         (codec !== "png" && (rule.lossless || rule.attribution))) continue;
     const type = "image/" + codec;
     const name = "pasted_image." + (codec === "jpeg" ? "jpg" : codec);
-    if (!compatibleFormat({blob: {type, name}}, "image")) continue;
+    if (!compatibleFormat({blob: {type, name}, url: null}, "image")) continue;
     for (const quality of codec === "png" ? [undefined] : qualities) {
       signal.throwIfAborted();
       let blob = await new Promise(resolve => canvas.toBlob(resolve, type, quality));
