@@ -160,6 +160,23 @@ describe("CA07 AU01 CH01 • ordinary paste defaults", () => {
     expect(canvas.scene.createEmbeddedDocuments).toHaveBeenCalledExactlyOnceWith("Tile", expect.any(Array));
   });
 
+  it("AR01 CA03 AR10 CT02 asks per destination and remembers a batch opt-out only on this client", () => {
+    env = loadRuntime({testFraming: true});
+    const rules = require("../../src/settings/paste-rules");
+    for (const key of ["token", "portrait", "avatar", "combatant"]) expect(rules.shouldFrame(key)).toBe(true);
+    expect(rules.shouldFrame("item")).toBe(false);
+    rules.skipFraming("avatar");
+    expect(rules.shouldFrame("avatar")).toBe(false);
+    expect(rules.shouldFrame("token")).toBe(true);
+    expect(game.settings.set).not.toHaveBeenCalled();
+    rules.resumeFraming("avatar");
+    expect(rules.shouldFrame("avatar")).toBe(true);
+    setRules({"frame.token": "full", "frame.portrait": "bad", "Token.image": "local"});
+    expect(rules.shouldFrame("token")).toBe(false);
+    expect(rules.shouldFrame("portrait")).toBe(true);
+    expect(rules.explainPasteRule("Token", "image").action).toBe("local");
+  });
+
   it("previews and resets without losing unknown keys or saving on cancel", async () => {
     setRules({future: "new", "canvas.audio": "loop"});
     const proto = window.HTMLDialogElement.prototype;
@@ -169,6 +186,13 @@ describe("CA07 AU01 CH01 • ordinary paste defaults", () => {
     try {
       const panel = new api.PasteRulesConfig();
       const first = panel.render();
+      const framing = first.querySelector('[id="pe-rule-frame.token"]');
+      expect(framing.value).toBe("ask");
+      framing.value = "full";
+      framing.onchange();
+      expect(first.querySelector("output").textContent).toContain("1 pending");
+      framing.parentElement.querySelector("button").click();
+      expect(framing.value).toBe("ask");
       const provider = first.querySelector("[data-provider]");
       provider.value = "gifs-client";
       provider.oninput();
@@ -187,9 +211,13 @@ describe("CA07 AU01 CH01 • ordinary paste defaults", () => {
       select.value = "once";
       select.onchange();
       select.parentElement.querySelector("button").click();
+      const avatar = second.querySelector('[id="pe-rule-frame.avatar"]');
+      expect(avatar.parentElement.hidden).toBe(true);
+      avatar.value = "full";
+      avatar.onchange();
       second.querySelector('[data-action="save"]').click();
       await flush();
-      expect(api.readPasteRules()).toEqual({future: "new"});
+      expect(api.readPasteRules()).toEqual({future: "new", "frame.avatar": "full"});
       globalThis.game.user.isGM = false;
       expect(panel.render()).toBeUndefined();
     } finally {

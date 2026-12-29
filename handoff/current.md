@@ -1,7 +1,7 @@
 # Foundry Paste Eater Handoff
 
 ## Objective
-Carry forward the long-running implementation, validation, release, and support thread for `foundry-paste-eater` without relying on the full chat history. The next agent should treat this file plus `handoff/current.json` as canonical session state, then inspect the live repo before making changes.
+Read the [work log](../WORK_LOG.md) first. Reconcile the entire active phase with this handoff, `handoff/current.json`, live GitHub state and local changes. Update the log at each milestone and reread it before reporting completion or switching phases.
 
 ## Current Snapshot
 
@@ -11,7 +11,7 @@ The local Windows server runs Foundry 14.371 at `http://127.0.0.1:30000`. The `p
 
 ## Current Repo State
 
-The 1.5.0 release includes the verification guidance from #139, the packaging fixes and the browser fixture corrections. The stable ZIP differs from the public RC only in its manifest and Markdown files. At triage, 35 enhancements and no PRs were open. No issues were claimed for this release.
+The [work log](../WORK_LOG.md) records development after 1.5.0. [PR #140](https://github.com/sayhiben/foundry-paste-eater/pull/140) covered three of the nine feature issues in Phase 2 and the first checks for the tenth priority, #137. Check the six follow-up rows and [live results](../docs/attachment-verification.md#phase-2-integration-checks) before drawing conclusions from that merge. Phase 3 is deferred.
 
 ### Earlier work through #139
 
@@ -188,7 +188,7 @@ The later documentation and packaging pass verified 30 targeted unit cases, two 
 
 ## Open Threads
 
-- [#126](https://github.com/sayhiben/foundry-paste-eater/issues/126) adds game system support to the registry. [#115](https://github.com/sayhiben/foundry-paste-eater/issues/115) can exercise the existing creation callbacks with Tagger independently.
+- Keep [the original backlog](../WORK_LOG.md#phase-3--deferred-backlog-of-25) separate from Phase 2. Do not start another phase without the user's direction.
 - Track pending module and system checks in [#137](https://github.com/sayhiben/foundry-paste-eater/issues/137). The [comparison plan](../TESTING.md#module-and-system-combinations) describes expected outcomes.
 - Run the Finder cases on macOS and record native clipboard and touch checks in [client verification](../docs/attachment-verification.md). See [#20](https://github.com/sayhiben/foundry-paste-eater/issues/20).
 - Possible future PDF enhancements: compendium curation/export, deduplication, page-range links, stronger thumbnail generation through bundled PDF.js, and text extraction.
@@ -199,9 +199,10 @@ The later documentation and packaging pass verified 30 targeted unit cases, two 
 
 ## Immediate Next Step For A New Agent
 
-Refresh main, worktrees, issue assignments and open PRs. Use #137 for integration checks. Prioritize #126 for system adapters and #115 for Tagger. Recheck the Quick Insert subtype filter limitation in #114.
+Read [WORK_LOG.md](../WORK_LOG.md) first. Refresh main, worktrees, issue assignments and open PRs. Check each row against actual merges and outstanding tests. Distinguish development changes from the current stable release.
 
 ## Files To Read First
+- [WORK_LOG.md](../WORK_LOG.md)
 - src/paste/chat-audience.js
 - test/unit/chat-privacy.spec.js
 - test/playwright/chat-drafts.spec.js
@@ -250,6 +251,7 @@ Refresh main, worktrees, issue assignments and open PRs. Use #137 for integratio
 - `test/assets/test-audio.wav`
 
 ## Compaction Protocol
+Read the [work log](../WORK_LOG.md) before resuming. Check it again before any phase change.
 When this handoff is refreshed:
 - keep the most recent 5-10 user asks verbatim or near-verbatim in the JSON `recent_turns`
 - summarize older turns into structured decisions and event entries

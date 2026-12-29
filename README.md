@@ -48,6 +48,10 @@ Use **Ctrl+V** on Windows or Linux and **Cmd+V** on macOS. Click the field or ch
 
 ## Place and replace artwork
 
+**In development after 1.5.0.** Still images for Tokens, Actor portraits, avatars and Combatant portraits open a framing preview. Drag or use the arrow keys to move the frame. Adjust **Zoom** or choose **Free** to change its proportions. The circle is a guide. **Apply crop** uploads just the framed pixels as a transparent-capable PNG before any configured image optimization. **Use full image** keeps the entire picture. **Cancel** stops before upload.
+
+For a batch, check **Use full image … until reload** and finish the current paste. Select **Resume framing** to bring the preview back sooner. GMs can filter **Paste defaults** for `framing` and choose **Ask** (the default) or **Use full image** for each destination. Skipping framing preserves Token scope choices and immediate-save confirmations. Item icons, Tiles, chat, videos, animations and vector art keep their usual workflows.
+
 To start a new document, choose the **Paste to create** clipboard icon next to the creation button in the Scene, Actor or Item directory, a folder or a writable matching pack. Paste a local image and review the name, destination and document type. A Scene also accepts video and shows its proposed dimensions. **Create Scene** keeps it inactive and out of navigation. To edit an existing document, open its row and use the sheet. Cancel the draft to skip the upload.
 
 Use Tokens, Tiles or Notes for ordinary canvas paste. Foundry keeps control of copied objects, Region shapes and specialized tools. The explicit paste and upload buttons remain available. If a control clears your selection, a pending Tile replacement keeps its original target. Selecting a different object stops the replacement.
@@ -271,6 +275,11 @@ Open **Game Settings → Configure Settings → Module Settings → Foundry Past
 
 These features are in development after 1.5.0. Enable the modules you use in **Manage Modules**.
 
+- **Sequencer** adds one-shot video effects at the pointer and one-shot sound for everyone to **Paste As…**. Select editable Tokens to attach a persistent effect to each with one upload. Use WebM or MP4 for motion. Sequencer 4.3.2 can load an animated WebP as a still, so Paste Eater checks playback before uploading. Choose the regular canvas action to create or replace a document instead.
+- **Monk’s Active Tile Triggers** adds a file or a Play Sound action to one editable, configured trigger Tile. Close its sheet before changing saved actions. The sound plays when triggered, for everyone at full volume without looping. In a supported action editor, paste into its file picker to stage a path. Save the form to keep it. Closing the editor leaves the uploaded file in storage.
+- **Tidy 5e Sheets** supports image paste on an editable Actor or Item sheet. Use **Paste Image from Clipboard** or focus the sheet away from text editors and press Ctrl+V or Cmd+V. Confirm the immediate change to that document. Biography and Description keep normal editing.
+- **Tokenizer** offers **Open in Tokenizer** on an eligible Actor sheet or with one editable Token selected. Choose the action to upload the input and open the editor. Closing it leaves that file in storage and keeps the old art. Saving a linked Actor changes only the enabled portrait and prototype outputs. An unlinked Token uses its own synthetic Actor and placed texture. While Tokenizer is open it handles its own paste.
+
 - **Quick Insert** keeps a paste in the search box even when a Token is selected behind it. Close search and focus the map to resume canvas paste. Quick Insert controls which new Actors and Journals appear in each user's search results.
 - **Tagger** adds `paste-eater` to new Tokens, Tiles, Drawings, Ambient Sounds and Ambient Lights returned by a paste when you can edit them. Replacing existing art or audio leaves tags unchanged. A GM can edit **Auto-tag pasted placeables (Tagger)** in Paste Eater settings. For example, `prep-{type}, {date}` adds `prep-tile` and the UTC date to a new Tile. Clear the field to turn tagging off.
 
@@ -294,7 +303,9 @@ After Foundry is ready, a package can [register an exact control](docs/target-ap
 
 Active modules can also [register an integration](docs/target-api.md#register-an-integration) to yield a paste, offer a canvas or sheet action, or process newly created documents. When actions compete, **Paste As…** lets the user choose or cancel before any upload.
 
-The development build lets an integration require a matching game system and an active companion module. Specific character and statblock importers are still proposals. See the [combination checks](TESTING.md#module-and-system-combinations) and [client results](docs/attachment-verification.md) for tested versions and limitations.
+The development build lets an integration require a matching game system and an active companion module. In **Shadowdark**, focus **Create Actor** and paste a Shadowdarklings JSON file, the JSON text or one monster statblock. Text also works on an empty map. Review the proposed import before continuing. Shadowdark 4.1.3 requires pasting the JSON text again into its own character importer. For a file, copy the contents first. The monster importer receives the text in its empty field. Finish in Shadowdark’s native form. Existing Actors stay untouched.
+
+See the [combination checks](TESTING.md#module-and-system-combinations) and [client results](docs/attachment-verification.md) for tested versions and limitations.
 
 ## Contributing and credits
 

@@ -15,7 +15,7 @@ function _clipboardGetDefaultTokenReplacementBehavior() {
   };
 }
 
-function _clipboardDescribeTokenArtScope(eligibility) {
+function _clipboardDescribeTokenArtScope(eligibility, actorOnly = false) {
   if (!eligibility?.eligible) return "";
   const selected = eligibility.documents.length;
   const count = (n, noun) => `${n} ${noun}${n === 1 ? "" : "s"}`;
@@ -25,6 +25,10 @@ function _clipboardDescribeTokenArtScope(eligibility) {
     if (scene !== eligibility.currentScene) elsewhere += tokens.size;
   }
   const otherScenes = elsewhere ? ` and <strong>${count(elsewhere, "linked Token")}</strong> on other scenes` : "";
+  if (actorOnly) {
+    return `<p>Update the portrait and prototype for ${count(eligibility.actors.length, "Actor")}, plus
+      ${count(selected, "selected Token")} and ${count(here, "additional linked Token")} on this scene${otherScenes}.</p>`;
+  }
   return `
     <p><strong>Scene token only</strong> changes ${count(selected, "selected Token")} on this scene.</p>
     <p><strong>Actor portrait + linked token art</strong> also changes the portrait and prototype for
@@ -33,7 +37,14 @@ function _clipboardDescribeTokenArtScope(eligibility) {
   `;
 }
 
-function _clipboardPromptSelectedTokenPasteMode(eligibility) {
+function _clipboardPromptSelectedTokenPasteMode(eligibility, frame) {
+  if (frame) {
+    return frame.choose({
+      title: "Replace Selected Token Art", scope: _clipboardDescribeTokenArtScope(eligibility),
+      choices: {sceneOnly: "Scene token only", actorArt: "Actor portrait + linked token art"}, selected: "sceneOnly",
+    }).then(key => key === "actorArt" ? CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART
+      : key === "sceneOnly" ? CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_SCENE_ONLY : null);
+  }
   return new Promise(resolve => {
     let settled = false;
     const settle = mode => {
@@ -67,7 +78,7 @@ function _clipboardPromptSelectedTokenPasteMode(eligibility) {
   });
 }
 
-async function _clipboardResolveTokenReplacementBehavior(context, mediaKind) {
+async function _clipboardResolveTokenReplacementBehavior(context, mediaKind, frame) {
   if (context?.replacementTarget?.documentName !== "Token" || !context?.replacementTarget?.documents?.length) {
     return _clipboardGetDefaultTokenReplacementBehavior();
   }
@@ -102,7 +113,7 @@ async function _clipboardResolveTokenReplacementBehavior(context, mediaKind) {
     };
   }
 
-  const selectedMode = await _clipboardPromptSelectedTokenPasteMode(eligibility);
+  const selectedMode = await _clipboardPromptSelectedTokenPasteMode(eligibility, frame);
   if (!selectedMode) return null;
   if (selectedMode === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART) {
     return {
@@ -119,6 +130,7 @@ async function _clipboardResolveTokenReplacementBehavior(context, mediaKind) {
 }
 
 module.exports = {
+  _clipboardDescribeTokenArtScope,
   _clipboardGetDefaultTokenReplacementBehavior,
   _clipboardPromptSelectedTokenPasteMode,
   _clipboardResolveTokenReplacementBehavior,

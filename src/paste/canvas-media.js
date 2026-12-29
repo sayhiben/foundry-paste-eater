@@ -56,7 +56,7 @@ const {
   _clipboardDescribeAttemptedMediaContent,
   _clipboardAnnotateWorkflowError,
 } = require("./helpers");
-const {_clipboardResolveTokenReplacementBehavior} = require("./token-modes");
+const {_clipboardResolveTokenReplacementBehavior, _clipboardDescribeTokenArtScope} = require("./token-modes");
 
 function _clipboardAssertCompatibleMedia(target, mediaKind) {
   if (target?.documentName === "Note" && mediaKind === "video") {
@@ -159,15 +159,19 @@ async function _clipboardApplyPasteResult(path, context, preferredDimensions = n
   return true;
 }
 
-async function _clipboardPasteBlob(blob, targetFolder, {contextOptions = {}, context = null, replacementBehavior = null} = {}) {
+async function _clipboardPasteBlob(blob, targetFolder, {contextOptions = {}, context = null, replacementBehavior = null, framed} = {}) {
   if (!canvas?.ready || !canvas.scene) return false;
   if (!_clipboardCanUseCanvasMedia()) return false;
 
   const resolvedContext = context || _clipboardResolvePasteContext(contextOptions);
   const mediaKind = _clipboardGetMediaKind({blob, filename: blob?.name}) || "image";
   if (!_clipboardCanStartCanvasMedia(resolvedContext, mediaKind)) return false;
+  const type = resolvedContext.replacementTarget?.documentName || resolvedContext.createStrategy?.documentName;
+  const {asksForFrame, canvasFrame} = require("../ui/image-framing");
+  const frame = !framed && type === "Token" && mediaKind === "image" && asksForFrame(blob, "token")
+    ? await canvasFrame(blob) : null;
   const resolvedReplacementBehavior = replacementBehavior ||
-    await _clipboardResolveTokenReplacementBehavior(resolvedContext, mediaKind);
+    await _clipboardResolveTokenReplacementBehavior(resolvedContext, mediaKind, frame);
   if (!resolvedReplacementBehavior) return false;
   const destination = targetFolder || _clipboardGetUploadDestination({
     uploadContext: resolvedReplacementBehavior.uploadContext,
@@ -180,15 +184,27 @@ async function _clipboardPasteBlob(blob, targetFolder, {contextOptions = {}, con
   });
   let creationChoice;
   if (!resolvedContext.replacementTarget && resolvedContext.createStrategy?.documentName === "Token") {
-    creationChoice = await _clipboardResolvePastedTokenCreationChoice();
+    creationChoice = await _clipboardResolvePastedTokenCreationChoice(frame);
     if (!creationChoice) return false;
   }
   const checkDecision = () => _clipboardCheckCanvasDecision(resolvedContext, mediaKind, creationChoice, resolvedReplacementBehavior);
   checkDecision();
   const original = blob;
-  blob = await prepareVisualFile(blob);
+  if (frame && !frame.file) {
+    const count = resolvedContext.replacementTarget?.documents.length;
+    const actorArt = resolvedReplacementBehavior.mode === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART;
+    await frame.choose({
+      title: creationChoice ? "Create New Token" : actorArt ? "Replace Actor and Linked Token Art" : "Replace Scene Token Art",
+      scope: actorArt && _clipboardDescribeTokenArtScope(resolvedReplacementBehavior.eligibility, true),
+      description: creationChoice ? (creationChoice.createBackingActor
+        ? "Use this image for the new Token and its linked Actor." : "Use this image for the new scene-only Token.")
+        : `Change only ${count} Token${count === 1 ? "" : "s"} on this scene.`,
+    });
+    if (!frame.file) return false;
+    checkDecision();
+  }
+  blob = frame?.file || await prepareVisualFile(framed || blob);
   if (!blob) return false;
-  const type = resolvedContext.replacementTarget?.documentName || resolvedContext.createStrategy?.documentName;
   const field = type === "Token" ? "token" : type === "Note" ? "icon" : "tile";
   const sharedPortrait = field === "token" && mediaKind === "image" &&
     (creationChoice?.createBackingActor || resolvedReplacementBehavior.mode === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART);

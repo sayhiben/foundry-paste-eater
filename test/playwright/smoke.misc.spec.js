@@ -391,6 +391,7 @@ test("WI06 AU01 allows cancel and retry in the Ambient Sound dialog over manual 
 test("scene upload tool creates media on the active tile and token layers", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
   const previousSettings = await setModuleSettings(page, {
+    "paste-rules": JSON.stringify({"frame.token": "full"}),
     "enable-scene-upload-tool": true,
     "create-backing-actors": false,
     "default-empty-canvas-target": "active-layer",

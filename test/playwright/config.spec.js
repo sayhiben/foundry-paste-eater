@@ -296,6 +296,7 @@ test("native paste modifier is client-configurable and leaves modified paste to 
 test("shipped default profile follows the active layer for empty-canvas media creation", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
   const previousSettings = await setModuleSettings(page, {
+    "paste-rules": SHIPPED_DEFAULT_SETTINGS["paste-rules"],
     "default-empty-canvas-target": "active-layer",
     "create-backing-actors": true,
     "pasted-token-actor-type": "ask",
@@ -313,12 +314,20 @@ test("shipped default profile follows the active layer for empty-canvas media cr
       mimeType: "image/png",
     });
 
-    await expect(page.locator("button:has-text('Scene token only')")).toBeVisible();
-    await expect(page.locator("button:has-text('System default')")).toBeVisible();
-    await page.locator("button:has-text('System default')").click();
+    const frame = page.getByRole("dialog", {name: "Create New Token"});
+    const choice = frame.locator("[data-frame-choice]");
+    await expect(choice).toHaveValue("systemDefault");
+    await expect(choice.locator('option[value="actorless"]')).toHaveText("Scene token only");
+    await expect(choice.locator('option[value="systemDefault"]')).toContainText("System default");
+    await expect(frame.locator("[data-frame-action=crop]")).toBeEnabled();
+    await expect(frame.locator("[data-frame-action=full]")).toBeFocused();
+    expect((await getStateSnapshot(page)).tokens).toEqual(before.tokens);
+    await frame.locator("[data-frame-action=full]").click();
     await expect.poll(async () => (await getStateSnapshot(page)).tokens.length).toBe(before.tokens.length + 1);
     const after = await getStateSnapshot(page);
     expect(after.tiles.length).toBe(before.tiles.length);
+    const [token] = getNewDocuments(before, after, "tokens");
+    await expect.poll(() => getTokenActorInfo(page, token.id)).toMatchObject({actorLink: true, actorExists: true});
   } finally {
     await restoreModuleSettings(page, previousSettings);
     await cleanupClipboardRun(page, run);
@@ -328,6 +337,7 @@ test("shipped default profile follows the active layer for empty-canvas media cr
 test("shipped default profile prompts before eligible selected-token image changes", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
   const previousSettings = await setModuleSettings(page, {
+    "paste-rules": SHIPPED_DEFAULT_SETTINGS["paste-rules"],
     "selected-token-paste-mode": "prompt",
   });
 
@@ -346,12 +356,15 @@ test("shipped default profile prompts before eligible selected-token image chang
     await focusCanvas(page);
     await dispatchFilePaste(page, {
       targetSelector: ".game",
-      filename: "test-portrait.svg",
-      mimeType: "image/svg+xml",
+      filename: "test-token.png",
+      mimeType: "image/png",
     });
 
-    await expect(page.locator("button:has-text('Actor portrait + linked token art')")).toBeVisible();
-    await page.locator("button:has-text('Scene token only')").click();
+    const frame = page.getByRole("dialog", {name: "Replace Selected Token Art"});
+    await expect(frame.locator("[data-frame-choice]")).toHaveValue("sceneOnly");
+    await expect(frame.locator("[data-frame-choice] option")).toHaveText(["Scene token only", "Actor portrait + linked token art"]);
+    await expect(frame).toContainText("1 selected Token");
+    await frame.locator("[data-frame-action=full]").click();
 
     await expect.poll(() => getTokenDocument(page, linked.tokenId)).toMatchObject({
       textureSrc: expect.stringContaining(run.uploadFolder),
@@ -390,6 +403,7 @@ test("shipped default profile creates scene notes from plain text on the canvas"
 test("default empty-canvas target steers new media creation across all configured modes", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
   const previousSettings = await setModuleSettings(page, {
+    "paste-rules": JSON.stringify({"frame.token": "full"}),
     "default-empty-canvas-target": "active-layer",
     "pasted-token-actor-type": "system-default",
   });
@@ -443,6 +457,7 @@ test("default empty-canvas target steers new media creation across all configure
 test("Escape cancels Token and Ambient Sound decisions before storage and permits a retry", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
   const previousSettings = await setModuleSettings(page, {
+    "paste-rules": SHIPPED_DEFAULT_SETTINGS["paste-rules"],
     "default-empty-canvas-target": "token",
     "create-backing-actors": true,
     "pasted-token-actor-type": "ask",
@@ -454,9 +469,9 @@ test("Escape cancels Token and Ambient Sound decisions before storage and permit
     return {files, actors: game.actors.size, tokens: canvas.scene.tokens.size, sounds: canvas.scene.sounds.size};
   }, run.uploadFolder);
   try {
-    for (const [layer, filename, mimeType, button] of [
-      ["tokens", "test-token.png", "image/png", "Scene token only"],
-      ["sounds", "test-audio.wav", "audio/wav", "Ambient sound"],
+    for (const [layer, filename, mimeType] of [
+      ["tokens", "test-token.png", "image/png"],
+      ["sounds", "test-audio.wav", "audio/wav"],
     ]) {
       await page.evaluate(name => canvas[name].activate(), layer);
       const paste = async () => {
@@ -466,12 +481,15 @@ test("Escape cancels Token and Ambient Sound decisions before storage and permit
       };
       const before = await counts();
       await paste();
-      const choice = page.getByRole("button", {name: button, exact: true});
+      const frame = page.getByRole("dialog", {name: "Create New Token"});
+      const choice = layer === "tokens" ? frame.locator("[data-frame-action=full]") :
+        page.getByRole("button", {name: "Ambient sound", exact: true});
       await expect(choice).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(choice).toHaveCount(0);
       expect(await counts()).toEqual(before);
       await paste();
+      if (layer === "tokens") await frame.locator("[data-frame-choice]").selectOption("actorless");
       await choice.click();
       await expect.poll(counts).toEqual({...before, [layer]: before[layer] + 1, files: before.files + 1});
     }
@@ -484,6 +502,7 @@ test("Escape cancels Token and Ambient Sound decisions before storage and permit
 test("create-backing-actors controls whether new pasted tokens get backing actors", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
   const previousSettings = await setModuleSettings(page, {
+    "paste-rules": JSON.stringify({"frame.token": "full"}),
     "default-empty-canvas-target": "token",
     "create-backing-actors": false,
     "pasted-token-actor-type": "system-default",
@@ -726,6 +745,7 @@ test("ineligible actor-art replacement fails closed without changing the token o
 test("ask-each-time mode prompts before applying actor-wide token art changes", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
   const previousSettings = await setModuleSettings(page, {
+    "paste-rules": SHIPPED_DEFAULT_SETTINGS["paste-rules"],
     "selected-token-paste-mode": "prompt",
   });
 
@@ -759,16 +779,18 @@ test("ask-each-time mode prompts before applying actor-wide token art changes", 
     await focusCanvas(page);
     await dispatchFilePaste(page, {
       targetSelector: ".game",
-      filename: "test-portrait.svg",
-      mimeType: "image/svg+xml",
+      filename: "test-token.png",
+      mimeType: "image/png",
     });
 
-    const dialog = page.locator(".foundry-paste-eater-token-mode-dialog");
+    const dialog = page.getByRole("dialog", {name: "Replace Selected Token Art"});
     await expect(dialog).toContainText("2 selected Tokens");
     await expect(dialog).toContainText("1 Actor");
     await expect(dialog).toContainText("0 additional linked Tokens on this scene");
     await expect(dialog).toContainText("1 linked Token on other scenes");
-    await page.locator("button:has-text('Actor portrait + linked token art')").click();
+    if (process.env.PE_CAPTURE) await dialog.screenshot({path: "docs/review/target-107.png"});
+    await dialog.locator("[data-frame-choice]").selectOption("actorArt");
+    await dialog.locator("[data-frame-action=full]").click();
 
     await expect.poll(() => getActorArtInfo(page, linked.actorId)).toMatchObject({
       img: expect.stringContaining(run.uploadFolder),
@@ -1123,6 +1145,7 @@ test("upload destination config saves custom folders and uses them for later upl
 test("upload path organization routes canvas, chat, and document-art uploads into context-specific subfolders", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
   const previousSettings = await setModuleSettings(page, {
+    "paste-rules": JSON.stringify({"frame.portrait": "full"}),
     "upload-path-organization": "context-user-month",
   });
 

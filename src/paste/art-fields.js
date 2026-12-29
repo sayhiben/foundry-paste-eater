@@ -70,6 +70,11 @@ async function _clipboardHandleArtFieldImageInput(imageInput, target) {
     uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_DOCUMENT_ART,
   });
   const texture = textureExtension(imageInput);
+  const {frameDestination, asksForFrame, frameImage} = require("../ui/image-framing");
+  const frame = !texture && frameDestination(artFieldTarget);
+  // Keep the existing consent before retrieving any remote artwork. A
+  // local portrait can combine consent with framing in one review.
+  const combine = artFieldTarget.immediate && !imageInput.url && imageInput.blob && asksForFrame(imageInput.blob, frame);
   let fieldValue = null;
   let mediaKind = _clipboardGetMediaKind({src: imageInput?.url, filename: imageInput?.blob?.name, mimeType: imageInput?.blob?.type});
 
@@ -82,7 +87,7 @@ async function _clipboardHandleArtFieldImageInput(imageInput, target) {
       if (!await require("./placeable-art").confirmPalette(artFieldTarget)) return false;
       _clipboardCheckArtField(artFieldTarget, mediaKind, imageInput?.blob, imageInput?.url);
     }
-    if (artFieldTarget.immediate) {
+    if (artFieldTarget.immediate && !combine) {
       if (!await require("./portraits").confirmPortrait(artFieldTarget)) return false;
       _clipboardCheckArtField(artFieldTarget, mediaKind, imageInput?.blob, imageInput?.url);
     }
@@ -96,6 +101,17 @@ async function _clipboardHandleArtFieldImageInput(imageInput, target) {
     const original = blob;
     blob = texture ? await verifyLocalFile(blob, "texture") : await prepareVisualFile(blob);
     if (!blob) return false;
+    if (frame && mediaKind === "image") {
+      _clipboardCheckArtField(artFieldTarget, mediaKind, blob);
+      const name = artFieldTarget.document.name || artFieldTarget.documentName;
+      blob = await frameImage(blob, frame, {
+        original, doc: artFieldTarget.ownerDocument,
+        description: artFieldTarget.immediate ? "This sheet saves the image immediately." :
+          `Set ${artFieldTarget.fieldName} for ${name}. Save the form to keep the change.`,
+        confirm: combine ? `Replace the portrait for ${name} now.` : null,
+      });
+      if (!blob) return false;
+    }
 
     if (_clipboardFieldRequiresStaticTexture(artFieldTarget.fieldName) &&
         _clipboardIsGifMedia({blob, filename: blob?.name, mimeType: blob?.type})) {

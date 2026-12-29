@@ -67,6 +67,7 @@ test("ADM03 AR10 stages one small transparent avatar from a 10 MB image", async 
   try {
     previous = await setModuleSettings(page, {
       "upload-rules": JSON.stringify({rules: [imageProfiles.find(profile => profile.field === "avatar")]}),
+      "paste-rules": "{}",
       "upload-path-organization": "flat",
     });
     const before = await page.evaluate(async () => {
@@ -76,6 +77,7 @@ test("ADM03 AR10 stages one small transparent avatar from a 10 MB image", async 
     });
     const field = page.locator(`[id="${before.id}"] file-picker[name="avatar"] input`);
     await field.focus();
+    const initial = await field.inputValue();
     const inputBytes = await field.evaluate(async target => {
       const source = document.createElement("canvas");
       source.width = 4000;
@@ -104,6 +106,11 @@ test("ADM03 AR10 stages one small transparent avatar from a 10 MB image", async 
       return blob.size;
     });
     expect(inputBytes).toBeGreaterThan(9000000);
+    const frame = page.getByRole("dialog", {name: "Frame user avatar"});
+    await expect(frame.locator("[data-frame-shape]")).toHaveValue("square");
+    await expect(frame.locator("output")).toContainText("Full image 4000 × 3000 px");
+    await expect(field).toHaveValue(initial);
+    await frame.locator("[data-frame-action=full]").click();
     await expect.poll(() => field.inputValue(), {timeout: 20000}).toContain(run.uploadFolder);
     await expect(field).toHaveValue(/\.(webp|png)(\?|$)/);
     const result = await field.evaluate(async (input, folder) => {

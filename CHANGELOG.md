@@ -2,7 +2,10 @@
 
 * **Tagger.** Automatically tag newly pasted placeables. GMs can set comma-separated tags, use `{type}` and `{date}`, or clear the setting to stop tagging. Replacing artwork or sound leaves existing tags alone.
 * **Quick Insert.** Keep paste in the search overlay, including when a sheet or a selected Token is behind it. Quick Insert continues to manage search visibility.
-* **Integrations.** Modules can limit an action to specific game systems. Bundled system adapters can review structured data at an eligible destination. Individual system importers are still planned.
+* **Framing.** Preview a still image for Tokens, Actor portraits, avatars and Combatants. Crop locally, keep the full image or cancel. GMs can set defaults by destination. Anyone can skip previews for a batch.
+* **Sequencer and Monk’s Active Tile Triggers.** Choose a one-shot effect or sound, attach a persistent effect to selected Tokens, or add media to a trigger Tile. The regular scene action stays available.
+* **Tidy 5e and Tokenizer.** Confirm an artwork update on an editable Tidy sheet or send an image to Tokenizer. Unlinked Token edits stay local.
+* **Game systems.** Integrations can require a matching system and companion module. Preview a Shadowdark monster or review Shadowdarklings JSON before opening the native importer.
 
 ### 1.5.0
 

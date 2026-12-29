@@ -788,6 +788,9 @@ function loadRuntime(options = {}) {
     const media = require(path.join(SOURCE_ROOT, "storage/media-response.js"));
     media.verifyLocalFile = async file => file;
   }
+  // jsdom lacks the browser bitmap decoder. Geometry and default-profile
+  // tests opt into the actual editor with their own bitmap implementations.
+  if (!options.testFraming) require(path.join(SOURCE_ROOT, "settings/paste-rules.js")).shouldFrame = () => false;
   const runtime = require(RUNTIME_PATH);
 
   env.runtime = runtime;

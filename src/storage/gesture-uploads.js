@@ -4,7 +4,7 @@ function validUploadRoute(route) {
   return typeof route === "string" && (route === "" || /^[a-z0-9][a-z0-9_-]{0,63}$/i.test(route));
 }
 
-async function writeSelected(file, route, current, sequence) {
+async function writeSelected(file, route, current, sequence, options) {
   const {documentFile, uploadDocumentFile} = require("../paste/document-files");
   const item = documentFile(file);
   if (!item) throw new Error("Unsupported upload.");
@@ -13,7 +13,9 @@ async function writeSelected(file, route, current, sequence) {
     const {blob} = item;
     item.blob = new File([blob], blob.name, {type: blob.type});
   }
-  const path = await uploadDocumentFile(item, current, "adapter", route, sequence);
+  const portrait = options?.frame === "portrait";
+  const path = await uploadDocumentFile(item, current, portrait ? "portrait" : "adapter", route, sequence, options);
+  if (portrait && path === null) return null;
   if (typeof path !== "string" || !path.trim() || /^\s*(?:blob|data|javascript):/i.test(path)) {
     throw new Error("Upload unavailable.");
   }
@@ -30,7 +32,7 @@ function gestureUploads(files, permitted, current, write = undefined) {
   const active = () => (phase === "execute" || phase === "decorate") && current() === true;
   const requests = () => Array.from(cache.values()).flatMap(paths => Array.from(paths.values()));
 
-  function ensureUploaded(file = selected[0], route = "") {
+  function ensureUploaded(file = selected[0], route = "", options) {
     if (!active() || !file || !selected.includes(file) || !validUploadRoute(route) || !routes.has(route)) {
       throw new Error("Upload unavailable.");
     }
@@ -45,7 +47,7 @@ function gestureUploads(files, permitted, current, write = undefined) {
       if (write) return write(file, route);
       require("./budgets").checkBatch(selected);
       sequence++;
-      return writeSelected(file, route, active, selected.length > 1 || sequence > 1 ? sequence : 0);
+      return writeSelected(file, route, active, selected.length > 1 || sequence > 1 ? sequence : 0, options);
     });
     // Even an adapter which drops its promise must not cause an unhandled
     // rejection. decorate() awaits the originals before reporting success.

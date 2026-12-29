@@ -94,6 +94,9 @@ async function prepareUpload(blob, destination, context) {
   if (context.optional && rule.mode === "review") return null;
   if (rule.mode === "deny") refuse("The upload rules do not allow this file or destination.");
   if (rule.keepOriginal && source.format !== input.format) refuse("This rule requires the original format.");
+  if (rule.keepOriginal && require("./artifacts").artifactKind(blob) === "derivative") {
+    refuse("This field requires an unchanged original. Choose Use full image.");
+  }
   check(original.size, rule.source, "effective source bytes");
   let output = blob;
   const rows = [profile.host, ...matches.map(index => profile.rules[index - 1])];

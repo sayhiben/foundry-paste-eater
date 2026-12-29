@@ -9,7 +9,7 @@ test("ADM01 AR10 CH01 GM saves a chat exception and Player keeps avatar uploads"
   });
   const page = gm.page;
   const run = await beginClipboardRun(page, testInfo, {cleanScenePlaceables: false});
-  const previous = await setModuleSettings(page, {"upload-rules": "{}", "upload-path-organization": "flat"});
+  const previous = await setModuleSettings(page, {"upload-rules": "{}", "upload-path-organization": "flat", "paste-rules": "{}"});
   const permissions = await setCorePermissions(page, {FILES_BROWSE: [1, 2, 3, 4], FILES_UPLOAD: [1, 2, 3, 4]});
   let player;
   try {
@@ -46,9 +46,15 @@ test("ADM01 AR10 CH01 GM saves a chat exception and Player keeps avatar uploads"
     });
     const field = '[id="' + id + '"] file-picker[name="avatar"] input';
     await client.locator(field).focus();
+    const avatar = await client.evaluate(() => game.user.avatar);
     await paste(field);
+    const frame = client.getByRole("dialog", {name: "Frame user avatar"});
+    await expect(frame.locator("[data-frame-shape]")).toHaveValue("square");
+    await expect(frame.locator("[data-frame-confirm]")).toHaveCount(0);
+    await frame.locator("[data-frame-action=full]").click();
     await expect.poll(() => client.locator(field).inputValue()).toContain(run.uploadFolder);
     await client.evaluate(() => game.user.sheet.close());
+    expect(await client.evaluate(() => game.user.avatar)).toEqual(avatar);
   } finally {
     if (player) await closeOwnedContext(player.context);
     await restoreCorePermissions(page, permissions);

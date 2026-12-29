@@ -57,8 +57,8 @@ function _clipboardGetSystemDefaultActorTypeLabel() {
   return `System default (${_clipboardGetActorTypeDisplayLabel(resolvedType)})`;
 }
 
-function _clipboardPromptPastedTokenActorType() {
-  return new Promise(resolve => {
+function _clipboardPromptPastedTokenActorType(frame) {
+  return new Promise((resolve, reject) => {
     let settled = false;
     const settle = selection => {
       const gameRoot = document.querySelector(".game");
@@ -95,6 +95,17 @@ function _clipboardPromptPastedTokenActorType() {
       };
     }
 
+    if (frame) {
+      const choices = Object.fromEntries(Object.entries(buttons).map(([key, button]) => [key, button.label]));
+      frame.choose({
+        title: "Create New Token", choices, selected: "systemDefault",
+        description: "Create a scene-only Token or link it to a new Actor with this same portrait.",
+      }).then(key => {
+        if (Object.hasOwn(buttons, key)) buttons[key].callback();
+        else settle(null);
+      }, reject);
+      return;
+    }
     buttons.cancel = {label: "Cancel", callback: () => settle(null)};
     const DialogConstructor = /** @type {any} */ (globalThis).Dialog;
     if (typeof DialogConstructor !== "function") {

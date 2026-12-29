@@ -1,6 +1,7 @@
 const {test: base, expect} = require("@playwright/test");
 const {
   beginClipboardRun, buildSharedFoundryTest, cleanupClipboardRun, dispatchFilePaste, getStateSnapshot,
+  restoreModuleSettings, setModuleSettings,
 } = require("./helpers/foundry");
 
 const test = buildSharedFoundryTest(base, {
@@ -55,6 +56,7 @@ test("DI01 FILE03 review dimensions, cancel and create one inactive Scene", asyn
 for (const type of ["Actor", "Item"]) {
   test("DI02 DI03 FILE03 creates one " + type + " in a chosen folder", async ({foundryPage: page}, testInfo) => {
     const run = await beginClipboardRun(page, testInfo);
+    const previous = await setModuleSettings(page, {"paste-rules": "{}"});
     const tab = type.toLowerCase() + "s";
     let id;
     try {
@@ -74,7 +76,14 @@ for (const type of ["Actor", "Item"]) {
       if (!await select.inputValue()) await select.selectOption({index: 1});
       const chosen = await select.inputValue();
       await dispatchFilePaste(page, {targetSelector: "dialog.document-draft textarea", filename: "test-token.png", mimeType: "image/png"});
-      await dialog.getByRole("button", {name: "Create " + type}).click();
+      if (type === "Actor") {
+        await expect(dialog.locator("[data-frame-shape]")).toHaveValue("free");
+        await expect(dialog.locator("[data-frame-action=crop]")).toBeEnabled();
+        await dialog.locator("[data-frame-action=full]").click();
+      } else {
+        await expect(dialog.locator(".pe-frame-editor")).toHaveCount(0);
+        await dialog.getByRole("button", {name: "Create Item"}).click();
+      }
       await expect(dialog).toHaveCount(0);
       const created = await page.evaluate(({type, name}) => game.collections.get(type).contents
         .filter(doc => doc.name === name).map(doc => ({folder: doc.folder.id, type: doc.type, img: doc.img})),
@@ -82,6 +91,7 @@ for (const type of ["Actor", "Item"]) {
       expect(created).toEqual([{folder: id, type: chosen, img: expect.stringContaining(run.uploadFolder)}]);
       expect((await getStateSnapshot(page)).tokens).toEqual(before.tokens);
     } finally {
+      await restoreModuleSettings(page, previous);
       await page.evaluate(async ({type, name, id}) => {
         for (const doc of game.collections.get(type).contents.filter(doc => doc.name === name)) await doc.delete();
         if (id) await game.folders.get(id)?.delete();

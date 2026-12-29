@@ -47,19 +47,22 @@ function review(button, doc, current) {
     "Paste text or one local file";
   const [cancel, apply] = dialog.querySelectorAll("button");
   const status = dialog.querySelector("p");
-  let pending;
+  let pending, editor;
   function reset() {
     pending = null;
+    editor?.dispose();
+    editor = null;
     apply.disabled = true;
     status.textContent = "";
   }
   input.addEventListener("input", reset);
-  input.addEventListener("paste", event => {
+  input.addEventListener("paste", async event => {
     if (event.defaultPrevented || event.isComposing || require("./paste-events").bypassPaste(owner, event)) return;
     event.preventDefault();
     event.stopPropagation();
     reset();
     input.value = "";
+    let candidate;
     try {
       const content = rowContent(event.clipboardData);
       if (content) pending = prepareRowPaste(doc, current, content);
@@ -68,24 +71,49 @@ function review(button, doc, current) {
         pending.text = content.text;
         input.value = content.text || content.blob.name || content.blob.type;
         status.textContent = pending.message;
+        if (doc.documentName === "Token" && content.kind === "image" &&
+            require("./image-framing").asksForFrame(content.blob, "token")) {
+          candidate = pending;
+          const preview = await require("./image-framing").draftFrame(content.blob, "token", owner);
+          if (candidate !== pending || !dialog.open) {
+            preview?.dispose();
+            return;
+          }
+          editor = preview;
+          editor?.mount(apply, cancel, submit);
+        }
         apply.disabled = false;
         return;
       }
     } catch {
       // Do not report file contents or inaccessible Journal names.
+      if (candidate && candidate !== pending) return;
+      reset();
     }
     status.textContent = "Check the row, permissions and file type. Paste one supported item.";
   });
-  dialog.addEventListener("close", () => dialog.remove(), {once: true});
+  dialog.addEventListener("close", () => { reset(); dialog.remove(); }, {once: true});
   cancel.addEventListener("click", () => dialog.close());
-  apply.addEventListener("click", async () => {
+  async function submit(event) {
     if (!dialog.open || !pending || apply.disabled) return;
     const {kind, run, text} = pending;
+    let framed;
+    if (editor) {
+      const candidate = pending;
+      editor.crop.disabled = apply.disabled = input.disabled = editor.element.inert = true;
+      framed = await editor.apply(event.currentTarget === editor.crop);
+      if (!dialog.open || candidate !== pending) return;
+      if (!framed) {
+        editor.crop.disabled = apply.disabled = input.disabled = editor.element.inert = false;
+        return;
+      }
+    }
     dialog.close(); // Allow any additional format review to receive focus.
-    if (!await _clipboardExecutePasteWorkflow(() => runCoreAction("row", kind, run, text), {respectCopiedObjects: false, privateChat: true})) {
+    if (!await _clipboardExecutePasteWorkflow(() => runCoreAction("row", kind, () => run(framed), text), {respectCopiedObjects: false, privateChat: true})) {
       ui.notifications.warn("Row paste stopped. Check the target and uploads before retrying.");
     }
-  });
+  }
+  apply.addEventListener("click", submit);
   owner.body.append(dialog);
   dialog.showModal();
 }

@@ -56,9 +56,10 @@ function portraitPicker(app, doc, picker, field) {
     picker.querySelector("input") === field && app.form?.contains(picker);
 }
 
-async function confirmPortrait(target) {
+async function confirmPortrait(target, render) {
   const doc = target.document;
   return await foundry.applications.api.DialogV2.confirm({
+    ...(render && {render}),
     window: {title: "Replace artwork now?"},
     content: `<p>This sheet saves immediately. Replace the ${doc.documentName} image for <strong>${_clipboardEscapeHtml(doc.name)}</strong>?</p>
       <p>Only this image will change. Cancel to keep the current artwork without uploading.</p>`,
@@ -68,4 +69,16 @@ async function confirmPortrait(target) {
   }) === true;
 }
 
-module.exports = {_clipboardOnRenderPortrait, portraitTarget, portraitPicker, confirmPortrait};
+function savePortrait(doc, img) {
+  const src = doc.documentName === "Actor" && doc.prototypeToken?.texture?.src;
+  // Foundry 14 Actor._preUpdate copies a new portrait to the prototype
+  // for default art. The server uses the base icon even when a system
+  // supplies a different client default. Keep either in the same update.
+  if (src && (src === doc.constructor.DEFAULT_ICON || src === globalThis.CONST?.DEFAULT_TOKEN ||
+      doc.constructor.getDefaultArtwork?.({...doc.toObject(), img})?.texture?.src === src)) {
+    return doc.update({img, "prototypeToken.texture.src": src}, {diff: false});
+  }
+  return doc.update({img});
+}
+
+module.exports = {_clipboardOnRenderPortrait, portraitTarget, portraitPicker, confirmPortrait, savePortrait};

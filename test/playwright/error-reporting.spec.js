@@ -144,6 +144,7 @@ async function resetClipboardUi(page) {
 // A Player cannot create an arbitrary Tile. Exercise storage errors through
 // a real, editable scene Token so the canvas permission check succeeds first.
 const playerMediaSettings = {
+  "paste-rules": JSON.stringify({"frame.token": "full"}),
   "minimum-role-canvas-media": "PLAYER",
   "enable-token-replacement": true,
   "selected-token-paste-mode": "scene-only",

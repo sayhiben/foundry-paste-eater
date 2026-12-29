@@ -21,6 +21,23 @@ const labels = {
   ask: "Ask", loop: "Ambient loop", once: "Non-looping sound", quiet: "Quiet audio card",
   local: "Scene Token only", normal: "Standard routing",
 };
+const framing = {
+  token: "Token art", portrait: "Actor portraits", avatar: "User avatars", combatant: "Combatant portraits",
+};
+// A batch choice belongs to this client until reload. It never changes the
+// world profile, replacement scope or the need to confirm immediate writes.
+const skipped = new Set();
+function shouldFrame(destination) {
+  return Object.hasOwn(framing, destination) && !skipped.has(destination) &&
+    readPasteRules()["frame." + destination] !== "full";
+}
+function skipFraming(destination) {
+  if (Object.hasOwn(framing, destination)) skipped.add(destination);
+}
+function resumeFraming(destination) {
+  skipped.delete(destination);
+}
+
 function optionsFor(target, kind) {
   const options = ["inherit", "native", "recommended", "normal"];
   if (kind === "audio" && target === "canvas") options.push("ask", "once", "loop");
@@ -108,6 +125,15 @@ function renderRules() {
     const query = filter.value.trim().toLowerCase();
     let changes = Number(original.giphy !== draft.giphy);
     for (const {key, target, kind, row, select, result, search} of rows) {
+      if (target === "frame") {
+        row.hidden = !search.includes(query);
+        select.value = draft[key] === "full" ? "full" : "ask";
+        const changed = original[key] !== draft[key];
+        changes += Number(changed);
+        row.classList.toggle("changed", changed);
+        result.textContent = select.value === "full" ? "Keep every pixel" : "Preview before upload";
+        continue;
+      }
       row.hidden = !search.includes(query) && (kind || !targets[target][1].some(k => k.includes(query)));
       select.value = optionsFor(target, kind).includes(draft[key]) ? draft[key] : "inherit";
       const changed = original[key] !== draft[key];
@@ -142,6 +168,22 @@ function renderRules() {
       list.append(row);
     }
   }
+  for (const [destination, name] of Object.entries(framing)) {
+    const key = "frame." + destination;
+    const row = document.createElement("div");
+    row.innerHTML = "<label></label><select></select><span></span><button type='button'>Reset</button>";
+    const label = row.querySelector("label");
+    const select = row.querySelector("select");
+    label.textContent = "Framing · " + name;
+    label.htmlFor = select.id = "pe-rule-" + key;
+    select.add(new Option("Ask", "ask"));
+    select.add(new Option("Use full image", "full"));
+    select.onchange = () => { set(key, select.value === "ask" ? "inherit" : "full"); refresh(); };
+    row.querySelector("button").onclick = () => { delete draft[key]; refresh(); };
+    rows.push({key, target: "frame", kind: destination, row, select, result: row.querySelector("span"),
+      search: "framing crop image " + name.toLowerCase()});
+    list.append(row);
+  }
   filter.oninput = refresh;
   button("recommend").onclick = () => {
     for (const {key, kind} of rows) set(key, kind ? "inherit" : "recommended");
@@ -173,4 +215,4 @@ class PasteRulesConfig extends CLIPBOARD_IMAGE_FORM_APPLICATION {
   render() { return renderRules(); }
 }
 
-module.exports = {PasteRulesConfig, explainPasteRule, pasteTarget, readPasteRules};
+module.exports = {PasteRulesConfig, explainPasteRule, pasteTarget, readPasteRules, shouldFrame, skipFraming, resumeFraming};

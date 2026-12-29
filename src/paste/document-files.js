@@ -21,7 +21,7 @@ function canUpload() {
   return _clipboardCanUseCanvasMedia() && _clipboardHasCoreFileUploadPermissions();
 }
 
-async function uploadDocumentFile({blob, kind}, current, field = "handout", route = "", sequence = 0) {
+async function uploadDocumentFile({blob, kind, original = blob}, current, field = "handout", route = "", sequence = 0, options) {
   if (!validUploadRoute(route)) return null;
   const uploadContext = ["image", "video"].includes(kind) ? "document-art" : kind;
   const resolve = () => {
@@ -40,7 +40,13 @@ async function uploadDocumentFile({blob, kind}, current, field = "handout", rout
   let file = uploadContext === "document-art" ? await prepareVisualFile(blob, {allowPrompt: false})
     : await verifyLocalFile(blob, kind === "pdf" ? "PDF" : "audio");
   if (!file || !valid()) return null;
-  file = await require("../storage/upload-policy").prepareUpload(file, destination, {field, original: blob, also: ["pdf", "audio"].includes(kind) ? kind : null});
+  if (options?.frame === "portrait") {
+    if (kind !== "image" || !options.confirm) return null;
+    file = await require("../ui/image-framing").frameImage(file, "portrait", {...options, original});
+    if (!file || !valid()) return null;
+  }
+  const also = options?.frame === "portrait" ? "adapter" : ["pdf", "audio"].includes(kind) ? kind : null;
+  file = await require("../storage/upload-policy").prepareUpload(file, destination, {field, original, also});
   if (!valid()) return null;
   checkOutput(file);
   await _clipboardCreateFolderIfMissing(destination);

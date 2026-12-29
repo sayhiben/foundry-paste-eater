@@ -120,7 +120,7 @@ function _clipboardIsAvailableTarget(target) {
 
 // Resolve ownership before reading clipboard formats, logging, or inspecting the canvas.
 // A browser-menu paste can target the page root while a specific editor owns focus.
-function _clipboardResolvePasteTarget(event) {
+function _clipboardResolvePasteTarget(event, importer) {
   if (event.defaultPrevented || event.isComposing || globalThis.game?.ready === false || !globalThis.game?.user ||
       (game.view && game.view !== "game")) return null;
   const path = event.composedPath?.() || [];
@@ -131,6 +131,10 @@ function _clipboardResolvePasteTarget(event) {
       (event.currentTarget && event.currentTarget !== owner)) return null;
 
   let active = owner.activeElement;
+  // Only a built-in structured action may transfer focus to its own importer.
+  // Keep the original element, application and permission checks in force.
+  if (importer && importer !== owner.body && importer !== owner.documentElement &&
+      importer.ownerDocument === owner && importer.isConnected && importer.contains(active)) active = target;
   const editor = CHAT_PASTE_FOCUS.get(event);
   if (editor?.isConnected && editor.parentElement === active?.parentElement &&
       active?.matches('[contenteditable="true"]') && editor.contains(target)) active = editor;
@@ -178,6 +182,8 @@ function _clipboardResolvePasteTarget(event) {
     return {target, registered: true};
   }
   if (receiver) return receiver;
+  const matt = require("../integrations/adapters/monks-active-tiles").mattSheetTarget(target, event);
+  if (matt) return matt;
   if (_clipboardIsEditableTarget(target)) return null;
   if (owner === document && target === _clipboardGetGameRoot()) return {target, isCanvasTarget: true};
   const panel = target.closest(PLAYLIST_ROOT);
@@ -425,24 +431,21 @@ function _clipboardOnPaste(event) {
     if (choices.every(choice => !choice.input && choice.kind)) return;
     if (_clipboardHasPasteConflict({respectCopiedObjects: isCanvasTarget})) return;
     if (isChatTarget) return _clipboardChooseChatFile(target, choices, event);
-    const current = isCanvasTarget && planCanvasFiles(event, owner, context, choices, modifiers);
-    if (isCanvasTarget && !current) return;
+    const applyFile = isCanvasTarget && planCanvasFiles(event, owner, context, choices, modifiers);
+    if (isCanvasTarget && !applyFile) return;
     _clipboardConsumePasteEvent(event);
     const original = target.value;
     void _clipboardExecutePasteWorkflow(async () => {
       const choice = await _clipboardChooseFile(choices, {owner, context});
       if (!choice || !target.isConnected || target.value !== original) return false;
       const {kind, input} = choice;
-      if (context) {
-        context.pasteAction = input.pasteAction;
-        if (!current(choice)) return false;
-      }
+      if (context) context.pasteAction = input.pasteAction;
       if (artFieldTarget) return _clipboardHandleArtFieldImageInput(input, artFieldTarget);
       if (pdfFieldTarget) return _clipboardHandlePdfFieldInput(input, pdfFieldTarget);
       if (audioFieldTarget) return _clipboardHandleAudioFieldInput(input, audioFieldTarget);
       if (playlistAudioTarget) return runCoreAction("playlist", "audio", () => _clipboardHandlePlaylistAudioInput(input, playlistAudioTarget));
       if (!isCanvasTarget) return false;
-      return _clipboardApplySceneInput({kind, input}, {context});
+      return applyFile(choice, () => _clipboardApplySceneInput({kind, input}, {context}));
     }, {respectCopiedObjects: isCanvasTarget});
     return;
   }

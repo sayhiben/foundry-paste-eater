@@ -46,6 +46,7 @@ function artDirectory(app, root) {
       destination: location + (scene ? ". Creates an inactive Scene outside navigation." : ". Creates a new document with this image.") +
         (pack ? " Uses existing pack access." : ""),
       kinds: scene ? ["image", "video"] : ["image"],
+      portrait: documentName === "Actor",
       measure: scene ? sceneSize : null,
       async save({name, type, file}, valid) {
         const allowed = () => valid() && canUpload() && (scene || availableTypes(cls).includes(type));

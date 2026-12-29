@@ -228,6 +228,7 @@ test("JO07 FILE10 stages a PDF without auto-saving or uploading a preview with s
 
 test("fills a focused actor portrait field instead of creating canvas media", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
+  const previous = await setModuleSettings(page, {"paste-rules": JSON.stringify({"frame.portrait": "full"})});
   try {
     const actorSheet = await page.evaluate(() => {
       const appId = `clipboard-art-${Date.now()}`;
@@ -282,6 +283,7 @@ test("fills a focused actor portrait field instead of creating canvas media", as
     expect(after.tiles.length).toBe(before.tiles.length);
     expect(after.notes.length).toBe(before.notes.length);
   } finally {
+    await restoreModuleSettings(page, previous);
     await page.evaluate(() => {
       for (const app of Object.values(ui.windows)) {
         if (app?.document?.documentName !== "Actor") continue;
@@ -500,6 +502,7 @@ test("fills a real focused token config texture field instead of creating canvas
 
 test("AR05 AR06 AR07 FILE05 FILE07 separates prototype, placed texture and ring edits", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
+  const previous = await setModuleSettings(page, {"paste-rules": JSON.stringify({"frame.token": "full"})});
   let otherScene;
   try {
     const name = `${run.prefix} Hero`;
@@ -573,6 +576,7 @@ test("AR05 AR06 AR07 FILE05 FILE07 separates prototype, placed texture and ring 
     await page.locator(`${placed} button[type="submit"]`).click();
     await expect.poll(inspect).toEqual({...afterPrototype, placedSubject});
   } finally {
+    await restoreModuleSettings(page, previous);
     if (otherScene) await page.evaluate(id => game.scenes.get(id)?.delete(), otherScene);
     await cleanupClipboardRun(page, run);
   }
