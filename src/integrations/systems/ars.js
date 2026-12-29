@@ -4,7 +4,7 @@ const {offer} = require("./structured");
 const compact = [
   /^[^:;\n]{1,120}:[ \t]*AC[ \t]+-?\d+\b/i,
   /;[ \t\n]*(?:HD|HitDice)[ \t]+\d+(?:\/\d+|[+-]\d+)?\b/i,
-  /;[ \t\n]*(?:THAC[O0][ \t]+-?\d+|Dmg[ \t]+\d+(?:d\d+|-\d+))\b/i,
+  /;[ \t\n]*(?:THAC[O0][ \t]+-?\d+|Dmg[ \t]+\d+(?:d\d+|-\d+)?)\b/i,
   /;[ \t\n]*(?:hp|MV)[ \t]+\d+\b/i,
 ];
 const bestiary = [
@@ -16,13 +16,15 @@ const bestiary = [
 
 function parseArsMonster(raw) {
   if (typeof raw !== "string" || raw.length > 65536 || /^\s*[[{]|[<>]|\bAC\s+-?\d+\s*\[\d+\]/i.test(raw)) return null;
-  const text = raw.trim();
-  const lines = text.replace(/\r\n?/g, "\n");
+  const lines = raw.trim().replace(/\r\n?/g, "\n");
+  if (/\[\[|[@&]\w+\[/.test(lines)) return null;
   const short = compact.every(test => test.test(lines));
   const long = bestiary.every(test => test.test(lines));
   if (short === long || (short && bestiary.some(test => test.test(lines))) ||
       (long && (/^(?:ARMOU?R CLASS|HIT DICE|ATTACKS|DAMAGE)\b/i.test(lines) || compact[0].test(lines)))) return null;
-  return {type: short ? "statblock" : "npctext", text};
+  if (short && /;[ \t\n]*AC[ \t]+-?\d+/i.test(lines)) return null;
+  if (long && /^.+?:/.test(lines.split("\n")[0])) return null;
+  return {type: short ? "statblock" : "npctext", text: raw};
 }
 
 const ars = {

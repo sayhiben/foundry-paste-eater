@@ -39,6 +39,7 @@ describe("PF2e rule snippets and prose", () => {
     expect(enrich(prefix + raw)).toBe(prefix + expected);
     expect(enrich(prefix + expected)).toBe(prefix + expected);
     for (const text of ["DC 4 Flying check", "5d6 water damage", '{"text":"30-foot cone"}', fenced(raw),
+      JSON.stringify({note: "} DC 24 basic Reflex save"}), JSON.stringify(["] 10-foot burst"]), JSON.stringify(raw),
       "ordinary prose", "DC 22 basic unknown save"]) expect(enrich(text)).toBe(text);
   });
 });
@@ -150,6 +151,35 @@ describe("PF2e 8.7 named Item rule append", () => {
     await paste(modifier);
     expect(confirm).not.toHaveBeenCalled();
     expect(item.update).not.toHaveBeenCalled();
+  });
+
+  it("declines unsupported models and missing update APIs without opening a review", async () => {
+    const schema = Rule.schema;
+    Rule.schema = undefined;
+    await paste(modifier);
+    Rule.schema = schema;
+    item.update = undefined;
+    await paste(option);
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("checks the exact synthetic Token is still in its Scene after review", async () => {
+    const actor = embed();
+    actor.isToken = true;
+    const scene = {id: "scene", tokens: new Map()};
+    game.scenes = new Map([[scene.id, scene]]);
+    actor.token = {id: "token", actor, parent: scene};
+    scene.tokens.set(actor.token.id, actor.token);
+    confirm.mockImplementationOnce(() => {
+      scene.tokens.delete(actor.token.id);
+      return true;
+    });
+    await paste(modifier);
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(item.update).not.toHaveBeenCalled();
+    scene.tokens.set(actor.token.id, actor.token);
+    await paste(option);
+    expect(item.update).toHaveBeenCalledExactlyOnceWith({"system.rules": [...initial, option]});
   });
 
   it.each(["cancel", "role", "source", "focus", "permission", "parent", "replaced", "schema"])(

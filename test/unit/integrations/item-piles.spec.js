@@ -87,7 +87,8 @@ describe("CA03 CA04 CA07 CA08 CA14 • Item Piles containers", () => {
       Object.assign(ctx, ctxOriginal);
     }
     for (const [owner, key, bad] of [[game.modules.get("itempilesdnd5e"), "active", false], [game.users, "activeGM", null],
-      [api, "ACTOR_CLASS_TYPE", ""], [canvas.activeLayer, "clipboard", {objects: [{}]}], [ui, "activeWindow", {rendered: true}]]) {
+      [api, "ACTOR_CLASS_TYPE", ""], [api, "isItemPileContainer", undefined], [api, "isValidItemPile", undefined],
+      [canvas.activeLayer, "clipboard", {objects: [{}]}], [ui, "activeWindow", {rendered: true}]]) {
       const old = owner[key];
       owner[key] = bad;
       expect(actions()).toEqual([]);
@@ -106,10 +107,12 @@ describe("CA03 CA04 CA07 CA08 CA14 • Item Piles containers", () => {
     expect(createPile).not.toHaveBeenCalled();
   });
 
-  it.each(["missing", "wrong", "existing", "declined", "reject"])("never retries or tags a %s result", async reason => {
+  it.each(["missing", "wrong", "existing", "ordinary", "non-container", "declined", "reject"])("never retries or tags a %s result", async reason => {
     if (reason === "missing") foundry.utils.fromUuid.mockResolvedValue(null);
     if (reason === "wrong") token.parent = {};
     if (reason === "existing") canvas.scene.tokens.contents = [token];
+    if (reason === "ordinary") api.isValidItemPile.mockReturnValue(false);
+    if (reason === "non-container") api.isItemPileContainer.mockReturnValue(false);
     if (reason === "declined") createPile.mockResolvedValue(false);
     if (reason === "reject") createPile.mockRejectedValue(new Error("private"));
     await paste();

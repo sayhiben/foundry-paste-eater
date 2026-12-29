@@ -55,6 +55,10 @@ describe("Advanced Roleplaying System native NPC preview", () => {
   it("distinguishes complete AD&D blocks, wrapped descriptions and neighboring systems", () => {
     expect(parse(compact.replace("THAC0", "THACO").replace("; Dmg 1d6", "")).type).toBe("statblock");
     expect(parse(compact.replace("HD 2", "HitDice 2+1").replace("; THAC0 17", "")).type).toBe("statblock");
+    expect(parse(compact.replace("; THAC0 17", "").replace("Dmg 1d6", "Dmg 4")).type).toBe("statblock");
+    expect(parse(compact + "; AC 7")).toBeNull();
+    expect(parse(multiline + "\n[[/r 2d6]]")).toBeNull();
+    expect(parse("\n" + multiline + "\n").text).toBe("\n" + multiline + "\n");
     expect(parse(multiline.replace("ARMOR CLASS:", "ARMOUR CLASS  ")).type).toBe("npctext");
     for (const raw of ["A creature with AC 5", "{}", compact.replace("HD", "XX"), compact + "\n" + multiline,
       multiline.replace("Glimmer Beetle\r\n", ""), compact.replace("-4", "4 [15]"), multiline.replace("HIT DICE", "LEVEL"),

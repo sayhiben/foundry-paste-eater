@@ -29,7 +29,9 @@ function pageOwner(target) {
   const sheet = app.subsheet ?? app;
   const doc = pageOf(sheet.document);
   if (!doc || !doc.isOwner || !sheet.isEditable || doc.locked || doc.parent?.locked || doc.compendium?.locked ||
-      doc.parent?.pages?.get(doc.id) !== doc || doc.canUserModify?.(game.user, "update") !== true) return null;
+      doc.parent?.compendium?.locked || doc.parent?.pages?.get(doc.id) !== doc ||
+      (doc.parent.collection?.get && doc.parent.collection.get(doc.parent.id) !== doc.parent) ||
+      doc.canUserModify?.(game.user, "update") !== true) return null;
   if (sheet !== app && (sheet.enhancedjournal !== app || !app.subsheetElement?.contains(target) ||
       pageOf(app.document) !== doc || pageOf(app.tabs?.active?.()?.entity) !== doc)) return null;
 

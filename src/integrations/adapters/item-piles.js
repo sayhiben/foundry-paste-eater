@@ -30,7 +30,8 @@ function createAction(ctx, api, current) {
   const {scene, level, canvasCoords} = ctx;
   const isCurrent = () => current() && !_clipboardGetControlledPlaceables(canvas.tokens).length &&
     game.user.can("ACTOR_CREATE") && game.user.can("TOKEN_CREATE") && _clipboardShouldCreateBackingActors() &&
-    _clipboardCanCreateDocument("Token") && _clipboardCanCreateOnScene("Token") && typeof api.createItemPile === "function";
+    _clipboardCanCreateDocument("Token") && _clipboardCanCreateOnScene("Token") && typeof api.createItemPile === "function" &&
+    typeof api.isValidItemPile === "function" && typeof api.isItemPileContainer === "function";
   if (!Number.isFinite(canvasCoords?.x) || !Number.isFinite(canvasCoords?.y) || !isCurrent()) return [];
   const {x, y} = canvasCoords;
   return [{
@@ -52,7 +53,8 @@ function createAction(ctx, api, current) {
         const uuid = result?.tokenUuid;
         const token = typeof uuid === "string" && await foundry.utils.fromUuid(uuid);
         if (token?.documentName === "Token" && token.uuid === uuid && token.parent === scene &&
-            !existing.has(token.id) && scene.tokens.get(token.id) === token && token.texture?.src === path) return [token];
+            !existing.has(token.id) && scene.tokens.get(token.id) === token && token.texture?.src === path &&
+            api.isValidItemPile(token) === true && api.isItemPileContainer(token) === true) return [token];
       } catch {
         // The GM may already have created a pile even if its reply was lost.
       }

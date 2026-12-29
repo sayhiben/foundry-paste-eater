@@ -28,13 +28,26 @@ function positive(value) {
   return Number.isFinite(value) && value > 0;
 }
 
+function point(value) {
+  return Number.isFinite(value?.x) && Number.isFinite(value?.y);
+}
+
+function walls(value) {
+  return Array.isArray(value) && value.every(line => Array.isArray(line) && line.length >= 2 && line.every(point));
+}
+
 async function mapTextFile(text) {
   const data = parseJson(text);
   const resolution = data?.resolution;
+  // 6.1.2 dereferences the origin and iterates both collections even if the
+  // map contains no doors or lights. Check their shapes before native submit.
   if (!positive(resolution?.pixels_per_grid) || !positive(resolution.map_size?.x) || !positive(resolution.map_size?.y) ||
-      !Array.isArray(data.line_of_sight) || !data.line_of_sight.every(line =>
-        Array.isArray(line) && line.every(p => Number.isFinite(p?.x) && Number.isFinite(p?.y))) ||
-      ["lights", "portals"].some(key => data[key] !== undefined && !Array.isArray(data[key])) ||
+      !point(resolution.map_origin) || !walls(data.line_of_sight) ||
+      (data.objects_line_of_sight !== undefined && !walls(data.objects_line_of_sight)) ||
+      !Array.isArray(data.portals) || !data.portals.every(door => point(door?.position) && Array.isArray(door.bounds) &&
+        door.bounds.length === 2 && door.bounds.every(point) && typeof door.closed === "boolean") ||
+      !Array.isArray(data.lights) || !data.lights.every(light => point(light?.position) && Number.isFinite(light.range) &&
+        Number.isFinite(light.intensity) && typeof light.color === "string" && /^[a-f0-9]{8}$/i.test(light.color)) ||
       typeof data.image !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(data.image)) return null;
   const binary = atob(data.image);
   if (btoa(binary) !== data.image) return null;
@@ -49,7 +62,7 @@ async function mapTextFile(text) {
 
 function allowed() {
   return game.modules.get(ID)?.active && game.user?.isGM && CONFIG.Scene?.documentClass?.canUserCreate?.(game.user) === true &&
-    _clipboardHasCoreFileUploadPermissions();
+    _clipboardHasCoreFileUploadPermissions() && game.user.can?.("FILES_BROWSE") !== false && game.user.can?.("FILES_UPLOAD") !== false;
 }
 
 function warnImport(message) {

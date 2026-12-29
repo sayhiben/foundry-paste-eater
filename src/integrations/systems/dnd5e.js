@@ -37,8 +37,8 @@ function enrichDnd5eText(raw, {awards = false, conditions = false} = {}) {
         : match)
       .replace(/\b(regains?) +(\d{1,2}d\d{1,3}(?: *[+−-] *\d{1,3})?) +hit points\b/gi,
         (_, verb, dice) => verb + " [[/heal " + formula(dice) + "]] hit points");
-    const withAwards = awards ? result.replace(/\b(\d{1,8}) +gp +each\b/gi, "[[/award $1gp each]]") : result;
-    return conditions ? withAwards.replace(/\b(prone|grappled|restrained|frightened|poisoned|stunned)\b/gi,
+    const withAwards = awards ? result.replace(/(?<![\d.,+-])\b([1-9]\d{0,7}) *gp +each\b/gi, "[[/award $1gp each]]") : result;
+    return conditions ? withAwards.replace(/\b(prone(?!\s+to\b)|grappled|restrained|frightened|poisoned|stunned)\b/gi,
       name => "&Reference[" + name.toLowerCase() + "]") : withAwards;
   });
 }
@@ -49,13 +49,13 @@ function readScores(body) {
   if (header) {
     let rest = body.slice(header.index + header[0].length);
     for (const key of abilities) {
-      const next = /^\s+(\d{1,2})\b(?: *\( *[+−-]?\d+ *\))?/.exec(rest);
+      const next = /^\s+(\d{1,2})\b(?![.,]\d)(?: *\( *[+−-]?\d+ *\))?/.exec(rest);
       if (!next) return;
       scores.set(key, +next[1]);
       rest = rest.slice(next[0].length);
     }
   } else {
-    for (const [, label, score] of body.matchAll(/\b(str|dex|con|int|wis|cha):?[ \t]+(\d{1,2})\b/gi)) {
+    for (const [, label, score] of body.matchAll(/\b(str|dex|con|int|wis|cha):?[ \t]+(\d{1,2})\b(?![.,]\d)/gi)) {
       const key = label.toLowerCase();
       if (scores.has(key)) return;
       scores.set(key, +score);
@@ -84,13 +84,13 @@ function parseDnd5eStatblockToNpc(raw) {
   const [name, ...lines] = raw.trim().split(/\r\n?|\n/).map(s => s.trim()).filter(Boolean);
   if (!name || name.length > 100 || /^(?:Armor Class|AC|HP|Hit Points|Speed)\b/i.test(name)) return null;
   const body = lines.join("\n");
-  const ac = [...body.matchAll(/^(?:Armor Class|AC):?[ \t]+(\d{1,2})\b/gim)];
-  const hp = [...body.matchAll(/^(?:Hit Points|HP):?[ \t]+(\d{1,5})\b/gim)];
-  const speed = [...body.matchAll(/^Speed:?[ \t]+(\d{1,4})\b([^\n]*)/gim)];
+  const ac = [...body.matchAll(/^(?:Armor Class|AC):?[ \t]+(\d{1,2})\b(?![.,]\d)/gim)];
+  const hp = [...body.matchAll(/^(?:Hit Points|HP):?[ \t]+(\d{1,5})\b(?![.,]\d)/gim)];
+  const speed = [...body.matchAll(/^Speed:?[ \t]+(\d{1,4})\b(?![.,]\d)([^\n]*)/gim)];
   const scores = readScores(body);
   if (!scores || ac.length !== 1 || hp.length !== 1 || speed.length !== 1 || +hp[0][1] < 1) return null;
   const speeds = {walk: speed[0][1]};
-  for (const [, mode, n] of speed[0][2].matchAll(/\b(fly|climb|swim|burrow) +(\d{1,4})\b/gi)) speeds[mode.toLowerCase()] = n;
+  for (const [, mode, n] of speed[0][2].matchAll(/\b(fly|climb|swim|burrow) +(\d{1,4})\b(?![.,]\d)/gi)) speeds[mode.toLowerCase()] = n;
   const bonuses = label => (lines.find(s => label.test(s)) ?? "").replace(label, "").split(",").map(s => s.trim()).filter(Boolean);
   const traits = {};
   for (const [prefix, key] of [["Resistances", "dr"], ["Immunities", "di"], ["Vulnerabilities", "dv"]]) {

@@ -360,7 +360,7 @@ const CLIPBOARD_IMAGE_SETTINGS_SCHEMA = Object.freeze([
   {
     key: "host-policy", name: "Trusted upload service",
     hint: "Optional host policy in JSON. The default is advisory. Required mode needs a same-origin approval service and never retries through native storage.",
-    scope: "world", config: true, type: String,
+    scope: "world", config: true, type: String, refreshTargets: ["chat"],
   },
   {
     key: "attachment-limits",

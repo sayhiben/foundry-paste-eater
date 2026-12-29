@@ -94,6 +94,10 @@ function extractTmfxParams(raw) {
 }
 
 const editors = "input, textarea, select, [contenteditable], .ProseMirror, prose-mirror, .editor-content, .code-mirror, code-mirror, .cm-editor, .macro-command, #chat";
+function editingText(placeable) {
+  return typeof placeable._onkeydown === "function" && typeof placeable._pendingText === "string";
+}
+
 function targetLayer() {
   const layer = canvas.activeLayer;
   const tool = game.activeTool || ui.controls?.tool?.name;
@@ -119,15 +123,17 @@ const tokenMagic = {
   resolveActions({filters, selection, name, scene, level, activeElement}) {
     if (!filters || !selection?.length) return [];
     const user = game.user;
+    const layer = canvas.activeLayer;
     const api = globalThis.TokenMagic;
     const targets = selection.map(placeable => ({placeable, doc: placeable.document, id: placeable.document?.id}));
     const current = () => {
       if (!game.modules.get("tokenmagic")?.active || api !== globalThis.TokenMagic || !this.isAvailable() ||
           user !== game.user || activeElement !== document.activeElement || scene !== canvas.scene ||
-          level !== canvas.level || name !== targetLayer() || !eligible(name)) return false;
+          level !== canvas.level || layer !== canvas.activeLayer || name !== targetLayer() || !eligible(name)) return false;
       const live = Array.from(canvas.activeLayer.controlled || []);
       return live.length === targets.length && targets.every(({placeable, doc, id}) =>
-        id && live.includes(placeable) && !placeable.destroyed && placeable.document === doc && doc.id === id &&
+        id && live.includes(placeable) && placeable.controlled !== false && !placeable.destroyed && !editingText(placeable) &&
+        placeable.document === doc && doc.id === id &&
         doc.documentName === name && !doc.locked && doc.isOwner && doc.canUserModify?.(user, "update") === true &&
         (!doc.parent || doc.parent === scene) && (!scene.getEmbeddedDocument || scene.getEmbeddedDocument(name, id) === doc) &&
         (!level || doc.includedInLevel?.(level.id) !== false));
@@ -159,7 +165,7 @@ function tokenMagicPaste(event) {
   const name = targetLayer();
   if (!name || !eligible(name)) return;
   const selection = Array.from(canvas.activeLayer.controlled || []);
-  if (!selection.length || selection.some(p => typeof p._onkeydown === "function" && typeof p._pendingText === "string")) return;
+  if (!selection.length || selection.some(editingText)) return;
   const text = _clipboardReadDataTransferText(transfer, "text/plain") || _clipboardReadDataTransferText(transfer, "application/json");
   const filters = extractTmfxParams(text);
   if (!filters || !require("../../storage/budgets").allowTransfer(transfer)) return;

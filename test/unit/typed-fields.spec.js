@@ -152,7 +152,15 @@ describe("Exact card, table and setting receivers", () => {
     stale.querySelector("button:last-child").click();
     expect(create).toHaveBeenCalledOnce();
     await flush();
-    open().querySelector("button").click();
+    const oversized = open();
+    const text = oversized.querySelector("textarea");
+    expect(text.hasAttribute("maxlength")).toBe(false);
+    text.value = "Fog\n" + "\n".repeat(65532) + "Rain";
+    text.dispatchEvent(new Event("input", {bubbles: true}));
+    expect(oversized.querySelector("pre").textContent).toContain("65,536");
+    expect(oversized.querySelector("button:last-child").disabled).toBe(true);
+    oversized.querySelector("button").click();
+    expect(create).toHaveBeenCalledOnce();
   });
 
   it("handles quoted CSV and TSV while declining bad rows, commands and markup as a unit", () => {
@@ -192,6 +200,13 @@ describe("Exact card, table and setting receivers", () => {
     CONST.FILE_CATEGORIES = {FONT: {woff2: "font/woff2"}};
     CONST.UPLOADABLE_FILE_EXTENSIONS = {woff2: "font/woff2"};
     const data = Uint8Array.of(119,79,70,50,0,0,0,0,0,0,0,20,0,0,0,0,0,0,0,32);
+    const mislabeled = new File([data], "demo.woff2", {type: "image/png"});
+    await env.api._clipboardOnPaste({target: field, clipboardData: createDataTransfer({files: [mislabeled]}),
+      preventDefault: vi.fn(), stopPropagation: vi.fn()});
+    expect(load).not.toHaveBeenCalled();
+    expect(env.MockFilePicker.browse).not.toHaveBeenCalled();
+    expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+    expect(field.value).toBe("");
     const file = new File([data], "demo.woff2", {type: "font/woff2"});
     await env.api._clipboardOnPaste({target: field, clipboardData: createDataTransfer({files: [file]}),
       preventDefault: vi.fn(), stopPropagation: vi.fn()});
@@ -211,6 +226,15 @@ describe("Exact card, table and setting receivers", () => {
     const image = new File(["img"], "map.png", {type: "image/png"});
     const event = {target: field, clipboardData: createDataTransfer({files: [image]}), preventDefault: vi.fn(), stopPropagation: vi.fn()};
     expect(uiFields.settingTarget(field)?.owner).toBe(owner);
+    field.disabled = true;
+    await env.api._clipboardOnPaste(event);
+    field.disabled = false;
+    field.focus();
+    await env.api._clipboardOnPaste({...event, clipboardData: createDataTransfer({
+      files: [image], items: [{kind: "file"}, {kind: "file"}],
+    })});
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
     await env.api._clipboardOnPaste(event);
     expect(event.preventDefault).toHaveBeenCalledOnce();
     expect(field.value).toContain("pasted_images");

@@ -4,7 +4,7 @@ const {_clipboardEscapeHtml} = require("../text");
 // Each non-blank record becomes one literal result. Never interpret scraped
 // weights, commands, enrichment syntax, document links or a roll formula.
 function parseResults(source, format, column, start) {
-  if (!source?.trim() || source.length > 65536 || !Number.isSafeInteger(start) || start < 1 ||
+  if (typeof source !== "string" || source.length > 65536 || !source.trim() || !Number.isSafeInteger(start) || start < 1 ||
       !Number.isInteger(column) || column < 1 || column > 64 || !["lines", "csv", "tsv"].includes(format)) return null;
   const sep = {csv: ",", tsv: "\t"}[format];
   const results = [];
@@ -85,7 +85,7 @@ function reviewResults(app, table, button) {
   dialog.innerHTML = '<h2>Paste new text results</h2><p>Use column 1 for lines. CSV and TSV allow quoted line breaks. Remove headers first. Empty entries are skipped. Save other table edits before continuing.</p>' +
     '<label>Format <select><option value="lines">Lines</option><option value="csv">CSV</option><option value="tsv">TSV</option></select></label> ' +
     '<label>Text column <input type="number" min="1" max="64" value="1"></label>' +
-    '<textarea rows="7" maxlength="65536" aria-label="Results" autofocus></textarea><pre></pre>' +
+    '<textarea rows="7" aria-label="Results" autofocus></textarea><pre></pre>' +
     '<button type="button">Cancel</button><button type="button" disabled>Append results</button>';
   const [cancel, submit] = dialog.querySelectorAll("button");
   const preview = dialog.querySelector("pre");
@@ -94,9 +94,15 @@ function reviewResults(app, table, button) {
   const start = table.results.contents.reduce((n, result) => Math.max(n, result.range[1] + 1), 1);
   let batch;
   dialog.oninput = () => {
-    batch = parseResults(dialog.querySelector("textarea").value, dialog.querySelector("select").value,
+    // A native maxlength would silently truncate the final pasted record.
+    const text = dialog.querySelector("textarea").value;
+    batch = parseResults(text, dialog.querySelector("select").value,
       dialog.querySelector("input").valueAsNumber, start);
     submit.disabled = !batch;
+    if (text.length > 65536) {
+      preview.textContent = "Paste at most 65,536 characters. No results were added.";
+      return;
+    }
     preview.textContent = batch ? batch.results.length + " new results. " + batch.blanks + " blank entries skipped.\n" +
       "Formula stays " + table.formula + ". Review its range before rolling.\n" +
       batch.results.map(r => r.range[0] + ". " + r.name).join("\n")

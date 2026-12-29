@@ -1,7 +1,7 @@
 import {createRequire} from "node:module";
-import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {afterEach, beforeEach, describe, expect, it, onTestFinished, vi} from "vitest";
 import {loadRuntime} from "./runtime-env.js";
-import {flush} from "./spec-helpers.js";
+import {flush, withMockImage} from "./spec-helpers.js";
 
 const require = createRequire(import.meta.url);
 const route = {source: "vault", bucket: "qa", prefix: "media"};
@@ -125,6 +125,60 @@ describe("Required host policy and explicit handouts", () => {
     expect(native).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["Tile", "tile", "canvas"], ["Token", "token", "canvas"], ["Actor art", "token", "document-art"],
+    ["chat image", "chat", "chat"], ["chat PDF", "chat", "pdf"], ["chat audio", "chat", "audio"],
+    ["editor PDF", "editor", "pdf"], ["editor audio", "editor", "audio"],
+    ["adapter art", "adapter", "document-art", "slideshows"],
+    ["adapter audio", "adapter", "audio", "sequencer-audio"],
+    ["flat adapter", "adapter", null, "slideshows"],
+  ])("keeps the %s upload folder independent of the vault policy field", async (target, field, context, subfolder = "") => {
+    vi.useFakeTimers({toFake: ["Date"]});
+    vi.setSystemTime(new Date(2026, 3, 15));
+    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(withMockImage());
+    env.settingsValues.set("foundry-paste-eater.upload-path-organization", context ? "context-user-month" : "flat");
+    policy({...config, routes: [{...route, field}]});
+    const picture = new File(["x"], "banner.png", {type: "image/png"});
+    const pdf = new File(["x"], "notes.pdf", {type: "application/pdf"});
+    const audio = new File(["x"], "clip.wav", {type: "audio/wav"});
+    transfers.startUploads();
+    try {
+      if (field === "tile" || field === "token") {
+        if (field === "token") {
+          const actor = env.createActor({id: "selected"});
+          canvas.activeLayer = canvas.tokens;
+          canvas.tokens.controlled = [env.createControlledPlaceable("Token", {actor, actorId: actor.id, actorLink: true})];
+          canvas.scene.tokens.contents = [canvas.tokens.controlled[0].document];
+          env.settingsValues.set("foundry-paste-eater.selected-token-paste-mode", target === "Token" ? "scene-only" : "actor-art");
+          env.settingsValues.set("foundry-paste-eater.paste-rules", '{"Token.image":"full"}');
+        } else canvas.activeLayer = canvas.tiles;
+        await env.api._clipboardHandleImageBlob(picture, {contextOptions: {fallbackToCenter: true}});
+      } else if (target === "chat image") await env.api._clipboardHandleChatImageBlob(picture);
+      else if (target === "chat PDF") await env.api._clipboardResolvePdfResource({blob: pdf}, {chat: true, preview: false});
+      else if (target === "chat audio") await env.api._clipboardResolveAudioResource({blob: audio}, {chat: true});
+      else {
+        const {uploadDocumentFile} = require("../../src/paste/document-files");
+        const item = context === "pdf" ? {kind: "pdf", blob: pdf} :
+          context === "audio" ? {kind: "audio", blob: audio} : {kind: "image", blob: picture};
+        await uploadDocumentFile(item, () => true, field, subfolder);
+      }
+      const folder = context ? ["media", context, game.user.id, "2026-04", subfolder].filter(Boolean).join("/") : "media";
+      expect(requests.map(r => r.url.split("/").pop())).toEqual(["quote", "upload"]);
+      expect(requests[0].info).toMatchObject({field, proposed: {target: folder}});
+      expect(requests[1].info).toMatchObject({field, approved: {target: folder}});
+      expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+    } finally {
+      transfers.finishUploads(true);
+    }
+  });
+
+  it("declines invalid adapter subfolders before asking the service to reserve them", async () => {
+    env.settingsValues.set("foundry-paste-eater.upload-path-organization", "context-user-month");
+    await expect(service.authorize(file(), {field: "adapter", subfolder: "../other"}, {})).rejects.toThrow(/subfolder/);
+    expect(requests).toEqual([]);
+  });
+
   it("rejects binary, active content, formulas and renamed archives before storage", async () => {
     for (const [content, name] of [["PKdata", "map.txt"], ["<script>", "table.txt"], ["=cmd,3", "cost.csv"],
       ["bad", "bad.rtf"], [new Uint8Array([255, 254]), "notes.txt"]]) {
@@ -136,6 +190,31 @@ describe("Required host policy and explicit handouts", () => {
     expect((await downloads.validate(new File(["a,b"], "people.csv"))).type).toBe("text/csv");
     expect((await downloads.validate(new File(["a\tb"], "people.tsv"))).type).toBe("text/tab-separated-values");
     expect(requests).toEqual([]);
+  });
+
+  it("updates existing chat controls when handouts change without removing Journal actions", () => {
+    form.id = "chat-form";
+    form.innerHTML = '<textarea id="chat-message"></textarea>';
+    const journal = document.createElement("button");
+    journal.className = "pe-download";
+    document.body.append(journal);
+    const sync = () => env.api._clipboardAttachChatUploadButton(form);
+    policy({});
+    sync();
+    expect(form.querySelector(".pe-download")).toBeNull();
+    policy(config);
+    sync();
+    sync();
+    expect(form.querySelectorAll(".pe-download")).toHaveLength(1);
+    policy({});
+    sync();
+    expect(form.querySelector(".pe-download")).toBeNull();
+    policy(config);
+    sync();
+    env.settingsValues.set("foundry-paste-eater.enable-chat-upload-button", false);
+    sync();
+    expect(form.querySelector(".pe-download")).toBeNull();
+    expect(journal.isConnected).toBe(true);
   });
 
   it("authorizes one separate chat download, escaping the name and preserving the draft on cancel", async () => {

@@ -224,7 +224,8 @@ async function _clipboardPasteBlob(blob, targetFolder, {contextOptions = {}, con
   const sharedPortrait = field === "token" && mediaKind === "image" &&
     (creationChoice?.createBackingActor || resolvedReplacementBehavior.mode === CLIPBOARD_IMAGE_SELECTED_TOKEN_PASTE_MODE_ACTOR_ART);
   const normalizedBlob = await require("../storage/upload-policy").prepareUpload(
-    await _clipboardNormalizeCanvasBlob(blob), destination, {field, original, also: sharedPortrait ? "portrait" : null});
+    await _clipboardNormalizeCanvasBlob(blob), destination,
+    {field, original, also: sharedPortrait ? "portrait" : null, uploadContext: resolvedReplacementBehavior.uploadContext});
   const preferredDimensions = await _clipboardGetPreferredMediaDimensions(normalizedBlob);
   checkDecision();
   require("../storage/budgets").checkOutput(normalizedBlob);

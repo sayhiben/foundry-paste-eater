@@ -42,16 +42,23 @@ function available() {
   return module?.active && (globalThis.MassEdit || module.api);
 }
 
+// An actorless Token can display Foundry's placeholder while its stored
+// texture contains the uploaded path. Undo must compare and restore the
+// persisted value, including a newer edit hidden by that placeholder.
+function texturePath(doc) {
+  return (doc._source?.texture ?? doc.texture)?.src;
+}
+
 function capture(tiles, tokens) {
   const unique = new Map();
   for (const placeable of [...tiles, ...tokens]) {
     const doc = placeable.document;
     const type = doc?.documentName;
     if (!types.includes(type)) continue;
-    if (!doc.id || placeable.destroyed || placeable.controlled === false || typeof doc.texture?.src !== "string") return [];
+    if (!doc.id || placeable.destroyed || placeable.controlled === false || typeof texturePath(doc) !== "string") return [];
     const key = type + "." + doc.id;
     if (unique.has(key) && unique.get(key).doc !== doc) return [];
-    unique.set(key, {type, doc, id: doc.id, before: doc.texture.src});
+    unique.set(key, {type, doc, id: doc.id, before: texturePath(doc)});
   }
   return Array.from(unique.values());
 }
@@ -82,10 +89,10 @@ async function offerUndo(plan, changed, path) {
   if (undo !== true) return;
   let restored = 0;
   for (const type of types) {
-    const writable = changed.filter(row => row.type === type && row.doc.texture.src === path && editable(row, plan));
+    const writable = changed.filter(row => row.type === type && texturePath(row.doc) === path && editable(row, plan));
     if (!writable.length) continue;
     await scene.updateEmbeddedDocuments(type, writable.map(row => ({_id: row.id, "texture.src": row.before})), {isUndo: true});
-    restored += writable.filter(row => row.doc.texture.src === row.before).length;
+    restored += writable.filter(row => texturePath(row.doc) === row.before).length;
   }
   if (restored !== count) ui.notifications.warn("Restored " + restored + " of " + count + " textures. Check changed targets and permissions.");
   else ui.notifications.info("Restored " + restored + " textures.");
@@ -109,7 +116,7 @@ const massEdit = {
       if (available() !== api || _clipboardHasCopiedObjects() || objects?.length || objects?.size) return false;
       const live = capture(_clipboardGetControlledPlaceables(canvas.tiles), _clipboardGetControlledPlaceables(canvas.tokens));
       return live.length === rows.length && rows.every(row => editable(row, plan) && live.some(entry => entry.doc === row.doc) &&
-        row.doc.texture.src === (row.after ?? row.before));
+        texturePath(row.doc) === (row.after ?? row.before));
     };
     if (!isCurrent()) return [];
     const counts = types.map(type => {
@@ -129,7 +136,7 @@ const massEdit = {
             if (!c.isCurrent()) break;
             await scene.updateEmbeddedDocuments(type, group.map(row => ({_id: row.id, "texture.src": path})));
             for (const row of group) {
-              if (row.doc.texture.src !== path) continue;
+              if (texturePath(row.doc) !== path) continue;
               row.after = path;
               changed.push(row);
             }

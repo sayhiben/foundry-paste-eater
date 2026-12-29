@@ -94,6 +94,7 @@ describe("JO03 JO04 JO05 JO09 ED01 ED04 • Monk's Enhanced Journal", () => {
     expect(owner()).toBeNull();
     app.document = page;
     for (const [obj, key, bad] of [[page, "isOwner", false], [page, "compendium", {locked: true}],
+      [page.parent, "compendium", {locked: true}], [page.parent, "collection", new Map()],
       [sheet, "isEditable", false], [app, "subsheetElement", document.createElement("div")],
       [app.tabs, "active", () => ({entity: page.parent})], [page.parent.pages, "get", () => ({...page})]]) {
       const before = obj[key];

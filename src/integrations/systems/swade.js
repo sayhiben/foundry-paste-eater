@@ -1,4 +1,5 @@
 const {canCreate} = require("./receivers");
+const {createActor} = require("./import-targets");
 const {offer} = require("./structured");
 const {_clipboardEscapeHtml} = require("../../text");
 
@@ -49,8 +50,8 @@ function parseSwadeNpcFallback(raw) {
       groups.set(match[1], match[2].trim().replace(/[,;|]$/, ""));
     }
   }
-  const pace = /^(\d{1,3})\b/.exec(groups.get("Pace"));
-  const parry = /^(\d{1,3})\b/.exec(groups.get("Parry"));
+  const pace = /^(\d{1,3})[.;]?$/.exec(groups.get("Pace"));
+  const parry = /^(\d{1,3})[.;]?$/.exec(groups.get("Parry"));
   const tough = /^(\d{1,3})\b(?:[ \t]*\((\d{1,3})\))?[.;]?$/.exec(groups.get("Toughness"));
   if (!pace || !parry || !tough || +tough[2] > +tough[1]) return null;
   const list = key => (groups.get(key) ?? "").split(/[,;]/).map(s => s.trim()).filter(Boolean);
@@ -161,7 +162,7 @@ const swade = {
       async apply(npc, _ctx, current) {
         if (button) return stage(button, npc.text, current, root => { opened = root; });
         if (!current()) return false;
-        const actor = await Actor.create(npcSource(npc, view.folder));
+        const actor = await createActor(npcSource(npc, view.folder), view, current);
         return actor ? [actor] : false;
       },
     });

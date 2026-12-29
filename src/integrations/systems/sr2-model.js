@@ -29,14 +29,19 @@ function skill(baseSkill, rating, concentration = "", specialization = "", fixed
 function addSkills(items, s) {
   if (!object(s) || !isRating(s.rating) || !validName(entryName(s))) return false;
   const selected = s.selectedConcentrations ?? [];
-  if (!Array.isArray(selected) || selected.length > 50) return false;
+  if (!Array.isArray(selected) || selected.length > 50 ||
+      (s.requiresConcentration != null && typeof s.requiresConcentration !== "boolean")) return false;
   if (!selected.length) items.push(skill(entryName(s), s.rating));
   for (const c of selected) {
     const name = typeof c === "string" ? c : entryName(c) ?? c?.concentration;
     if (!validName(name)) return false;
     const specs = c.selectedSpecializations ?? [];
     if (!Array.isArray(specs) || specs.length > 50) return false;
-    if (!specs.length) items.push(skill(entryName(s), s.rating, name, c.specialization ?? c.selectedSpecialization));
+    if (!specs.length) {
+      const specialization = c.specialization ?? c.selectedSpecialization;
+      if (specialization != null && specialization !== "" && !validName(specialization)) return false;
+      items.push(skill(entryName(s), s.rating, name, specialization));
+    }
     for (const spec of specs) {
       const sub = typeof spec === "string" ? spec : entryName(spec) ?? spec?.specialization;
       if (!validName(sub)) return false;
@@ -59,13 +64,18 @@ const fields = {
   spell: ["force", "drain", "range"], program: ["rating"], adeptpower: ["currentLevel", "cost"],
 };
 function equipment(entry, type) {
-  if (!object(entry) || !validName(entryName(entry))) return null;
+  if (!object(entry) || !validName(entryName(entry)) || (entry.Type != null && typeof entry.Type !== "string")) return null;
   if (type === "gear") type = gearType(entry);
   const system = {};
   for (const key of fields[type]) {
     const aliases = {bioIndex: entry["Bio Index"], force: entry.Rating, currentLevel: entry.Level};
     const raw = entry[key] ?? entry[key[0].toUpperCase() + key.slice(1)] ?? aliases[key];
     if (raw == null || raw === "") continue;
+    // NullSheen uses a dash for clothing without armor and weapons without reach.
+    if (raw === "-" && ["impact", "ballistic", "reach"].includes(key)) {
+      system[key] = 0;
+      continue;
+    }
     if (["drain", "range", "damage", "mode"].includes(key)) {
       if (!validName(raw)) return null;
       system[key] = raw;
@@ -116,12 +126,25 @@ function parseNullSheen(input) {
     if (!Array.isArray(x[key]) || x[key].length > 100) return null;
     for (const entry of x[key]) {
       if (!object(entry) || !validName(entryName(entry))) return null;
-      extras.push(key + " • " + entryName(entry));
+      const name = entryName(entry).trim();
+      // Do not spread source Actor fields. A contact can be linked to the
+      // new runner. Vehicles, drones and decks start as named records.
+      const type = {contacts: "contact", vehicles: "vehicle", drones: "vehicle", decks: "cyberdeck"}[key];
+      const system = type === "contact" ? {details: {}} : {model: name};
+      if (type === "contact") {
+        const concept = entry.Archtype ?? entry.Archetype ?? "Contact";
+        const level = entry.Level ?? 1;
+        if (!validName(concept) || !["string", "number"].includes(typeof level) || !/^[1-3]$/.test(level)) return null;
+        system.details = {concept, contactLevel: +level};
+      }
+      if (key === "drones") system.vehicleType = "drone";
+      extras.push({key, name, type, system});
     }
   }
   if (!items.every(Boolean)) return null;
   const system = {attributes, magic};
-  if (["human", "elf", "dwarf", "troll", "ork"].includes(x.race?.toLowerCase?.())) system.details = {metatype: x.race.toLowerCase()};
+  if (x.race != null && !validName(x.race)) return null;
+  if (["human", "elf", "dwarf", "troll", "ork"].includes(x.race?.toLowerCase())) system.details = {metatype: x.race.toLowerCase()};
   return {name: x.street_name.trim(), system, items, extras};
 }
 

@@ -180,7 +180,7 @@ function _clipboardSyncChatUploadButton(root) {
   const mountRoot = chatControls || form || root;
   const existingButtons = Array.from(mountRoot?.querySelectorAll?.(`[data-action="${CLIPBOARD_IMAGE_CHAT_UPLOAD_ACTION}"]`) || []);
   if (!_clipboardCanUseChatUploadButton()) {
-    for (const button of ownerDocument.querySelectorAll(`[data-action="${CLIPBOARD_IMAGE_CHAT_UPLOAD_ACTION}"], .foundry-paste-eater-attach, .pe-download`)) {
+    for (const button of ownerDocument.querySelectorAll(`[data-action="${CLIPBOARD_IMAGE_CHAT_UPLOAD_ACTION}"], .foundry-paste-eater-attach, .pe-chat-download`)) {
       button.remove();
     }
     const temporaryContainers = Array.from(ownerDocument.querySelectorAll(".foundry-paste-eater-chat-buttons"));
@@ -192,7 +192,10 @@ function _clipboardSyncChatUploadButton(root) {
 
   // Core hides its GM controls in the notification layout. Move our existing
   // buttons with the composer without revealing core's controls or rebinding.
-  if (existingButtons.length && (!chatControls || !existingButtons[0].parentElement.hidden)) return;
+  if (existingButtons.length && (!chatControls || !existingButtons[0].parentElement.hidden)) {
+    require("../paste/downloads").chatDownload(existingButtons[0].parentElement);
+    return;
+  }
 
   let mount = mountRoot;
   if (chatControls) {
@@ -205,7 +208,8 @@ function _clipboardSyncChatUploadButton(root) {
   }
 
   if (existingButtons.length) {
-    mount.append(...existingButtons, ...chatControls.querySelectorAll(".foundry-paste-eater-attach, .pe-download"));
+    mount.append(...existingButtons, ...chatControls.querySelectorAll(".foundry-paste-eater-attach, .pe-chat-download"));
+    require("../paste/downloads").chatDownload(mount);
     return;
   }
 

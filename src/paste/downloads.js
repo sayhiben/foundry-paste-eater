@@ -80,7 +80,7 @@ function addButton(mount, resolve) {
     if (!target?.current()) return ui.notifications.warn("Choose an empty chat draft or an editable text page first.");
     const input = doc.createElement("input");
     input.type = "file";
-    input.accept = extensions.map(ext => "." + ext).join(",");
+    input.accept = allowed().map(ext => "." + ext).join(",");
     input.onchange = () => {
       const file = input.files?.[0];
       if (file) void _clipboardExecutePasteWorkflow(() => send(file, target), {privateChat: true, respectCopiedObjects: false});
@@ -92,7 +92,13 @@ function addButton(mount, resolve) {
 }
 
 function chatDownload(mount) {
-  return addButton(mount, element => {
+  const existing = mount.querySelector(".pe-chat-download");
+  if (!allowed().length) {
+    existing?.remove();
+    return;
+  }
+  if (existing) return existing;
+  const button = addButton(mount, element => {
     const chat = require("./chat-audience");
     const audience = chat._clipboardGetChatAudience();
     const readers = chat._clipboardGetChatJournalReaders(audience);
@@ -106,6 +112,8 @@ function chatDownload(mount) {
         content: '<a download href="' + escapeHtml(path) + '">Download ' + escapeHtml(name) + "</a>",
       }, audience)};
   });
+  button.classList.add("pe-chat-download");
+  return button;
 }
 
 function journalDownload(view) {

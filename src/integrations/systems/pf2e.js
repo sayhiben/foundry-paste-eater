@@ -48,15 +48,15 @@ function literal(value) {
 }
 
 function validRule(rule, item) {
-  const registry = game.pf2e.RuleElements;
-  const Rule = registry.builtin?.[rule.key];
-  if (!Rule || registry.all[rule.key] !== Rule || !supported.has(rule.key) ||
+  const registry = game.pf2e?.RuleElements;
+  const Rule = registry?.builtin?.[rule.key];
+  if (!Rule?.schema?.fields || registry.all?.[rule.key] !== Rule || !supported.has(rule.key) ||
       Object.entries(rule).some(([name, value]) => !Object.hasOwn(Rule.schema.fields, name) || !literal(value))) return false;
   if (item.parent && !Rule.validActorTypes?.includes(item.parent.type)) return false;
   if (Object.hasOwn(rule, "value") && !Number.isSafeInteger(rule.value)) return false;
   if (rule.key === "FlatModifier" && (!Number.isSafeInteger(rule.value) || rule.type === "ability" ||
       !Array.isArray(rule.selector) || !rule.selector.length || !rule.selector.every(s => /^[a-z][a-z0-9-]*$/.test(s)) ||
-      rule.removeAfterRoll || (rule.damageType && !Object.hasOwn(CONFIG.PF2E.damageTypes, rule.damageType)))) return false;
+      rule.removeAfterRoll || (rule.damageType && !Object.hasOwn(CONFIG.PF2E?.damageTypes ?? {}, rule.damageType)))) return false;
   try {
     const clean = Rule.schema.clean(structuredClone(rule), {migrate: false});
     // Reject implicit coercion or discarded fields. Missing defaults are OK.
@@ -71,11 +71,16 @@ function validRule(rule, item) {
 
 function writable(item) {
   if (game.system.id !== "pf2e" || !/^8\.7\./.test(game.system.version) || item?.documentName !== "Item" ||
-      !game.pf2e?.RuleElements?.all || !canEdit(item) || !game.user.hasRole(game.settings.get("pf2e", "minimumRulesUI"))) return false;
+      !game.pf2e?.RuleElements?.all || !canEdit(item) || typeof item.toObject !== "function" ||
+      typeof item.update !== "function" || !game.user.hasRole?.(game.settings.get("pf2e", "minimumRulesUI"))) return false;
   if (item.parent) {
     const actor = item.parent;
-    return actor.documentName === "Actor" && actor.items.get(item.id) === item &&
-      (actor.isToken ? actor.token?.actor === actor : game.actors.get(actor.id) === actor);
+    if (actor.documentName !== "Actor" || actor.items?.get?.(item.id) !== item) return false;
+    if (!actor.isToken) return game.actors.get(actor.id) === actor;
+    // A deleted token can leave an editable synthetic Actor sheet open.
+    const token = actor.token;
+    const scene = token?.parent;
+    return token?.actor === actor && !!scene && game.scenes?.get(scene.id) === scene && scene.tokens?.get(token.id) === token;
   }
   const collection = item.pack ? game.packs.get(item.pack) : game.items;
   return collection?.get(item.id) === item && !collection.locked;

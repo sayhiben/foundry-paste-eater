@@ -43,6 +43,21 @@ describe("URL03 URL04 source metadata", () => {
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
+  it("keeps dimensions and alt text within their own Open Graph media group", () => {
+    const first = '<title>Harbor</title><meta property="og:image" content="/one.jpg">' +
+      '<meta property="og:image:width" content="420">';
+    const height = '<meta property="og:image:height" content="320">';
+    for (const separator of ['<meta property="og:video" content="/poster.mp4">', '<meta property="og:image" content="">']) {
+      expect(parse(first + separator + height, link).thumbnail).toBeNull();
+    }
+    const secure = '<meta property="og:image:secure_url" content="/preview.jpg">' +
+      '<meta property="og:image:width" content="999"><meta property="og:image:alt" content="Pier">';
+    expect(parse(first + secure + height, link).thumbnail).toEqual({
+      url: "https://gazette.example/preview.jpg", width: 420, height: 320, type: "", alt: "Pier",
+    });
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
   it("falls back to social metadata, Article JSON-LD or a bounded title, without body text or HTML", () => {
     const article = {"@type": "NewsArticle", headline: "East Pier", publisher: {name: "Beacon"},
       datePublished: "2026-12-20", articleBody: "Do not share", image: {url: "/dawn.jpg", width: 300, height: 180}};
@@ -60,6 +75,10 @@ describe("URL03 URL04 source metadata", () => {
 
   it("rejects access restrictions and oversized structures", () => {
     for (const tag of ['<meta name="robots" content="nosnippet">', '<meta property="article:content_tier" content="locked">',
+      '<meta name="robots" content="index,max-snippet: 0">',
+      '<script type="application/ld+json">{"isAccessibleForFree":false,"@graph":[]}</script>',
+      '<script type="application/ld+json">{"mainEntity":{"hasPart":[{"isAccessibleForFree":"false"}]}}</script>',
+      '<script type="application/ld+json">' + JSON.stringify(Array(129).fill({})) + "</script>",
       '<script type="application/ld+json">{"hasPart":{"isAccessibleForFree":false}}</script>',
       '<script type="application/ld+json">' + " ".repeat(32769) + "</script>"]) {
       expect(parse(tag + html, link)).toBeNull();

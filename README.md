@@ -292,7 +292,7 @@ See [game system imports](docs/system-imports.md) for supported versions, requir
 These features are in development after 1.5.0. Enable the modules you use in **Manage Modules**.
 
 - **Token Magic FX** applies a recognized JSON filter preset to editable selected objects. Code and Macro editors still own their text. Paste Eater never executes a pasted script.
-- **Mass Edit** offers a counted texture batch for multiple editable Tokens and Tiles. Use **Undo batch** to restore the unchanged targets. The native Preset Browser owns preset exports.
+- **Mass Edit** offers a counted texture batch for multiple editable Tokens and Tiles. Use **Undo batch** to restore paths that still match the batch. On an actorless Token, Foundry can display a placeholder even while the stored texture changes. The native Preset Browser owns preset exports.
 - **Universal Battlemap Importer** stages DD2VTT, DF2VTT or UVTT files from canvas paste or board drop. Check every file and the Scene name, then submit in the native importer. One form can represent several levels.
 - **Item Piles** with a compatible system companion can create a pile at the pointer or change a selected container’s state art. Choose an action before any upload.
 - **Monk’s Enhanced Journal** appends ordered slideshow images, updates supported page artwork and inserts an image at the caret in a supported editable page. Confirm which page is active before pasting.

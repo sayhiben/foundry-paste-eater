@@ -25,11 +25,12 @@ function snapshot(fields) {
 // URL. Read dimensions and alt text from that image's group only.
 function thumbnail(groups, page) {
   for (const group of groups) {
-    if (typeof group.url !== "string" || !group.url.trim() || group.url.length > 2048 ||
+    const source = group.secure_url || group.url;
+    if (typeof source !== "string" || !source.trim() || source.length > 2048 ||
         (group.type && !/^image\/(?:webp|jpeg|png|avif)$/i.test(group.type))) continue;
     let url;
     try {
-      url = new URL(group.url, page);
+      url = new URL(source, page);
     } catch {
       continue;
     }
@@ -41,6 +42,23 @@ function thumbnail(groups, page) {
     return {url: url.href, width, height, type: group.type || "", alt: plain(group.alt, 100)};
   }
   return null;
+}
+
+// A graph wrapper or a nested part can restrict an otherwise public
+// headline. Walk only article relationships and bound the entire traversal.
+function restrictedArticle(payload) {
+  const queue = [payload];
+  for (let i = 0; i < queue.length; i++) {
+    const node = queue[i];
+    if (!node || typeof node !== "object") continue;
+    if (/^(?:false|0)$/i.test(String(node.isAccessibleForFree).trim())) return true;
+    const children = Array.isArray(node) ? node : [node["@graph"], node.mainEntity, node.hasPart, node.isPartOf];
+    for (const child of children) {
+      if (child && typeof child === "object") queue.push(child);
+      if (queue.length > 128) return true;
+    }
+  }
+  return false;
 }
 
 function structured(fragment, page, approved) {
@@ -60,12 +78,11 @@ function structured(fragment, page, approved) {
         }
         continue;
       }
+      if (restrictedArticle(payload)) return null;
       const nodes = [payload?.["@graph"] ?? payload].flat();
       if (nodes.length > 64) return null;
       for (const node of nodes) {
         if (!node || typeof node !== "object") continue;
-        const parts = [node, ...[node.hasPart].flat()];
-        if (parts.some(part => /^(?:false|0)$/i.test(String(part?.isAccessibleForFree)))) return null;
         if (![node["@type"]].flat().some(type => ["Article", "NewsArticle", "BlogPosting", "LiveBlogPosting"].includes(type))) continue;
         result.article ??= node;
       }
@@ -91,15 +108,17 @@ function parseArticle(html, link, approved = false) {
   for (const tag of tags) {
     const name = (tag.getAttribute("property") || tag.getAttribute("name") || "").trim().toLowerCase();
     const value = tag.getAttribute("content").trim();
-    if (name === "robots" && /\b(?:none|nosnippet|noarchive)\b/i.test(value)) return null;
+    if (name === "robots" && /\b(?:none|nosnippet|noarchive|max-snippet:\s*0)\b/i.test(value)) return null;
     if (["paywall", "article:content_tier", "article:content-tier"].includes(name) &&
         /^(?:yes|true|1|locked|paid|metered|subscription)$/i.test(value)) return null;
+    const imageRoot = name === "og:image" || name === "og:image:url";
+    if (imageRoot || /^og:(?:video|audio)(?::url)?$/.test(name)) image = null;
     if (!value) continue;
-    if (name === "og:image" || name === "og:image:url") {
+    if (imageRoot) {
       image = {url: value};
       images.push(image);
-    } else if (image && /^og:image:(?:width|height|alt|type)$/.test(name)) {
-      image[name.slice(9)] = value;
+    } else if (image && /^og:image:(?:width|height|alt|type|secure_url)$/.test(name)) {
+      image[name.slice(9)] ??= value;
     } else if (!meta.has(name)) meta.set(name, value);
   }
   const data = structured(fragment, page, approved);

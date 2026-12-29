@@ -31,7 +31,7 @@ describe("Call of Cthulhu 7e native Actor Importer", () => {
       const root = document.body.appendChild(document.createElement("form"));
       root.id = "actor-importer-dialog";
       root.innerHTML = '<select name="coc-entity-type"><option value="npc">NPC</option>' +
-        '<option value="dholehouse">Dhole</option></select><textarea name="coc-pasted-character-data"></textarea>';
+        '<option value="creature">Creature</option><option value="dholehouse">Dhole</option></select><textarea name="coc-pasted-character-data"></textarea>';
       form = {id: root.id, element: root, rendered: true};
       foundry.applications.instances.set(root.id, form);
       root.querySelector("textarea").focus();
@@ -90,6 +90,22 @@ describe("Call of Cthulhu 7e native Actor Importer", () => {
     expect((await paste(block)).preventDefault).not.toHaveBeenCalled();
     expect(documentClass.create).not.toHaveBeenCalled();
     expect(game.journal.contents).toHaveLength(0);
+  });
+  it("waits for the same fresh importer to switch to Creature before staging text", async () => {
+    foundry.applications.api.DialogV2.wait.mockImplementationOnce(({buttons}) =>
+      buttons.find(button => button.action === "coc7:creature").callback());
+    afterRender = root => root.querySelector("select").addEventListener("change", () => {
+      const next = document.createElement("textarea");
+      next.name = "coc-pasted-character-data";
+      root.querySelector("textarea").replaceWith(next);
+      next.focus();
+      env.onceHandlers.renderCoC7ActorImporterDialog(form, root, {}, {isFirstRender: false});
+    });
+    await paste(block);
+    expect(open).toHaveBeenCalledOnce();
+    expect(form.element.querySelector("select").value).toBe("creature");
+    expect(form.element.querySelector("textarea").value).toBe(block);
+    expect(documentClass.create).not.toHaveBeenCalled();
   });
 
   it("leaves unsupported languages, role loss, invalid files, bypass and cancellation alone", async () => {

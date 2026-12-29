@@ -1,8 +1,7 @@
 const {fileChoice} = require("./file-choice");
 const {_clipboardGetMediaKind} = require("../media");
 const {_clipboardCanUseCanvasMedia} = require("../settings");
-const {CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_CONTEXT_USER_MONTH} = require("../constants");
-const {_clipboardHasCoreFileUploadPermissions, _clipboardGetUploadDestination, _clipboardGetUploadPathOrganizationSetting,
+const {_clipboardHasCoreFileUploadPermissions, _clipboardGetUploadDestination,
   _clipboardCreateFolderIfMissing, _clipboardUploadBlob, _clipboardUploadAudioBlob, _clipboardUploadPdfBlob} = require("../storage");
 const {validUploadRoute} = require("../storage/gesture-uploads");
 const {verifyLocalFile} = require("../storage/media-response");
@@ -25,13 +24,8 @@ async function uploadDocumentFile({blob, kind, original = blob}, current, field 
   if (!validUploadRoute(route)) return null;
   const access = options?.access;
   const uploadContext = ["image", "video"].includes(kind) ? "document-art" : kind;
-  const resolve = () => {
-    const folder = _clipboardGetUploadDestination({uploadContext});
-    if (route && _clipboardGetUploadPathOrganizationSetting() === CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_CONTEXT_USER_MONTH) {
-      folder.target += "/" + route;
-    }
-    return folder;
-  };
+  const location = {uploadContext, subfolder: route};
+  const resolve = () => _clipboardGetUploadDestination(location);
   const destination = resolve();
   const valid = () => {
     access?.checkAccess();
@@ -48,7 +42,7 @@ async function uploadDocumentFile({blob, kind, original = blob}, current, field 
     if (!file || !valid()) return null;
   }
   const also = options?.frame === "portrait" ? "adapter" : ["pdf", "audio"].includes(kind) ? kind : null;
-  file = await require("../storage/upload-policy").prepareUpload(file, destination, {field, original, also, ...access});
+  file = await require("../storage/upload-policy").prepareUpload(file, destination, {field, original, also, ...location, ...access});
   if (!valid()) return null;
   checkOutput(file);
   await _clipboardCreateFolderIfMissing(destination);

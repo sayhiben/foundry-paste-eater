@@ -20,8 +20,14 @@ describe("Savage Worlds 6.0.4 PDF import", () => {
     env = loadRuntime();
     game.system.id = "swade";
     game.system.version = "6.0.4";
-    Actor = {canUserCreate: vi.fn(() => true), create: vi.fn(async () => ({uuid: "Actor.1", documentName: "Actor", id: "1"}))};
-    Item = {canUserCreate: vi.fn(() => true)};
+    Actor = class {
+      static canUserCreate = vi.fn(() => true);
+      static create = vi.fn(async () => ({uuid: "Actor.1", documentName: "Actor", id: "1"}));
+    };
+    Item = class {
+      static canUserCreate = vi.fn(() => true);
+      canUserModify() { return true; }
+    };
     CONFIG.Actor = {documentClass: Actor, dataModels: {npc: {}}};
     CONFIG.Item = {documentClass: Item, dataModels: {skill: {}, gear: {}, hindrance: {}, edge: {}}};
     foundry.applications.instances = new Map();
@@ -77,9 +83,16 @@ describe("Savage Worlds 6.0.4 PDF import", () => {
   it("rejects unrelated text, duplicates, extra headings, missing or invalid attributes and unsupported dice", () => {
     for (const raw of [null, "merchant", "{}", block.replace("Agility", "Grace"), block.replace("d 12", "d 14"),
       block.replace("Smarts", "Agility"), block + "\nPace: 7", block.replace("Vigor d8", "Vigor"),
-      block.replace("Parry:", "Guard:"), block.replace("8 (2)", "8 (20)"), block.replace("Gear:", "[[/r 1d8]]")]) {
+      block.replace("Parry:", "Guard:"), block.replace("8 (2)", "8 (20)"), block.replace("Gear:", "[[/r 1d8]]"),
+      block.replace("Parry: 6", "Parry: 6 or 8"), block.replace("e: 6;", "e: 6.5;")]) {
       expect(parse(raw)).toBeNull();
     }
+  });
+  it("preflights embedded permission on the proposed NPC before saving", async () => {
+    vi.spyOn(Item.prototype, "canUserModify").mockReturnValueOnce(false);
+    await paste();
+    expect(Actor.create).not.toHaveBeenCalled();
+    expect(ui.notifications.warn).toHaveBeenCalledWith(expect.stringContaining("embedded Items"));
   });
 
   it.each([false, true])("creates a single standalone NPC when the tested companion is unavailable (%s)", async active => {

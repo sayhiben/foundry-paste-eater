@@ -2,6 +2,14 @@
 // damage expressions, Foundry link labels and Markdown destinations.
 function prose(raw, convert) {
   if (typeof raw !== "string" || raw.length > 65536 || /<[^>]+>|^ {4}\S|^\s*~~~/m.test(raw)) return raw;
+  // Brackets inside JSON strings do not end the surrounding object or
+  // array. Leave complete JSON values to the editor, including string data.
+  if (/^\s*["[{]/.test(raw)) {
+    try {
+      JSON.parse(raw);
+      return raw;
+    } catch { /* Ordinary prose may start with a link or an inline roll. */ }
+  }
   const chunks = [];
   const close = {"[": "]", "{": "}"};
   let start = 0;

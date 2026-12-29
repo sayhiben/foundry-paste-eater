@@ -28,6 +28,7 @@ test("animated GIF cancellation and two rendered frames on a silent looping Tile
       await expect(dialog.getByRole("button", {name: "Still PNG"})).toBeVisible();
     };
     await paste();
+    if (process.env.PE_CAPTURE) await dialog.screenshot({path: "docs/review/target-8.png"});
     await dialog.getByRole("button", {name: "Cancel"}).click();
     await expect.poll(() => page.evaluate(() => globalThis.FoundryPasteEaterRuntime.__testables._clipboardGetLocked())).toBe(false);
     expect(uploads).toBe(0);

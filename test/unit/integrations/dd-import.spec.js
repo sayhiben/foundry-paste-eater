@@ -6,7 +6,10 @@ import {createDataTransfer} from "../spec-helpers.js";
 const require = createRequire(import.meta.url);
 const ID = "dd-import";
 const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/a9kAAAAASUVORK5CYII=";
-const map = {resolution: {pixels_per_grid: 100, map_size: {x: 1, y: 1}}, image: png, line_of_sight: [], portals: [], lights: []};
+const origin = {x: 0, y: 0};
+const bounds = [origin, {x: 1, y: 1}];
+const map = {resolution: {pixels_per_grid: 100, map_origin: origin, map_size: {x: 1, y: 1}}, image: png, line_of_sight: [bounds],
+  portals: [{position: origin, bounds, closed: true}], lights: [{position: origin, color: "ff99ff88", range: 2, intensity: 1}]};
 
 describe("CA01 EX03 FILE13 • Universal Battlemap Importer 6.1.2", () => {
   let env, ddImport, uvttText, first, second, render, close, root, received, ensureUploaded;
@@ -71,6 +74,11 @@ describe("CA01 EX03 FILE13 • Universal Battlemap Importer 6.1.2", () => {
     CONFIG.Scene.documentClass.canUserCreate = () => false;
     expect(action()).toBeUndefined();
     CONFIG.Scene.documentClass.canUserCreate = () => true;
+    for (const key of ["FILES_BROWSE", "FILES_UPLOAD"]) {
+      game.user.can = permission => permission !== key;
+      expect(action()).toBeUndefined();
+    }
+    game.user.can = () => true;
     root.elements.sceneName.value = "Existing title";
     await stage([new File(["x"], "tile.UVTT", {type: "application/json"})]);
     expect(root.elements.sceneName.value).toBe("Existing title");
@@ -99,7 +107,10 @@ describe("CA01 EX03 FILE13 • Universal Battlemap Importer 6.1.2", () => {
     expect(transfer({[mime]: text})).toBe(text);
     expect(transfer({[mime]: '{"type":"Actor"}'})).toBeNull();
     expect(transfer({[mime]: text, "text/html": "<p>other</p>"})).toBeNull();
-    for (const invalid of [{image: "no"}, {resolution: {pixels_per_grid: 0}}, {line_of_sight: [false]}]) {
+    for (const invalid of [{image: "no"}, {resolution: {...map.resolution, pixels_per_grid: 0}},
+      {resolution: {...map.resolution, map_origin: undefined}}, {line_of_sight: [false]}, {objects_line_of_sight: [[]]},
+      {portals: undefined}, {portals: [{...map.portals[0], bounds: [origin]}]}, {lights: undefined}, {lights: [null]},
+      {lights: [{...map.lights[0], color: 123}]}]) {
       expect(await stage([], JSON.stringify({...map, ...invalid}))).toBe(false);
     }
     expect(render).not.toHaveBeenCalled();

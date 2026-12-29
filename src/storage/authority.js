@@ -74,8 +74,12 @@ async function authorize(blob, context, operation) {
     bytes: Math.min(limits().stored, config.bytes), objects: Math.min(limits().files, config.objects)};
   if (!role || blob.size > request.bytes) refuse(unavailable);
   const rule = route(config, request);
+  // Routing policy can target chat while the stored content belongs in
+  // the usual audio or PDF folder. Preserve that context for previews too.
   const suggested = require("./destination")._clipboardBuildOrganizedUploadTarget(rule.prefix, {
-    uploadContext: request.field === "chat" ? "chat" : context.uploadContext || "document-art"});
+    uploadContext: context.uploadContext ?? (request.field === "chat" ? "chat" : "document-art"),
+    subfolder: context.subfolder,
+  });
   context.checkAccess?.();
   const approved = await call("quote", {...request, proposed: {source: rule.source, bucket: rule.bucket, target: suggested}});
   if (approved?.source !== rule.source || approved.bucket !== rule.bucket || approved.target !== suggested ||

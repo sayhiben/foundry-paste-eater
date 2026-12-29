@@ -52,6 +52,10 @@ describe("EX01 EX03 • Daggerheart 2.14.2", () => {
     const adversary = attack => parse({...json, system: {...json.system, attack}});
     expect(adversary(attack).strike).toMatchObject({formula: "2d6+3", bonus: 2});
     expect(adversary({...attack, range: "planet"})).toBeNull();
+    expect(adversary({...attack, range: 1})).toBeNull();
+    expect(adversary({...attack, roll: {bonus: null}})).toBeNull();
+    expect(parse({...json, name: "@UUID[Actor.secret]"})).toBeNull();
+    expect(parse({...json, system: {...json.system, motivesAndTactics: "[[/r 1d6]]"}})).toBeNull();
     expect(adversary({})).toBeNull();
     expect(parse({...json, system: {...json.system, impulses: "Revel"}})).toBeNull();
   });
@@ -83,6 +87,17 @@ describe("EX01 EX03 • Daggerheart 2.14.2", () => {
     const app = h.sheet(doc, '<header class="item-card-header"><img class="profile" data-edit="img"></header>', "card");
     const file = new File(["x"], "art.png", {type: "image/png"});
     h.Actor.canUserCreate.mockReturnValue(false);
+    doc.type = "weapon";
+    await h.paste(file);
+    doc.type = "domainCard";
+    game.user.isGM = false;
+    const permissions = game.settings.get("core", "permissions");
+    await game.settings.set("core", "permissions", {});
+    await h.paste(file);
+    expect(doc.update).not.toHaveBeenCalled();
+    expect(h.env.MockFilePicker.upload).not.toHaveBeenCalled();
+    await game.settings.set("core", "permissions", permissions);
+    game.user.isGM = true;
     await h.paste(file);
     expect(doc.update).toHaveBeenCalledExactlyOnceWith({img: expect.stringContaining("/document-art/")}, {render: false});
     parent.isOwner = false;

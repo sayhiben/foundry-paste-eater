@@ -10,6 +10,7 @@ const ranges = ["melee", "veryClose", "close", "far", "veryFar"];
 const text = value => typeof value === "string" && value.length <= 8192 && !/[<>]/.test(value);
 
 function attack(name, range, bonus, formula, type) {
+  if (typeof range !== "string" || typeof formula !== "string") return null;
   const dice = /^([1-9]\d?)d(4|6|8|10|12|20)([+-]\d{1,3})?$/i.exec(formula);
   const key = ranges.find(k => k.toLowerCase() === range?.toLowerCase().replaceAll(" ", ""));
   if (!dice || !named(name) || !key || !Number.isSafeInteger(bonus) || !["physical", "magical"].includes(type)) return null;
@@ -17,6 +18,8 @@ function attack(name, range, bonus, formula, type) {
 }
 
 function checked(model) {
+  const written = [model.name, model.motives, model.impulses, model.strike?.name, ...model.features.map(f => f.name)];
+  if (written.some(s => typeof s === "string" && /\[\[|[@&]\w+\[/.test(s))) return null;
   if (!named(model.name) || !named(model.role) || !count(model.difficulty) || !count(model.tier) ||
       model.tier < 1 || model.tier > 4 || model.features.length > 100 ||
       !model.features.every(f => named(f.name) && forms.includes(f.kind) && text(f.description))) return null;
@@ -46,9 +49,11 @@ function structured(doc) {
   if (s.attack) {
     const main = s.attack.damage?.main;
     const value = main?.value;
-    if (!value || !count(value.flatMultiplier) || !Number.isSafeInteger(value.bonus ?? 0) ||
+    const bonus = s.attack.roll?.bonus;
+    if (!["string", "number"].includes(typeof bonus) || !/^[+-]?\d{1,3}$/.test(bonus) ||
+        !value || !count(value.flatMultiplier) || !Number.isSafeInteger(value.bonus ?? 0) ||
         typeof value.dice !== "string" || !Array.isArray(main.type) || main.type.length !== 1) return null;
-    strike = attack(s.attack.name, s.attack.range, Number(s.attack.roll?.bonus),
+    strike = attack(s.attack.name, s.attack.range, Number(bonus),
       value.flatMultiplier + value.dice + (value.bonus ? (value.bonus > 0 ? "+" : "") + value.bonus : ""), main.type[0]);
     if (!strike) return null;
   }
@@ -110,10 +115,12 @@ function parseDaggerheartBlock(raw) {
 function resolve(model) {
   if (!model || !canMakeActor(model.type)) return null;
   const config = CONFIG.DH?.ACTOR;
-  const roles = model.type === "environment" ? config?.environmentTypes : config?.allAdversaryTypes?.();
+  const roles = model.type === "environment" ? config?.environmentTypes :
+    typeof config?.allAdversaryTypes === "function" && config.allAdversaryTypes();
   const keys = Object.keys(roles ?? {}).filter(id => [id, roles[id].label && game.i18n.localize(roles[id].label)]
     .some(key => key?.toLowerCase() === model.role.toLowerCase()));
-  if (keys.length !== 1 || model.features.some(f => !Object.hasOwn(CONFIG.DH.ITEM.featureForm, f.kind))) return null;
+  if (keys.length !== 1 || model.features.some(f => !CONFIG.Item?.dataModels?.feature ||
+      !Object.hasOwn(CONFIG.DH.ITEM?.featureForm ?? {}, f.kind))) return null;
   const references = (model.potential ?? []).map(name => {
     const matches = game.actors.contents.filter(a => a.type === "adversary" && a.name === name &&
       a.testUserPermission(game.user, "OBSERVER"));

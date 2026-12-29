@@ -128,7 +128,8 @@ async function font(file, current) {
 function pasteSetting(event, info) {
   const {field, type} = info;
   const data = event.clipboardData;
-  if (data.files?.length !== 1 || _clipboardHasPasteConflict({respectCopiedObjects: false}) ||
+  if (data.files?.length !== 1 || Array.from(data.items || []).filter(item => item.kind === "file").length > 1 ||
+      _clipboardHasPasteConflict({respectCopiedObjects: false}) ||
       ["text/html", "text/plain", "text/uri-list"].some(t => data.getData?.(t))) return;
   const blob = data.files[0];
   const input = type === "font" ? {kind: pickerKind(blob, {type, extensions: [".ttf", ".otf", ".woff", ".woff2"]})}

@@ -57,17 +57,18 @@ function looksLikeCoC7Statblock(raw) {
 // The directory's public action opens a new form without accepting data.
 // Scope staging to its first render. Never use the optional test-only API,
 // modify a previous dialog, write coc7Config or submit the native form.
-async function openImporter(open, directory, doc, current) {
+async function openImporter(start, doc, current, previous = null) {
   let timer, hook;
   try {
     const form = new Promise(resolve => {
       timer = setTimeout(() => resolve(null), 3000);
       hook = Hooks.once(renderHook, (app, root, _context, options) => {
-        resolve(options?.isFirstRender && app.id === dialogId && app.element === root ? app : null);
+        const match = previous ? app === previous && !options?.isFirstRender : options?.isFirstRender;
+        resolve(match && app.id === dialogId && app.element === root ? app : null);
       });
     });
-    if (!current()) return null;
-    open.call(directory);
+    if (!current(previous?.element)) return null;
+    start();
     const app = await form;
     return app?.rendered && app.element.isConnected && app.element.ownerDocument === doc &&
       foundry.applications.instances.get(dialogId) === app ? app : null;
@@ -97,9 +98,10 @@ const coc7 = {
     const instruction = json
       ? "In Actors → Actor Importer, choose Dhole’s House and select the original JSON file. Importing can upload a portrait."
       : "In Actors → Actor Importer, choose NPC or Creature. Paste the block again if you change type or language.";
-    return offer(view, {
-      id: json ? "coc7:investigator" : "coc7:block",
-      label: json ? "Review Dhole’s House JSON" : "Review CoC7 NPC or creature", priority: json ? 100 : 85, allow,
+    const review = creature => offer(view, {
+      id: json ? "coc7:investigator" : creature ? "coc7:creature" : "coc7:block",
+      label: json ? "Review Dhole’s House JSON" : creature ? "Review CoC7 Creature" : "Review CoC7 NPC",
+      priority: json ? 100 : creature ? 84 : 85, allow,
       map: json ? investigator : text => looksLikeCoC7Statblock(text) ? text : null,
       preview: value => [json ? value.Investigator.PersonalDetails.Name : value, instruction,
         "Review conversion and source options before importing. CoC7 chooses the destination folder."].join("\n\n"),
@@ -108,7 +110,7 @@ const coc7 = {
           ui.notifications.info(instruction);
           return [];
         }
-        opened = await openImporter(open, directory, doc, current);
+        opened = await openImporter(() => open.call(directory), doc, current);
         if (!opened || !current(opened.element)) return false;
         const root = opened.element;
         const mode = root.querySelector('select[name="coc-entity-type"]');
@@ -119,6 +121,19 @@ const coc7 = {
           if (!mode.querySelector('option[value="dholehouse"]')) return false;
           mode.value = "dholehouse";
           mode.dispatchEvent(new doc.defaultView.Event("change", {bubbles: true}));
+        } else if (creature) {
+          // Changing type replaces the form contents. Only stage into the
+          // same fresh instance after its Creature form has finished rendering.
+          if (!mode.querySelector('option[value="creature"]')) return false;
+          const changed = await openImporter(() => {
+            mode.value = "creature";
+            mode.dispatchEvent(new doc.defaultView.Event("change", {bubbles: true}));
+          }, doc, current, opened);
+          if (!changed || !current(changed.element) ||
+              changed.element.querySelector('select[name="coc-entity-type"]')?.value !== "creature") return false;
+          const field = changed.element.querySelector('textarea[name="coc-pasted-character-data"]');
+          if (!field || field.disabled || field.readOnly || field.value) return false;
+          field.value = value;
         } else {
           text.value = value;
         }
@@ -126,6 +141,8 @@ const coc7 = {
         return [];
       },
     });
+    const actions = review(false);
+    return !json && typeof open === "function" && actions.length ? actions.concat(review(true)) : actions;
   },
 };
 

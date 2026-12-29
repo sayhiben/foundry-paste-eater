@@ -51,6 +51,12 @@ describe("D&D 5e English prose and creature recognition", () => {
     expect(enrich(raw, {awards: true})).toBe("Prone. Award [[/award 50gp each]].");
     expect(enrich(raw, {conditions: true})).toBe("&Reference[prone]. Award 50 gp each.");
     expect(enrich("&Reference[prone]", {conditions: true})).toBe("&Reference[prone]");
+    expect(enrich("They are prone to falls. 50gp each.", {conditions: true, awards: true}))
+      .toBe("They are prone to falls. [[/award 50gp each]].");
+    const partial = "1.25 gp each, -20 gp each, 1,250 gp each.";
+    expect(enrich(partial, {awards: true})).toBe(partial);
+    const json = JSON.stringify({note: "} prone 50 gp each 2d6 fire damage"});
+    expect(enrich(json, {conditions: true, awards: true})).toBe(json);
   });
 
   it("accepts labeled abilities and basic 2024 attacks without guessing complex ones", () => {
@@ -64,6 +70,8 @@ describe("D&D 5e English prose and creature recognition", () => {
 
   it("declines partial, unrelated, ambiguous and out of bounds text", () => {
     for (const raw of [null, "2d6 fire damage", block.replace("9 (-1)", ""), block.replace("16", "32"),
+      block.replace("15", "15.5"), block.replace("18", "1,800"), block.replace("Speed 10", "Speed 10.5"),
+      block.replace("9 (-1)", "9.5 (-1)"),
       block.replace("Speed 10", "Speed fast"), block + "\nAC 12", block + "\n[[/r 1d20]]", block.repeat(200)]) {
       expect(parse(raw)).toBeNull();
     }

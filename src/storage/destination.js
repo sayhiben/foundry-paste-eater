@@ -126,6 +126,7 @@ function _clipboardNormalizeUploadPathSegment(value, fallback = "") {
 function _clipboardBuildOrganizedUploadTarget(baseTarget, {
   organizationMode = _clipboardGetUploadPathOrganizationSetting(),
   uploadContext = CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CANVAS,
+  subfolder = "",
   userId = game?.user?.id || "user",
   date = new Date(),
 } = {}) {
@@ -136,12 +137,14 @@ function _clipboardBuildOrganizedUploadTarget(baseTarget, {
 
   const resolvedDate = date instanceof Date && !Number.isNaN(date.valueOf()) ? date : new Date();
   const monthSegment = `${resolvedDate.getFullYear()}-${String(resolvedDate.getMonth() + 1).padStart(2, "0")}`;
+  if (!require("./upload-route").validUploadRoute(subfolder)) throw new Error("Invalid upload subfolder.");
 
   return [
     normalizedBaseTarget,
     _clipboardGetUploadContextSegment(uploadContext),
     _clipboardNormalizeUploadPathSegment(userId, "user"),
     monthSegment,
+    ...(subfolder ? [subfolder] : []),
   ].join("/");
 }
 
@@ -176,6 +179,7 @@ function _clipboardGetUploadDestination(overrides = {}) {
   const target = _clipboardBuildOrganizedUploadTarget(configuredRoot.target, {
     organizationMode: overrides.organizationMode ?? _clipboardGetUploadPathOrganizationSetting(),
     uploadContext: overrides.uploadContext ?? CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CANVAS,
+    subfolder: overrides.subfolder,
     userId: overrides.userId ?? game?.user?.id ?? "user",
     date: overrides.date,
   });

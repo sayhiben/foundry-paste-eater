@@ -99,6 +99,41 @@ describe("CA07–09 CA14 ED08 EX01 • Mass Edit texture batches", () => {
     expect(ui.notifications.warn).toHaveBeenCalledWith(expect.stringContaining("1 of 2"));
   });
 
+  it.each([false, true])("compares stored Token paths behind a placeholder, later edit %s", async edited => {
+    token._source = {texture: {src: "original.png"}};
+    const write = update.getMockImplementation();
+    update.mockImplementation(async (type, rows, options) => {
+      if (type !== "Token") return write(type, rows, options);
+      token._source.texture.src = rows[0]["texture.src"];
+      token.texture.src = "icons/svg/mystery-man.svg";
+      return [token];
+    });
+    await paste();
+    expect(token._source.texture.src).toBe(tile.texture.src);
+    if (edited) token._source.texture.src = "newer.png";
+    undo();
+    await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(edited ? 3 : 4));
+    expect(token._source.texture.src).toBe(edited ? "newer.png" : "original.png");
+    expect(tile.texture.src).toBe("Tile.png");
+  });
+
+  it("updates exactly three Tiles in one batch alongside lights, walls, and sounds", async () => {
+    canvas.tokens.controlled = [];
+    const tiles = ["a", "b", "c"].map(id => env.createControlledPlaceable("Tile", {id, texture: {src: id + ".png"}}));
+    canvas.tiles.controlled = tiles;
+    canvas.scene.tiles.contents = tiles.map(t => t.document);
+    canvas.lighting = {controlled: [env.createControlledPlaceable("AmbientLight"), env.createControlledPlaceable("AmbientLight")]};
+    canvas.walls = {controlled: [env.createControlledPlaceable("Wall")]};
+    canvas.sounds = {controlled: [env.createControlledPlaceable("AmbientSound")]};
+    await paste();
+    expect(options[0].label).toContain("3 Tiles");
+    expect(env.MockFilePicker.upload).toHaveBeenCalledOnce();
+    expect(update).toHaveBeenCalledExactlyOnceWith("Tile", tiles.map(t => ({_id: t.document.id, "texture.src": expect.any(String)})));
+    undo();
+    await vi.waitFor(() => expect(update).toHaveBeenCalledTimes(2));
+    expect(tiles.map(t => t.document.texture.src)).toEqual(["a.png", "b.png", "c.png"]);
+  });
+
   it("offers safe recovery after the second operation fails", async () => {
     const write = update.getMockImplementation();
     update.mockImplementationOnce(write).mockRejectedValueOnce(new Error("private path"));

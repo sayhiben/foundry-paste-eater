@@ -43,13 +43,17 @@ function positions(view, model) {
   if (view.surface !== "empty" || model.count < 2 || model.count > 24 || !scene ||
       model.hp.length && model.hp.length !== model.count ||
       scene !== canvas.scene || level !== (canvas.level ?? null) || scene.isView === false || level?.isView === false ||
+      (level && (!level.id || (level.parent && level.parent !== scene) ||
+        (scene.levels?.get && scene.levels.get(level.id) !== level))) ||
       !canvas.ready || !Number.isFinite(cursor?.x) || !Number.isFinite(cursor?.y) || !_clipboardCanCreateTokens() ||
       !(game.user.isGM || game.user.hasPermission?.("TOKEN_CREATE") === true) ||
+      (!game.user.isGM && scene.canUserModify?.(game.user, "update") !== true) ||
       CONFIG.Token?.documentClass?.canUserCreate?.(game.user) !== true ||
       typeof scene.createEmbeddedDocuments !== "function") return null;
-  const {sizeX, sizeY} = canvas.grid;
+  const {sizeX, sizeY} = canvas.grid ?? {};
   const {sceneX: left, sceneY: top, sceneWidth: width, sceneHeight: height} = canvas.dimensions;
   if (![sizeX, sizeY, left, top, width, height].every(Number.isFinite) || sizeX <= 0 || sizeY <= 0 ||
+      cursor.x < left || cursor.y < top || cursor.x >= left + width || cursor.y >= top + height ||
       typeof canvas.grid.getTopLeftPoint !== "function" || canvas.grid.isHexagonal) return null;
   const columns = Math.ceil(Math.sqrt(model.count));
   const points = [];

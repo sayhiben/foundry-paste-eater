@@ -100,4 +100,17 @@ describe("CA01 CA07–10 CA15 CA19 FILE12 FILE13 FILE17 • Token Magic FX", () 
     expect(JSON.stringify(ui.notifications.warn.mock.calls)).not.toContain("private preset");
     expect(game.journal.contents).toHaveLength(0);
   });
+
+  it.each(["layer", "drawing text", "released"])("rejects a stale %s before the filter call", async change => {
+    const drawing = env.createControlledPlaceable("Drawing");
+    canvas.activeLayer = canvas.drawings = {controlled: [drawing]};
+    await paste(glow, {preventDefault() {
+      if (change === "layer") canvas.activeLayer = canvas.drawings = {controlled: [drawing]};
+      if (change === "drawing text") Object.assign(drawing, {_onkeydown: vi.fn(), _pendingText: ""});
+      if (change === "released") drawing.controlled = false;
+    }});
+    expect(apply).not.toHaveBeenCalled();
+    expect(ui.notifications.warn).toHaveBeenCalledWith(expect.stringContaining("editable objects"));
+    expect(game.journal.contents).toHaveLength(0);
+  });
 });

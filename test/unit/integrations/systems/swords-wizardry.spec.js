@@ -68,6 +68,19 @@ describe("EX02 • vonkow Swords & Wizardry", () => {
     expect(await action.execute({isCurrent: () => true})).toBe(false);
     expect(h.Actor.create).not.toHaveBeenCalled();
   });
+  it("removes group placement for a stale level or denied scene and preserves NPC-only", () => {
+    const level = canvas.level = {id: "level", parent: scene};
+    const actions = () => h.adapter.resolveActions({...view, level}).map(action => action.id);
+    scene.levels = new Map([[level.id, level]]);
+    expect(actions()).toEqual(["sw:npc", "sw:group"]);
+    scene.levels.clear();
+    expect(actions()).toEqual(["sw:npc"]);
+    scene.levels.set(level.id, level);
+    game.user.isGM = false;
+    game.user.hasPermission = () => true;
+    scene.canUserModify = () => false;
+    expect(actions()).toEqual(["sw:npc"]);
+  });
   it("returns created documents after approved rolls and reports partial failure without replay", async () => {
     const evaluate = vi.fn(async () => ({total: 2}));
     vi.stubGlobal("Roll", class {constructor(formula) { expect(formula).toBe("1d8-1"); this.evaluate = evaluate; }});

@@ -36,7 +36,7 @@ Your role must meet PF2e’s minimum for the Rules UI. The whole batch must vali
 ## Call of Cthulhu 7e · 9.2
 
 - **Investigator** — Paste Dhole’s House JSON text or a file with a name and all eight characteristics. You need upload permission because CoC7 can import a portrait. Select the original JSON file in **Actors → Actor Importer → Dhole’s House** to complete the native preview. If you only have text, save it as a JSON file first.
-- **NPC or creature** — Include at least five distinct numeric characteristic labels, including SIZ and POW. Paste Eater fills a new NPC importer when available. Changing type or language can clear the field, so paste again if needed. Review conversion and pack choices before importing. CoC7 controls the destination folder.
+- **NPC or creature** — Include at least five distinct numeric characteristic labels, including SIZ and POW. Choose **Review CoC7 NPC** or **Review CoC7 Creature**. Paste Eater waits for the chosen form before filling it. Changing type or language can clear the field, so paste again if needed. Review conversion and pack choices before importing. CoC7 controls the destination folder.
 
 ## Advanced Roleplaying System · 2026.11.30 and 2026.12.20
 
@@ -60,7 +60,7 @@ For artwork, open an editable domain card, ancestry, community or subclass Item.
 
 ## Shadowrun 2e · JaredStowell 1.0.30
 
-Paste a NullSheen export with `"edition":"SR2"`, street name, attributes, skills and gear as JSON text or a file. You can also paste a printed character block starting with a name and the ordered ratings, such as `B 4 Q 5 S 4 C 3 I 4 W 4 E 5.2 M — R 4 (6)`. Review skill ratings and custom gear. The system calculates derived statistics. Use its importer for omitted extras such as contacts and vehicles.
+Paste a NullSheen export with `"edition":"SR2"`, street name, attributes, skills and gear as JSON text or a file. You can also paste a printed character block starting with a name and the ordered ratings, such as `B 4 Q 5 S 4 C 3 I 4 W 4 E 5.2 M — R 4 (6)`. Review skill ratings and custom gear. The system calculates derived statistics. When the export includes supported additional Actors, a second review defaults to **Runner only**. You may explicitly include the listed contacts, vehicles, drones and decks. Contacts link to the runner. Vehicles, drones and decks use system defaults. Review their equipment and permissions separately. Omitted assets stay out of the world.
 
 For a private handout, focus **Create Journal Entry** or an empty map and paste complete Matrix Chatter posts such as `>>>>>[Meet at dusk.]<<<<< -- Fox`. Choose **Create private Shadowland handout**. Only you and GMs can read the new Journal. This action creates no map Note or chat message. Printed blocks and Matrix Chatter each have a 32,768-character limit.
 
@@ -69,7 +69,3 @@ For a private handout, focus **Create Journal Entry** or an empty map and paste 
 Paste a named encounter up to 32,768 characters long. Include HD, AC and at least two of attack, movement, save and CL/XP. Paired AC such as `6 [13]` gives both conventions. A single AC follows the world setting. The default action creates one NPC. On a suitable non-hex map, a separate group action can place 2–24 independent, unlinked Tokens for one backing NPC. Supply one HP value per creature or approve the indicated rolls. If placement fails partway through, inspect the scene before adding more.
 
 For treasure, focus **Create Item** or the unidentified treasure paste area in an editable character or NPC’s Equipment tab. Paste a `Magic Item: Name` or `Treasure: Name` line and its description, up to 16,384 characters total. **Keep your own private copy.** The unidentified Item stores neither the secret name nor its lore, even in the GM description.
-
-## LANCER · COMP/CON review
-
-LANCER 3.1.3 declares Foundry 13 as its maximum. A compatible Foundry 14 build is needed for live use. The adapter recognizes COMP/CON v2 and v3 pilot JSON, including **Save Pilot** exports. Use Actors or the focused RM-4 review area on an editable pilot’s Cloud tab for JSON text or a file. Check linked mechs, skill and talent IDs and required Core and LCP packs. This review makes no document changes. Sync manually in RM-4, which can replace the pilot’s Items.

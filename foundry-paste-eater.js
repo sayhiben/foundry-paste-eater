@@ -715,7 +715,8 @@ var FoundryPasteEaterRuntime = (() => {
           hint: "Optional host policy in JSON. The default is advisory. Required mode needs a same-origin approval service and never retries through native storage.",
           scope: "world",
           config: true,
-          type: String
+          type: String,
+          refreshTargets: ["chat"]
         },
         {
           key: "attachment-limits",
@@ -1704,6 +1705,16 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/storage/upload-route.js
+  var require_upload_route = __commonJS({
+    "src/storage/upload-route.js"(exports, module) {
+      function validUploadRoute(route) {
+        return typeof route === "string" && (route === "" || /^[a-z0-9][a-z0-9_-]{0,63}$/i.test(route));
+      }
+      module.exports = { validUploadRoute };
+    }
+  });
+
   // src/storage/destination.js
   var require_destination = __commonJS({
     "src/storage/destination.js"(exports, module) {
@@ -1808,6 +1819,7 @@ var FoundryPasteEaterRuntime = (() => {
       function _clipboardBuildOrganizedUploadTarget(baseTarget, {
         organizationMode = _clipboardGetUploadPathOrganizationSetting(),
         uploadContext = CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CANVAS,
+        subfolder = "",
         userId = game?.user?.id || "user",
         date = /* @__PURE__ */ new Date()
       } = {}) {
@@ -1817,11 +1829,13 @@ var FoundryPasteEaterRuntime = (() => {
         }
         const resolvedDate = date instanceof Date && !Number.isNaN(date.valueOf()) ? date : /* @__PURE__ */ new Date();
         const monthSegment = `${resolvedDate.getFullYear()}-${String(resolvedDate.getMonth() + 1).padStart(2, "0")}`;
+        if (!require_upload_route().validUploadRoute(subfolder)) throw new Error("Invalid upload subfolder.");
         return [
           normalizedBaseTarget,
           _clipboardGetUploadContextSegment(uploadContext),
           _clipboardNormalizeUploadPathSegment(userId, "user"),
-          monthSegment
+          monthSegment,
+          ...subfolder ? [subfolder] : []
         ].join("/");
       }
       function _clipboardGetConfiguredUploadRoot(overrides = {}) {
@@ -1845,6 +1859,7 @@ var FoundryPasteEaterRuntime = (() => {
         const target = _clipboardBuildOrganizedUploadTarget(configuredRoot.target, {
           organizationMode: overrides.organizationMode ?? _clipboardGetUploadPathOrganizationSetting(),
           uploadContext: overrides.uploadContext ?? CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CANVAS,
+          subfolder: overrides.subfolder,
           userId: overrides.userId ?? game?.user?.id ?? "user",
           date: overrides.date
         });
@@ -2019,7 +2034,8 @@ var FoundryPasteEaterRuntime = (() => {
         if (!role || blob.size > request.bytes) refuse(unavailable);
         const rule = route(config, request);
         const suggested = require_destination()._clipboardBuildOrganizedUploadTarget(rule.prefix, {
-          uploadContext: request.field === "chat" ? "chat" : context.uploadContext || "document-art"
+          uploadContext: context.uploadContext ?? (request.field === "chat" ? "chat" : "document-art"),
+          subfolder: context.subfolder
         });
         context.checkAccess?.();
         const approved = await call("quote", { ...request, proposed: { source: rule.source, bucket: rule.bucket, target: suggested } });
@@ -32925,7 +32941,7 @@ ${cue.notes ?? ""}`;
         const normalizedBlob = await require_upload_policy().prepareUpload(
           await _clipboardNormalizeCanvasBlob(blob),
           destination,
-          { field, original, also: sharedPortrait ? "portrait" : null }
+          { field, original, also: sharedPortrait ? "portrait" : null, uploadContext: resolvedReplacementBehavior.uploadContext }
         );
         const preferredDimensions = await _clipboardGetPreferredMediaDimensions(normalizedBlob);
         checkDecision();
@@ -33198,10 +33214,11 @@ ${cue.notes ?? ""}`;
       }
       function thumbnail(groups, page) {
         for (const group of groups) {
-          if (typeof group.url !== "string" || !group.url.trim() || group.url.length > 2048 || group.type && !/^image\/(?:webp|jpeg|png|avif)$/i.test(group.type)) continue;
+          const source = group.secure_url || group.url;
+          if (typeof source !== "string" || !source.trim() || source.length > 2048 || group.type && !/^image\/(?:webp|jpeg|png|avif)$/i.test(group.type)) continue;
           let url;
           try {
-            url = new URL(group.url, page);
+            url = new URL(source, page);
           } catch {
             continue;
           }
@@ -33212,6 +33229,20 @@ ${cue.notes ?? ""}`;
           return { url: url.href, width, height, type: group.type || "", alt: plain(group.alt, 100) };
         }
         return null;
+      }
+      function restrictedArticle(payload) {
+        const queue = [payload];
+        for (let i = 0; i < queue.length; i++) {
+          const node = queue[i];
+          if (!node || typeof node !== "object") continue;
+          if (/^(?:false|0)$/i.test(String(node.isAccessibleForFree).trim())) return true;
+          const children = Array.isArray(node) ? node : [node["@graph"], node.mainEntity, node.hasPart, node.isPartOf];
+          for (const child of children) {
+            if (child && typeof child === "object") queue.push(child);
+            if (queue.length > 128) return true;
+          }
+        }
+        return false;
       }
       function structured(fragment, page, approved) {
         const result = {};
@@ -33227,12 +33258,11 @@ ${cue.notes ?? ""}`;
               }
               continue;
             }
+            if (restrictedArticle(payload)) return null;
             const nodes = [payload?.["@graph"] ?? payload].flat();
             if (nodes.length > 64) return null;
             for (const node of nodes) {
               if (!node || typeof node !== "object") continue;
-              const parts = [node, ...[node.hasPart].flat()];
-              if (parts.some((part) => /^(?:false|0)$/i.test(String(part?.isAccessibleForFree)))) return null;
               if (![node["@type"]].flat().some((type) => ["Article", "NewsArticle", "BlogPosting", "LiveBlogPosting"].includes(type))) continue;
               result.article ??= node;
             }
@@ -33255,14 +33285,16 @@ ${cue.notes ?? ""}`;
         for (const tag of tags) {
           const name = (tag.getAttribute("property") || tag.getAttribute("name") || "").trim().toLowerCase();
           const value = tag.getAttribute("content").trim();
-          if (name === "robots" && /\b(?:none|nosnippet|noarchive)\b/i.test(value)) return null;
+          if (name === "robots" && /\b(?:none|nosnippet|noarchive|max-snippet:\s*0)\b/i.test(value)) return null;
           if (["paywall", "article:content_tier", "article:content-tier"].includes(name) && /^(?:yes|true|1|locked|paid|metered|subscription)$/i.test(value)) return null;
+          const imageRoot = name === "og:image" || name === "og:image:url";
+          if (imageRoot || /^og:(?:video|audio)(?::url)?$/.test(name)) image = null;
           if (!value) continue;
-          if (name === "og:image" || name === "og:image:url") {
+          if (imageRoot) {
             image = { url: value };
             images.push(image);
-          } else if (image && /^og:image:(?:width|height|alt|type)$/.test(name)) {
-            image[name.slice(9)] = value;
+          } else if (image && /^og:image:(?:width|height|alt|type|secure_url)$/.test(name)) {
+            image[name.slice(9)] ??= value;
           } else if (!meta.has(name)) meta.set(name, value);
         }
         const data = structured(fragment, page, approved);
@@ -35421,7 +35453,7 @@ ${cue.notes ?? ""}`;
           if (!target?.current()) return ui.notifications.warn("Choose an empty chat draft or an editable text page first.");
           const input = doc.createElement("input");
           input.type = "file";
-          input.accept = extensions.map((ext) => "." + ext).join(",");
+          input.accept = allowed().map((ext) => "." + ext).join(",");
           input.onchange = () => {
             const file = input.files?.[0];
             if (file) void _clipboardExecutePasteWorkflow(() => send(file, target), { privateChat: true, respectCopiedObjects: false });
@@ -35432,7 +35464,13 @@ ${cue.notes ?? ""}`;
         return button;
       }
       function chatDownload(mount) {
-        return addButton(mount, (element) => {
+        const existing = mount.querySelector(".pe-chat-download");
+        if (!allowed().length) {
+          existing?.remove();
+          return;
+        }
+        if (existing) return existing;
+        const button = addButton(mount, (element) => {
           const chat = require_chat_audience();
           const audience = chat._clipboardGetChatAudience();
           const readers = chat._clipboardGetChatJournalReaders(audience);
@@ -35448,6 +35486,8 @@ ${cue.notes ?? ""}`;
             }, audience)
           };
         });
+        button.classList.add("pe-chat-download");
+        return button;
       }
       function journalDownload(view) {
         if (!allowed().length) return;
@@ -35718,7 +35758,7 @@ ${cue.notes ?? ""}`;
         const mountRoot = chatControls || form || root;
         const existingButtons = Array.from(mountRoot?.querySelectorAll?.(`[data-action="${CLIPBOARD_IMAGE_CHAT_UPLOAD_ACTION}"]`) || []);
         if (!_clipboardCanUseChatUploadButton()) {
-          for (const button2 of ownerDocument.querySelectorAll(`[data-action="${CLIPBOARD_IMAGE_CHAT_UPLOAD_ACTION}"], .foundry-paste-eater-attach, .pe-download`)) {
+          for (const button2 of ownerDocument.querySelectorAll(`[data-action="${CLIPBOARD_IMAGE_CHAT_UPLOAD_ACTION}"], .foundry-paste-eater-attach, .pe-chat-download`)) {
             button2.remove();
           }
           const temporaryContainers = Array.from(ownerDocument.querySelectorAll(".foundry-paste-eater-chat-buttons"));
@@ -35727,7 +35767,10 @@ ${cue.notes ?? ""}`;
           }
           return;
         }
-        if (existingButtons.length && (!chatControls || !existingButtons[0].parentElement.hidden)) return;
+        if (existingButtons.length && (!chatControls || !existingButtons[0].parentElement.hidden)) {
+          require_downloads().chatDownload(existingButtons[0].parentElement);
+          return;
+        }
         let mount = mountRoot;
         if (chatControls) {
           mount = chatControls.querySelector(".foundry-paste-eater-chat-buttons, .control-buttons:not([hidden])");
@@ -35738,7 +35781,8 @@ ${cue.notes ?? ""}`;
           }
         }
         if (existingButtons.length) {
-          mount.append(...existingButtons, ...chatControls.querySelectorAll(".foundry-paste-eater-attach, .pe-download"));
+          mount.append(...existingButtons, ...chatControls.querySelectorAll(".foundry-paste-eater-attach, .pe-chat-download"));
+          require_downloads().chatDownload(mount);
           return;
         }
         const button = ownerDocument.createElement("button");
@@ -36029,10 +36073,16 @@ ${cue.notes ?? ""}`;
       function positive(value) {
         return Number.isFinite(value) && value > 0;
       }
+      function point(value) {
+        return Number.isFinite(value?.x) && Number.isFinite(value?.y);
+      }
+      function walls(value) {
+        return Array.isArray(value) && value.every((line) => Array.isArray(line) && line.length >= 2 && line.every(point));
+      }
       async function mapTextFile(text) {
         const data = parseJson(text);
         const resolution = data?.resolution;
-        if (!positive(resolution?.pixels_per_grid) || !positive(resolution.map_size?.x) || !positive(resolution.map_size?.y) || !Array.isArray(data.line_of_sight) || !data.line_of_sight.every((line) => Array.isArray(line) && line.every((p) => Number.isFinite(p?.x) && Number.isFinite(p?.y))) || ["lights", "portals"].some((key) => data[key] !== void 0 && !Array.isArray(data[key])) || typeof data.image !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(data.image)) return null;
+        if (!positive(resolution?.pixels_per_grid) || !positive(resolution.map_size?.x) || !positive(resolution.map_size?.y) || !point(resolution.map_origin) || !walls(data.line_of_sight) || data.objects_line_of_sight !== void 0 && !walls(data.objects_line_of_sight) || !Array.isArray(data.portals) || !data.portals.every((door) => point(door?.position) && Array.isArray(door.bounds) && door.bounds.length === 2 && door.bounds.every(point) && typeof door.closed === "boolean") || !Array.isArray(data.lights) || !data.lights.every((light) => point(light?.position) && Number.isFinite(light.range) && Number.isFinite(light.intensity) && typeof light.color === "string" && /^[a-f0-9]{8}$/i.test(light.color)) || typeof data.image !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(data.image)) return null;
         const binary = atob(data.image);
         if (btoa(binary) !== data.image) return null;
         const type = binary.startsWith("\x89PNG") ? "png" : binary.startsWith("\xFF\xD8\xFF") ? "jpeg" : binary.startsWith("RIFF") && binary.slice(8, 12) === "WEBP" ? "webp" : null;
@@ -36043,7 +36093,7 @@ ${cue.notes ?? ""}`;
         return new File([text], "battlemap.uvtt", { type: "application/json" });
       }
       function allowed() {
-        return game.modules.get(ID)?.active && game.user?.isGM && CONFIG.Scene?.documentClass?.canUserCreate?.(game.user) === true && _clipboardHasCoreFileUploadPermissions();
+        return game.modules.get(ID)?.active && game.user?.isGM && CONFIG.Scene?.documentClass?.canUserCreate?.(game.user) === true && _clipboardHasCoreFileUploadPermissions() && game.user.can?.("FILES_BROWSE") !== false && game.user.can?.("FILES_UPLOAD") !== false;
       }
       function warnImport(message) {
         ui.notifications.warn(message);
@@ -37073,7 +37123,7 @@ ${cue.notes ?? ""}`;
       function pasteSetting(event, info) {
         const { field, type } = info;
         const data = event.clipboardData;
-        if (data.files?.length !== 1 || _clipboardHasPasteConflict({ respectCopiedObjects: false }) || ["text/html", "text/plain", "text/uri-list"].some((t) => data.getData?.(t))) return;
+        if (data.files?.length !== 1 || Array.from(data.items || []).filter((item) => item.kind === "file").length > 1 || _clipboardHasPasteConflict({ respectCopiedObjects: false }) || ["text/html", "text/plain", "text/uri-list"].some((t) => data.getData?.(t))) return;
         const blob = data.files[0];
         const input = type === "font" ? { kind: pickerKind(blob, { type, extensions: [".ttf", ".otf", ".woff", ".woff2"] }) } : documentFile(blob);
         if (!types[type].includes(input?.kind) || explainPasteRule("picker", input.kind).action === "native" || explainPasteRule("field", input.kind).action === "native") return;
@@ -37320,7 +37370,7 @@ ${cue.notes ?? ""}`;
         if (!appRoot?.classList.contains(ID) || !app?.rendered || !app.isEditable || app.minimized || app.isView || app.element !== appRoot || !appRoot.contains(target.ownerDocument.activeElement)) return null;
         const sheet = app.subsheet ?? app;
         const doc = pageOf(sheet.document);
-        if (!doc || !doc.isOwner || !sheet.isEditable || doc.locked || doc.parent?.locked || doc.compendium?.locked || doc.parent?.pages?.get(doc.id) !== doc || doc.canUserModify?.(game.user, "update") !== true) return null;
+        if (!doc || !doc.isOwner || !sheet.isEditable || doc.locked || doc.parent?.locked || doc.compendium?.locked || doc.parent?.compendium?.locked || doc.parent?.pages?.get(doc.id) !== doc || doc.parent.collection?.get && doc.parent.collection.get(doc.parent.id) !== doc.parent || doc.canUserModify?.(game.user, "update") !== true) return null;
         if (sheet !== app && (sheet.enhancedjournal !== app || !app.subsheetElement?.contains(target) || pageOf(app.document) !== doc || pageOf(app.tabs?.active?.()?.entity) !== doc)) return null;
         const type = doc.flags?.[ID]?.type ?? doc.parent.flags?.[ID]?.type;
         if (!type || sheet.constructor.type !== type) return null;
@@ -37471,16 +37521,19 @@ ${cue.notes ?? ""}`;
         const module2 = game.modules.get(ID);
         return module2?.active && (globalThis.MassEdit || module2.api);
       }
+      function texturePath(doc) {
+        return (doc._source?.texture ?? doc.texture)?.src;
+      }
       function capture(tiles, tokens) {
         const unique = /* @__PURE__ */ new Map();
         for (const placeable of [...tiles, ...tokens]) {
           const doc = placeable.document;
           const type = doc?.documentName;
           if (!types.includes(type)) continue;
-          if (!doc.id || placeable.destroyed || placeable.controlled === false || typeof doc.texture?.src !== "string") return [];
+          if (!doc.id || placeable.destroyed || placeable.controlled === false || typeof texturePath(doc) !== "string") return [];
           const key = type + "." + doc.id;
           if (unique.has(key) && unique.get(key).doc !== doc) return [];
-          unique.set(key, { type, doc, id: doc.id, before: doc.texture.src });
+          unique.set(key, { type, doc, id: doc.id, before: texturePath(doc) });
         }
         return Array.from(unique.values());
       }
@@ -37503,10 +37556,10 @@ ${cue.notes ?? ""}`;
         if (undo !== true) return;
         let restored = 0;
         for (const type of types) {
-          const writable = changed.filter((row) => row.type === type && row.doc.texture.src === path && editable(row, plan));
+          const writable = changed.filter((row) => row.type === type && texturePath(row.doc) === path && editable(row, plan));
           if (!writable.length) continue;
           await scene.updateEmbeddedDocuments(type, writable.map((row) => ({ _id: row.id, "texture.src": row.before })), { isUndo: true });
-          restored += writable.filter((row) => row.doc.texture.src === row.before).length;
+          restored += writable.filter((row) => texturePath(row.doc) === row.before).length;
         }
         if (restored !== count) ui.notifications.warn("Restored " + restored + " of " + count + " textures. Check changed targets and permissions.");
         else ui.notifications.info("Restored " + restored + " textures.");
@@ -37529,7 +37582,7 @@ ${cue.notes ?? ""}`;
             const objects = canvas.regions?.clipboard?.objects;
             if (available() !== api || _clipboardHasCopiedObjects() || objects?.length || objects?.size) return false;
             const live = capture(_clipboardGetControlledPlaceables(canvas.tiles), _clipboardGetControlledPlaceables(canvas.tokens));
-            return live.length === rows.length && rows.every((row) => editable(row, plan) && live.some((entry) => entry.doc === row.doc) && row.doc.texture.src === (row.after ?? row.before));
+            return live.length === rows.length && rows.every((row) => editable(row, plan) && live.some((entry) => entry.doc === row.doc) && texturePath(row.doc) === (row.after ?? row.before));
           };
           if (!isCurrent()) return [];
           const counts = types.map((type) => {
@@ -37552,7 +37605,7 @@ ${cue.notes ?? ""}`;
                   if (!c.isCurrent()) break;
                   await scene.updateEmbeddedDocuments(type, group.map((row) => ({ _id: row.id, "texture.src": path })));
                   for (const row of group) {
-                    if (row.doc.texture.src !== path) continue;
+                    if (texturePath(row.doc) !== path) continue;
                     row.after = path;
                     changed.push(row);
                   }
@@ -37703,6 +37756,9 @@ ${cue.notes ?? ""}`;
         }
       }
       var editors = "input, textarea, select, [contenteditable], .ProseMirror, prose-mirror, .editor-content, .code-mirror, code-mirror, .cm-editor, .macro-command, #chat";
+      function editingText(placeable) {
+        return typeof placeable._onkeydown === "function" && typeof placeable._pendingText === "string";
+      }
       function targetLayer() {
         const layer = canvas.activeLayer;
         const tool = game.activeTool || ui.controls?.tool?.name;
@@ -37725,12 +37781,13 @@ ${cue.notes ?? ""}`;
         resolveActions({ filters, selection, name, scene, level, activeElement }) {
           if (!filters || !selection?.length) return [];
           const user = game.user;
+          const layer = canvas.activeLayer;
           const api = globalThis.TokenMagic;
           const targets = selection.map((placeable) => ({ placeable, doc: placeable.document, id: placeable.document?.id }));
           const current = () => {
-            if (!game.modules.get("tokenmagic")?.active || api !== globalThis.TokenMagic || !this.isAvailable() || user !== game.user || activeElement !== document.activeElement || scene !== canvas.scene || level !== canvas.level || name !== targetLayer() || !eligible(name)) return false;
+            if (!game.modules.get("tokenmagic")?.active || api !== globalThis.TokenMagic || !this.isAvailable() || user !== game.user || activeElement !== document.activeElement || scene !== canvas.scene || level !== canvas.level || layer !== canvas.activeLayer || name !== targetLayer() || !eligible(name)) return false;
             const live = Array.from(canvas.activeLayer.controlled || []);
-            return live.length === targets.length && targets.every(({ placeable, doc, id }) => id && live.includes(placeable) && !placeable.destroyed && placeable.document === doc && doc.id === id && doc.documentName === name && !doc.locked && doc.isOwner && doc.canUserModify?.(user, "update") === true && (!doc.parent || doc.parent === scene) && (!scene.getEmbeddedDocument || scene.getEmbeddedDocument(name, id) === doc) && (!level || doc.includedInLevel?.(level.id) !== false));
+            return live.length === targets.length && targets.every(({ placeable, doc, id }) => id && live.includes(placeable) && placeable.controlled !== false && !placeable.destroyed && !editingText(placeable) && placeable.document === doc && doc.id === id && doc.documentName === name && !doc.locked && doc.isOwner && doc.canUserModify?.(user, "update") === true && (!doc.parent || doc.parent === scene) && (!scene.getEmbeddedDocument || scene.getEmbeddedDocument(name, id) === doc) && (!level || doc.includedInLevel?.(level.id) !== false));
           };
           return [{
             id: "tokenmagic:apply-filters",
@@ -37757,7 +37814,7 @@ ${cue.notes ?? ""}`;
         const name = targetLayer();
         if (!name || !eligible(name)) return;
         const selection = Array.from(canvas.activeLayer.controlled || []);
-        if (!selection.length || selection.some((p) => typeof p._onkeydown === "function" && typeof p._pendingText === "string")) return;
+        if (!selection.length || selection.some(editingText)) return;
         const text = _clipboardReadDataTransferText(transfer, "text/plain") || _clipboardReadDataTransferText(transfer, "application/json");
         const filters = extractTmfxParams(text);
         if (!filters || !require_budgets().allowTransfer(transfer)) return;
@@ -38853,7 +38910,7 @@ ${cue.notes ?? ""}`;
       var { canEdit } = require_receivers();
       var { _clipboardEscapeHtml } = require_text();
       function parseResults(source, format, column, start) {
-        if (!source?.trim() || source.length > 65536 || !Number.isSafeInteger(start) || start < 1 || !Number.isInteger(column) || column < 1 || column > 64 || !["lines", "csv", "tsv"].includes(format)) return null;
+        if (typeof source !== "string" || source.length > 65536 || !source.trim() || !Number.isSafeInteger(start) || start < 1 || !Number.isInteger(column) || column < 1 || column > 64 || !["lines", "csv", "tsv"].includes(format)) return null;
         const sep = { csv: ",", tsv: "	" }[format];
         const results = [];
         let blanks = 0, columns;
@@ -38931,7 +38988,7 @@ ${cue.notes ?? ""}`;
         const dialog = doc.createElement("dialog");
         dialog.setAttribute("aria-label", "Paste new text results");
         dialog.className = "pe-table-results";
-        dialog.innerHTML = '<h2>Paste new text results</h2><p>Use column 1 for lines. CSV and TSV allow quoted line breaks. Remove headers first. Empty entries are skipped. Save other table edits before continuing.</p><label>Format <select><option value="lines">Lines</option><option value="csv">CSV</option><option value="tsv">TSV</option></select></label> <label>Text column <input type="number" min="1" max="64" value="1"></label><textarea rows="7" maxlength="65536" aria-label="Results" autofocus></textarea><pre></pre><button type="button">Cancel</button><button type="button" disabled>Append results</button>';
+        dialog.innerHTML = '<h2>Paste new text results</h2><p>Use column 1 for lines. CSV and TSV allow quoted line breaks. Remove headers first. Empty entries are skipped. Save other table edits before continuing.</p><label>Format <select><option value="lines">Lines</option><option value="csv">CSV</option><option value="tsv">TSV</option></select></label> <label>Text column <input type="number" min="1" max="64" value="1"></label><textarea rows="7" aria-label="Results" autofocus></textarea><pre></pre><button type="button">Cancel</button><button type="button" disabled>Append results</button>';
         const [cancel, submit] = dialog.querySelectorAll("button");
         const preview = dialog.querySelector("pre");
         const state = () => JSON.stringify([table.formula, table.results.contents.map((r) => [r.id, r.range, r.weight, r.drawn])]);
@@ -38939,13 +38996,18 @@ ${cue.notes ?? ""}`;
         const start = table.results.contents.reduce((n, result) => Math.max(n, result.range[1] + 1), 1);
         let batch;
         dialog.oninput = () => {
+          const text = dialog.querySelector("textarea").value;
           batch = parseResults(
-            dialog.querySelector("textarea").value,
+            text,
             dialog.querySelector("select").value,
             dialog.querySelector("input").valueAsNumber,
             start
           );
           submit.disabled = !batch;
+          if (text.length > 65536) {
+            preview.textContent = "Paste at most 65,536 characters. No results were added.";
+            return;
+          }
           preview.textContent = batch ? batch.results.length + " new results. " + batch.blanks + " blank entries skipped.\nFormula stays " + table.formula + ". Review its range before rolling.\n" + batch.results.map((r) => r.range[0] + ". " + r.name).join("\n") : "Check the selected column, row widths and closing quotes. Use at most 200 text results without links, commands or markup.";
         };
         cancel.onclick = () => dialog.close();
@@ -40571,11 +40633,9 @@ ${cue.notes ?? ""}`;
       var { fileChoice } = require_file_choice();
       var { _clipboardGetMediaKind } = require_media();
       var { _clipboardCanUseCanvasMedia } = require_settings();
-      var { CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_CONTEXT_USER_MONTH } = require_constants();
       var {
         _clipboardHasCoreFileUploadPermissions,
         _clipboardGetUploadDestination,
-        _clipboardGetUploadPathOrganizationSetting,
         _clipboardCreateFolderIfMissing,
         _clipboardUploadBlob,
         _clipboardUploadAudioBlob,
@@ -40598,13 +40658,8 @@ ${cue.notes ?? ""}`;
         if (!validUploadRoute(route)) return null;
         const access = options?.access;
         const uploadContext = ["image", "video"].includes(kind) ? "document-art" : kind;
-        const resolve = () => {
-          const folder = _clipboardGetUploadDestination({ uploadContext });
-          if (route && _clipboardGetUploadPathOrganizationSetting() === CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_CONTEXT_USER_MONTH) {
-            folder.target += "/" + route;
-          }
-          return folder;
-        };
+        const location = { uploadContext, subfolder: route };
+        const resolve = () => _clipboardGetUploadDestination(location);
         const destination = resolve();
         const valid = () => {
           access?.checkAccess();
@@ -40620,7 +40675,7 @@ ${cue.notes ?? ""}`;
           if (!file || !valid()) return null;
         }
         const also = options?.frame === "portrait" ? "adapter" : ["pdf", "audio"].includes(kind) ? kind : null;
-        file = await require_upload_policy().prepareUpload(file, destination, { field, original, also, ...access });
+        file = await require_upload_policy().prepareUpload(file, destination, { field, original, also, ...location, ...access });
         if (!valid()) return null;
         checkOutput(file);
         await _clipboardCreateFolderIfMissing(destination);
@@ -40636,9 +40691,7 @@ ${cue.notes ?? ""}`;
   // src/storage/gesture-uploads.js
   var require_gesture_uploads = __commonJS({
     "src/storage/gesture-uploads.js"(exports, module) {
-      function validUploadRoute(route) {
-        return typeof route === "string" && (route === "" || /^[a-z0-9][a-z0-9_-]{0,63}$/i.test(route));
-      }
+      var { validUploadRoute } = require_upload_route();
       async function writeSelected(file, route, current, sequence, options) {
         const { documentFile, uploadDocumentFile } = require_document_files();
         const item = documentFile(file);
@@ -41509,6 +41562,13 @@ ${cue.notes ?? ""}`;
     "src/integrations/systems/prose.js"(exports, module) {
       function prose(raw, convert) {
         if (typeof raw !== "string" || raw.length > 65536 || /<[^>]+>|^ {4}\S|^\s*~~~/m.test(raw)) return raw;
+        if (/^\s*["[{]/.test(raw)) {
+          try {
+            JSON.parse(raw);
+            return raw;
+          } catch {
+          }
+        }
         const chunks = [];
         const close = { "[": "]", "{": "}" };
         let start = 0;
@@ -41595,9 +41655,9 @@ ${cue.notes ?? ""}`;
             /\b(regains?) +(\d{1,2}d\d{1,3}(?: *[+−-] *\d{1,3})?) +hit points\b/gi,
             (_, verb, dice) => verb + " [[/heal " + formula(dice) + "]] hit points"
           );
-          const withAwards = awards ? result.replace(/\b(\d{1,8}) +gp +each\b/gi, "[[/award $1gp each]]") : result;
+          const withAwards = awards ? result.replace(/(?<![\d.,+-])\b([1-9]\d{0,7}) *gp +each\b/gi, "[[/award $1gp each]]") : result;
           return conditions ? withAwards.replace(
-            /\b(prone|grappled|restrained|frightened|poisoned|stunned)\b/gi,
+            /\b(prone(?!\s+to\b)|grappled|restrained|frightened|poisoned|stunned)\b/gi,
             (name) => "&Reference[" + name.toLowerCase() + "]"
           ) : withAwards;
         });
@@ -41608,13 +41668,13 @@ ${cue.notes ?? ""}`;
         if (header) {
           let rest = body.slice(header.index + header[0].length);
           for (const key of abilities) {
-            const next = /^\s+(\d{1,2})\b(?: *\( *[+−-]?\d+ *\))?/.exec(rest);
+            const next = /^\s+(\d{1,2})\b(?![.,]\d)(?: *\( *[+−-]?\d+ *\))?/.exec(rest);
             if (!next) return;
             scores.set(key, +next[1]);
             rest = rest.slice(next[0].length);
           }
         } else {
-          for (const [, label, score] of body.matchAll(/\b(str|dex|con|int|wis|cha):?[ \t]+(\d{1,2})\b/gi)) {
+          for (const [, label, score] of body.matchAll(/\b(str|dex|con|int|wis|cha):?[ \t]+(\d{1,2})\b(?![.,]\d)/gi)) {
             const key = label.toLowerCase();
             if (scores.has(key)) return;
             scores.set(key, +score);
@@ -41642,13 +41702,13 @@ ${cue.notes ?? ""}`;
         const [name, ...lines] = raw.trim().split(/\r\n?|\n/).map((s) => s.trim()).filter(Boolean);
         if (!name || name.length > 100 || /^(?:Armor Class|AC|HP|Hit Points|Speed)\b/i.test(name)) return null;
         const body = lines.join("\n");
-        const ac = [...body.matchAll(/^(?:Armor Class|AC):?[ \t]+(\d{1,2})\b/gim)];
-        const hp = [...body.matchAll(/^(?:Hit Points|HP):?[ \t]+(\d{1,5})\b/gim)];
-        const speed = [...body.matchAll(/^Speed:?[ \t]+(\d{1,4})\b([^\n]*)/gim)];
+        const ac = [...body.matchAll(/^(?:Armor Class|AC):?[ \t]+(\d{1,2})\b(?![.,]\d)/gim)];
+        const hp = [...body.matchAll(/^(?:Hit Points|HP):?[ \t]+(\d{1,5})\b(?![.,]\d)/gim)];
+        const speed = [...body.matchAll(/^Speed:?[ \t]+(\d{1,4})\b(?![.,]\d)([^\n]*)/gim)];
         const scores = readScores(body);
         if (!scores || ac.length !== 1 || hp.length !== 1 || speed.length !== 1 || +hp[0][1] < 1) return null;
         const speeds = { walk: speed[0][1] };
-        for (const [, mode, n] of speed[0][2].matchAll(/\b(fly|climb|swim|burrow) +(\d{1,4})\b/gi)) speeds[mode.toLowerCase()] = n;
+        for (const [, mode, n] of speed[0][2].matchAll(/\b(fly|climb|swim|burrow) +(\d{1,4})\b(?![.,]\d)/gi)) speeds[mode.toLowerCase()] = n;
         const bonuses = (label) => (lines.find((s) => label.test(s)) ?? "").replace(label, "").split(",").map((s) => s.trim()).filter(Boolean);
         const traits = {};
         for (const [prefix, key] of [["Resistances", "dr"], ["Immunities", "di"], ["Vulnerabilities", "dv"]]) {
@@ -41815,12 +41875,12 @@ ${cue.notes ?? ""}`;
         return typeof value === "boolean" || Number.isSafeInteger(value);
       }
       function validRule(rule, item) {
-        const registry = game.pf2e.RuleElements;
-        const Rule = registry.builtin?.[rule.key];
-        if (!Rule || registry.all[rule.key] !== Rule || !supported.has(rule.key) || Object.entries(rule).some(([name, value]) => !Object.hasOwn(Rule.schema.fields, name) || !literal(value))) return false;
+        const registry = game.pf2e?.RuleElements;
+        const Rule = registry?.builtin?.[rule.key];
+        if (!Rule?.schema?.fields || registry.all?.[rule.key] !== Rule || !supported.has(rule.key) || Object.entries(rule).some(([name, value]) => !Object.hasOwn(Rule.schema.fields, name) || !literal(value))) return false;
         if (item.parent && !Rule.validActorTypes?.includes(item.parent.type)) return false;
         if (Object.hasOwn(rule, "value") && !Number.isSafeInteger(rule.value)) return false;
-        if (rule.key === "FlatModifier" && (!Number.isSafeInteger(rule.value) || rule.type === "ability" || !Array.isArray(rule.selector) || !rule.selector.length || !rule.selector.every((s) => /^[a-z][a-z0-9-]*$/.test(s)) || rule.removeAfterRoll || rule.damageType && !Object.hasOwn(CONFIG.PF2E.damageTypes, rule.damageType))) return false;
+        if (rule.key === "FlatModifier" && (!Number.isSafeInteger(rule.value) || rule.type === "ability" || !Array.isArray(rule.selector) || !rule.selector.length || !rule.selector.every((s) => /^[a-z][a-z0-9-]*$/.test(s)) || rule.removeAfterRoll || rule.damageType && !Object.hasOwn(CONFIG.PF2E?.damageTypes ?? {}, rule.damageType))) return false;
         try {
           const clean = Rule.schema.clean(structuredClone(rule), { migrate: false });
           if (Object.keys(rule).some((k) => JSON.stringify(clean[k]) !== JSON.stringify(rule[k]))) return false;
@@ -41832,10 +41892,14 @@ ${cue.notes ?? ""}`;
         }
       }
       function writable(item) {
-        if (game.system.id !== "pf2e" || !/^8\.7\./.test(game.system.version) || item?.documentName !== "Item" || !game.pf2e?.RuleElements?.all || !canEdit(item) || !game.user.hasRole(game.settings.get("pf2e", "minimumRulesUI"))) return false;
+        if (game.system.id !== "pf2e" || !/^8\.7\./.test(game.system.version) || item?.documentName !== "Item" || !game.pf2e?.RuleElements?.all || !canEdit(item) || typeof item.toObject !== "function" || typeof item.update !== "function" || !game.user.hasRole?.(game.settings.get("pf2e", "minimumRulesUI"))) return false;
         if (item.parent) {
           const actor = item.parent;
-          return actor.documentName === "Actor" && actor.items.get(item.id) === item && (actor.isToken ? actor.token?.actor === actor : game.actors.get(actor.id) === actor);
+          if (actor.documentName !== "Actor" || actor.items?.get?.(item.id) !== item) return false;
+          if (!actor.isToken) return game.actors.get(actor.id) === actor;
+          const token = actor.token;
+          const scene = token?.parent;
+          return token?.actor === actor && !!scene && game.scenes?.get(scene.id) === scene && scene.tokens?.get(token.id) === token;
         }
         const collection = item.pack ? game.packs.get(item.pack) : game.items;
         return collection?.get(item.id) === item && !collection.locked;
@@ -41946,7 +42010,7 @@ ${cue.notes ?? ""}`;
       }
       function createAction(ctx, api, current) {
         const { scene, level, canvasCoords } = ctx;
-        const isCurrent = () => current() && !_clipboardGetControlledPlaceables(canvas.tokens).length && game.user.can("ACTOR_CREATE") && game.user.can("TOKEN_CREATE") && _clipboardShouldCreateBackingActors() && _clipboardCanCreateDocument("Token") && _clipboardCanCreateOnScene("Token") && typeof api.createItemPile === "function";
+        const isCurrent = () => current() && !_clipboardGetControlledPlaceables(canvas.tokens).length && game.user.can("ACTOR_CREATE") && game.user.can("TOKEN_CREATE") && _clipboardShouldCreateBackingActors() && _clipboardCanCreateDocument("Token") && _clipboardCanCreateOnScene("Token") && typeof api.createItemPile === "function" && typeof api.isValidItemPile === "function" && typeof api.isItemPileContainer === "function";
         if (!Number.isFinite(canvasCoords?.x) || !Number.isFinite(canvasCoords?.y) || !isCurrent()) return [];
         const { x, y } = canvasCoords;
         return [{
@@ -41971,7 +42035,7 @@ ${cue.notes ?? ""}`;
               });
               const uuid = result?.tokenUuid;
               const token = typeof uuid === "string" && await foundry.utils.fromUuid(uuid);
-              if (token?.documentName === "Token" && token.uuid === uuid && token.parent === scene && !existing.has(token.id) && scene.tokens.get(token.id) === token && token.texture?.src === path) return [token];
+              if (token?.documentName === "Token" && token.uuid === uuid && token.parent === scene && !existing.has(token.id) && scene.tokens.get(token.id) === token && token.texture?.src === path && api.isValidItemPile(token) === true && api.isItemPileContainer(token) === true) return [token];
             } catch {
             }
             ui.notifications.error("Item Piles could not confirm a new container. Check the scene before trying again.");
@@ -42097,17 +42161,18 @@ ${cue.notes ?? ""}`;
         }
         return labels.size >= 5 && labels.has("SIZ") && labels.has("POW");
       }
-      async function openImporter(open, directory, doc, current) {
+      async function openImporter(start, doc, current, previous = null) {
         let timer, hook;
         try {
           const form = new Promise((resolve) => {
             timer = setTimeout(() => resolve(null), 3e3);
             hook = Hooks.once(renderHook, (app2, root, _context, options) => {
-              resolve(options?.isFirstRender && app2.id === dialogId && app2.element === root ? app2 : null);
+              const match = previous ? app2 === previous && !options?.isFirstRender : options?.isFirstRender;
+              resolve(match && app2.id === dialogId && app2.element === root ? app2 : null);
             });
           });
-          if (!current()) return null;
-          open.call(directory);
+          if (!current(previous?.element)) return null;
+          start();
           const app = await form;
           return app?.rendered && app.element.isConnected && app.element.ownerDocument === doc && foundry.applications.instances.get(dialogId) === app ? app : null;
         } finally {
@@ -42130,10 +42195,10 @@ ${cue.notes ?? ""}`;
           let opened;
           const allow = () => game.system.id === "CoC7" && game.system.version === "9.2" && canCreate("Actor") && game.user.hasPermission("ACTOR_CREATE") && (json ? game.user.can("FILES_UPLOAD") && !!CONFIG.Actor.dataModels?.character : languages.includes(game.i18n.lang) && !!CONFIG.Actor.dataModels?.npc && !!CONFIG.Actor.dataModels?.creature) && (!foundry.applications.instances.has(dialogId) || !!opened && foundry.applications.instances.get(dialogId) === opened) && (!doc.getElementById(dialogId) || doc.getElementById(dialogId) === opened?.element) && directory?.options?.actions?.actorImporter === open;
           const instruction = json ? "In Actors \u2192 Actor Importer, choose Dhole\u2019s House and select the original JSON file. Importing can upload a portrait." : "In Actors \u2192 Actor Importer, choose NPC or Creature. Paste the block again if you change type or language.";
-          return offer(view, {
-            id: json ? "coc7:investigator" : "coc7:block",
-            label: json ? "Review Dhole\u2019s House JSON" : "Review CoC7 NPC or creature",
-            priority: json ? 100 : 85,
+          const review = (creature) => offer(view, {
+            id: json ? "coc7:investigator" : creature ? "coc7:creature" : "coc7:block",
+            label: json ? "Review Dhole\u2019s House JSON" : creature ? "Review CoC7 Creature" : "Review CoC7 NPC",
+            priority: json ? 100 : creature ? 84 : 85,
             allow,
             map: json ? investigator : (text) => looksLikeCoC7Statblock(text) ? text : null,
             preview: (value) => [
@@ -42146,7 +42211,7 @@ ${cue.notes ?? ""}`;
                 ui.notifications.info(instruction);
                 return [];
               }
-              opened = await openImporter(open, directory, doc, current);
+              opened = await openImporter(() => open.call(directory), doc, current);
               if (!opened || !current(opened.element)) return false;
               const root = opened.element;
               const mode = root.querySelector('select[name="coc-entity-type"]');
@@ -42156,6 +42221,16 @@ ${cue.notes ?? ""}`;
                 if (!mode.querySelector('option[value="dholehouse"]')) return false;
                 mode.value = "dholehouse";
                 mode.dispatchEvent(new doc.defaultView.Event("change", { bubbles: true }));
+              } else if (creature) {
+                if (!mode.querySelector('option[value="creature"]')) return false;
+                const changed = await openImporter(() => {
+                  mode.value = "creature";
+                  mode.dispatchEvent(new doc.defaultView.Event("change", { bubbles: true }));
+                }, doc, current, opened);
+                if (!changed || !current(changed.element) || changed.element.querySelector('select[name="coc-entity-type"]')?.value !== "creature") return false;
+                const field = changed.element.querySelector('textarea[name="coc-pasted-character-data"]');
+                if (!field || field.disabled || field.readOnly || field.value) return false;
+                field.value = value;
               } else {
                 text.value = value;
               }
@@ -42163,6 +42238,8 @@ ${cue.notes ?? ""}`;
               return [];
             }
           });
+          const actions = review(false);
+          return !json && typeof open === "function" && actions.length ? actions.concat(review(true)) : actions;
         }
       };
       module.exports = { coc7, isDholesHouseJson, looksLikeCoC7Statblock };
@@ -42177,7 +42254,7 @@ ${cue.notes ?? ""}`;
       var compact = [
         /^[^:;\n]{1,120}:[ \t]*AC[ \t]+-?\d+\b/i,
         /;[ \t\n]*(?:HD|HitDice)[ \t]+\d+(?:\/\d+|[+-]\d+)?\b/i,
-        /;[ \t\n]*(?:THAC[O0][ \t]+-?\d+|Dmg[ \t]+\d+(?:d\d+|-\d+))\b/i,
+        /;[ \t\n]*(?:THAC[O0][ \t]+-?\d+|Dmg[ \t]+\d+(?:d\d+|-\d+)?)\b/i,
         /;[ \t\n]*(?:hp|MV)[ \t]+\d+\b/i
       ];
       var bestiary = [
@@ -42188,12 +42265,14 @@ ${cue.notes ?? ""}`;
       ];
       function parseArsMonster(raw) {
         if (typeof raw !== "string" || raw.length > 65536 || /^\s*[[{]|[<>]|\bAC\s+-?\d+\s*\[\d+\]/i.test(raw)) return null;
-        const text = raw.trim();
-        const lines = text.replace(/\r\n?/g, "\n");
+        const lines = raw.trim().replace(/\r\n?/g, "\n");
+        if (/\[\[|[@&]\w+\[/.test(lines)) return null;
         const short = compact.every((test) => test.test(lines));
         const long = bestiary.every((test) => test.test(lines));
         if (short === long || short && bestiary.some((test) => test.test(lines)) || long && (/^(?:ARMOU?R CLASS|HIT DICE|ATTACKS|DAMAGE)\b/i.test(lines) || compact[0].test(lines))) return null;
-        return { type: short ? "statblock" : "npctext", text };
+        if (short && /;[ \t\n]*AC[ \t]+-?\d+/i.test(lines)) return null;
+        if (long && /^.+?:/.test(lines.split("\n")[0])) return null;
+        return { type: short ? "statblock" : "npctext", text: raw };
       }
       var ars = {
         id: "system:ars",
@@ -42232,10 +42311,71 @@ ${cue.notes ?? ""}`;
     }
   });
 
+  // src/integrations/systems/import-targets.js
+  var require_import_targets = __commonJS({
+    "src/integrations/systems/import-targets.js"(exports, module) {
+      var { bindSheet, canEdit, canCreate } = require_receivers();
+      var { _clipboardEscapeHtml } = require_text();
+      var object = (value) => value && typeof value === "object" && !Array.isArray(value);
+      var named = (value) => typeof value === "string" && !!value.trim() && value.length <= 240 && !/[<>\p{Cc}]/u.test(value);
+      var count = (n) => Number.isSafeInteger(n) && n >= 0;
+      function inert(text) {
+        return _clipboardEscapeHtml(text).replace(/@(?=[a-z]+\[)/gi, "@\u200B").replaceAll("[[", "[\u200B[");
+      }
+      function sheetImport(app, { systemId, surface, anchor, accepts, label }) {
+        const doc = app.document ?? app.object;
+        const root = app.element?.nodeType === 1 ? app.element : app.element?.[0];
+        if (game.system.id !== systemId || !root?.isConnected || app.isEditable === false || !accepts(doc) || !canEdit(doc)) return;
+        const container = root.querySelector(anchor);
+        if (!container || container.querySelector(".pe-" + surface)) return;
+        const target = root.ownerDocument.createElement("div");
+        target.tabIndex = 0;
+        target.className = "form-group pe-" + surface;
+        target.setAttribute("aria-keyshortcuts", "Control+V Meta+V");
+        target.textContent = label;
+        container.prepend(target);
+        bindSheet(target, {
+          app,
+          receiverId: "system:" + systemId,
+          surface,
+          accepts: (current) => container.contains(target) && accepts(current)
+        });
+      }
+      function hasType(documentName, type) {
+        if (CONFIG[documentName]?.dataModels?.[type]) return true;
+        return game.system.id === "shadowrun2e" && !!(game.model?.[documentName]?.[type] || game.system.documentTypes?.[documentName]?.[type]);
+      }
+      function canMakeActor(type) {
+        return canCreate("Actor") && hasType("Actor", type) && typeof CONFIG.Actor.documentClass.create === "function";
+      }
+      function canEmbed(item, actor) {
+        const Item = CONFIG.Item?.documentClass;
+        if (!hasType("Item", item.type) || typeof Item !== "function") return false;
+        const draft = new Item(item, { parent: actor, strict: true });
+        return draft.canUserModify(game.user, "create") === true;
+      }
+      async function createActor(data, view, current) {
+        if (!current() || !canMakeActor(data.type)) return null;
+        const Actor = CONFIG.Actor.documentClass;
+        const source = { ...data, folder: view.folder ?? null };
+        if (data.items?.length) {
+          const draft = new Actor({ ...source, items: [] }, { strict: true });
+          if (!data.items.every((item) => canEmbed(item, draft))) {
+            ui.notifications.warn("Check permission to create all the embedded Items before importing.");
+            return null;
+          }
+        }
+        return current() ? Actor.create(source) : null;
+      }
+      module.exports = { object, named, count, inert, sheetImport, hasType, canMakeActor, canEmbed, createActor };
+    }
+  });
+
   // src/integrations/systems/swade.js
   var require_swade = __commonJS({
     "src/integrations/systems/swade.js"(exports, module) {
       var { canCreate } = require_receivers();
+      var { createActor } = require_import_targets();
       var { offer } = require_structured();
       var { _clipboardEscapeHtml } = require_text();
       var attributes = ["Agility", "Smarts", "Spirit", "Strength", "Vigor"];
@@ -42280,8 +42420,8 @@ ${cue.notes ?? ""}`;
             groups.set(match[1], match[2].trim().replace(/[,;|]$/, ""));
           }
         }
-        const pace = /^(\d{1,3})\b/.exec(groups.get("Pace"));
-        const parry = /^(\d{1,3})\b/.exec(groups.get("Parry"));
+        const pace = /^(\d{1,3})[.;]?$/.exec(groups.get("Pace"));
+        const parry = /^(\d{1,3})[.;]?$/.exec(groups.get("Parry"));
         const tough = /^(\d{1,3})\b(?:[ \t]*\((\d{1,3})\))?[.;]?$/.exec(groups.get("Toughness"));
         if (!pace || !parry || !tough || +tough[2] > +tough[1]) return null;
         const list = (key) => (groups.get(key) ?? "").split(/[,;]/).map((s) => s.trim()).filter(Boolean);
@@ -42411,150 +42551,13 @@ ${cue.notes ?? ""}`;
                 opened = root;
               });
               if (!current()) return false;
-              const actor = await Actor.create(npcSource(npc, view.folder));
+              const actor = await createActor(npcSource(npc, view.folder), view, current);
               return actor ? [actor] : false;
             }
           });
         }
       };
       module.exports = { swade, normalizeSwadeStatblock, parseSwadeNpcFallback };
-    }
-  });
-
-  // src/integrations/systems/import-targets.js
-  var require_import_targets = __commonJS({
-    "src/integrations/systems/import-targets.js"(exports, module) {
-      var { bindSheet, canEdit, canCreate } = require_receivers();
-      var { _clipboardEscapeHtml } = require_text();
-      var object = (value) => value && typeof value === "object" && !Array.isArray(value);
-      var named = (value) => typeof value === "string" && !!value.trim() && value.length <= 240 && !/[<>\p{Cc}]/u.test(value);
-      var count = (n) => Number.isSafeInteger(n) && n >= 0;
-      function inert(text) {
-        return _clipboardEscapeHtml(text).replace(/@(?=[a-z]+\[)/gi, "@\u200B").replaceAll("[[", "[\u200B[");
-      }
-      function sheetImport(app, { systemId, surface, anchor, accepts, label }) {
-        const doc = app.document ?? app.object;
-        const root = app.element?.nodeType === 1 ? app.element : app.element?.[0];
-        if (game.system.id !== systemId || !root?.isConnected || app.isEditable === false || !accepts(doc) || !canEdit(doc)) return;
-        const container = root.querySelector(anchor);
-        if (!container || container.querySelector(".pe-" + surface)) return;
-        const target = root.ownerDocument.createElement("div");
-        target.tabIndex = 0;
-        target.className = "form-group pe-" + surface;
-        target.setAttribute("aria-keyshortcuts", "Control+V Meta+V");
-        target.textContent = label;
-        container.prepend(target);
-        bindSheet(target, {
-          app,
-          receiverId: "system:" + systemId,
-          surface,
-          accepts: (current) => container.contains(target) && accepts(current)
-        });
-      }
-      function hasType(documentName, type) {
-        if (CONFIG[documentName]?.dataModels?.[type]) return true;
-        return game.system.id === "shadowrun2e" && !!(game.model?.[documentName]?.[type] || game.system.documentTypes?.[documentName]?.[type]);
-      }
-      function canMakeActor(type) {
-        return canCreate("Actor") && hasType("Actor", type) && typeof CONFIG.Actor.documentClass.create === "function";
-      }
-      function canEmbed(item, actor) {
-        const Item = CONFIG.Item?.documentClass;
-        if (!hasType("Item", item.type) || typeof Item !== "function") return false;
-        const draft = new Item(item, { parent: actor, strict: true });
-        return draft.canUserModify(game.user, "create") === true;
-      }
-      async function createActor(data, view, current) {
-        if (!current() || !canMakeActor(data.type)) return null;
-        const Actor = CONFIG.Actor.documentClass;
-        const source = { ...data, folder: view.folder ?? null };
-        if (data.items?.length) {
-          const draft = new Actor({ ...source, items: [] }, { strict: true });
-          if (!data.items.every((item) => canEmbed(item, draft))) {
-            ui.notifications.warn("Check permission to create all the embedded Items before importing.");
-            return null;
-          }
-        }
-        return current() ? Actor.create(source) : null;
-      }
-      module.exports = { object, named, count, inert, sheetImport, hasType, canMakeActor, canEmbed, createActor };
-    }
-  });
-
-  // src/integrations/systems/lancer.js
-  var require_lancer = __commonJS({
-    "src/integrations/systems/lancer.js"(exports, module) {
-      var { canEdit } = require_receivers();
-      var { parseJson, offer } = require_structured();
-      var { object, named, count, sheetImport, canMakeActor } = require_import_targets();
-      function pilot(raw) {
-        if (!object(raw)) return null;
-        const wrapped = Object.hasOwn(raw, "EXPORT_TYPE");
-        if (wrapped && raw.EXPORT_TYPE !== "Save Pilot") return null;
-        const p = wrapped ? raw.data : raw;
-        if (!object(p) || ![p.name, p.callsign, p.id].every(named) || !count(p.level) || !Array.isArray(p.mechSkills) || p.mechSkills.length !== 4 || !p.mechSkills.every(Number.isFinite)) return null;
-        const v3 = wrapped || Object.hasOwn(p, "originId");
-        if (v3 ? p.itemType !== "pilot" || !Object.hasOwn(p, "originId") || !Array.isArray(p.loadouts) || !p.loadouts.every(object) : !object(p.loadout) || "itemType" in p || "data" in p) return null;
-        for (const key of ["mechs", "skills", "talents"]) {
-          if (!Array.isArray(p[key]) || p[key].length > 512 || !p[key].every((item) => object(item) && named(item.id) && (key === "mechs" ? named(item.name) : count(item.rank)))) return null;
-        }
-        return {
-          raw,
-          version: v3 ? "v3" : "v2",
-          name: p.name,
-          callsign: p.callsign,
-          count: p.mechs.length,
-          mechs: p.mechs.map((m) => m.name),
-          references: [...p.skills, ...p.talents].map((item) => item.id)
-        };
-      }
-      function detectCompConPilotJson(raw) {
-        return pilot(parseJson(raw));
-      }
-      function writable(doc) {
-        return doc?.documentName === "Actor" && doc.type === "pilot" && canEdit(doc);
-      }
-      var lancer = {
-        id: "system:lancer",
-        systemId: "lancer",
-        label: "LANCER",
-        targets: ["sheet", "directory", "canvas"],
-        kinds: ["json"],
-        onReady() {
-          Hooks.on("renderLancerPilotSheet", (app) => sheetImport(app, {
-            systemId: "lancer",
-            surface: "pilot",
-            anchor: '[data-tab="cloud"] .file-import',
-            accepts: writable,
-            label: "Focus here to review a pasted COMP/CON pilot for RM-4 sync"
-          }));
-        },
-        resolveActions(view) {
-          const sync = view.surface === "pilot";
-          if (!["empty", "actors", "pilot"].includes(view.surface) || view.files.length && view.surface === "empty") return [];
-          const target = view.activeDocument;
-          return offer(view, {
-            id: sync ? "lancer:sync" : "lancer:create",
-            label: "Review COMP/CON data for manual sync",
-            priority: 100,
-            allow: () => game.system.id === "lancer" && !!CONFIG.Actor?.dataModels?.pilot && (sync ? writable(target) : canMakeActor("pilot")),
-            map: pilot,
-            preview: (value) => [
-              value.callsign + " \u2022 " + value.name + " \u2022 COMP/CON " + value.version,
-              sync ? "Replace " + target.name + " in RM-4. Current embedded Items: " + target.items.size : "New pilot in " + (game.folders?.get(view.folder)?.name || "Actors") + ".",
-              "Mechs: " + (value.mechs.join(", ") || "None"),
-              "Skill and talent IDs to check: " + (value.references.join(", ") || "None"),
-              "Check Core and LCP packs, linked mechs, deployables and permissions in RM-4.",
-              "Manual sync may replace Items. This review will not create or change any documents."
-            ].join("\n"),
-            apply() {
-              ui.notifications.info("Use the pilot sheet\u2019s RM-4 JSON import. Verify the linked mechs and required packs before syncing.");
-              return [];
-            }
-          });
-        }
-      };
-      module.exports = { lancer, detectCompConPilotJson };
     }
   });
 
@@ -42571,12 +42574,15 @@ ${cue.notes ?? ""}`;
       var ranges = ["melee", "veryClose", "close", "far", "veryFar"];
       var text = (value) => typeof value === "string" && value.length <= 8192 && !/[<>]/.test(value);
       function attack(name, range, bonus, formula, type) {
+        if (typeof range !== "string" || typeof formula !== "string") return null;
         const dice = /^([1-9]\d?)d(4|6|8|10|12|20)([+-]\d{1,3})?$/i.exec(formula);
         const key = ranges.find((k) => k.toLowerCase() === range?.toLowerCase().replaceAll(" ", ""));
         if (!dice || !named(name) || !key || !Number.isSafeInteger(bonus) || !["physical", "magical"].includes(type)) return null;
         return { name, range: key, bonus, formula, type, dice: "d" + dice[2], number: +dice[1], modifier: Number(dice[3] || 0) };
       }
       function checked(model) {
+        const written = [model.name, model.motives, model.impulses, model.strike?.name, ...model.features.map((f) => f.name)];
+        if (written.some((s) => typeof s === "string" && /\[\[|[@&]\w+\[/.test(s))) return null;
         if (!named(model.name) || !named(model.role) || !count(model.difficulty) || !count(model.tier) || model.tier < 1 || model.tier > 4 || model.features.length > 100 || !model.features.every((f) => named(f.name) && forms.includes(f.kind) && text(f.description))) return null;
         if (model.type === "environment") return text(model.impulses) && model.impulses.trim() && model.potential.every(named) ? model : null;
         return [model.hp, model.stress, model.major, model.severe].every(count) && model.hp && model.major < model.severe && text(model.motives) ? model : null;
@@ -42601,11 +42607,12 @@ ${cue.notes ?? ""}`;
         if (s.attack) {
           const main = s.attack.damage?.main;
           const value = main?.value;
-          if (!value || !count(value.flatMultiplier) || !Number.isSafeInteger(value.bonus ?? 0) || typeof value.dice !== "string" || !Array.isArray(main.type) || main.type.length !== 1) return null;
+          const bonus = s.attack.roll?.bonus;
+          if (!["string", "number"].includes(typeof bonus) || !/^[+-]?\d{1,3}$/.test(bonus) || !value || !count(value.flatMultiplier) || !Number.isSafeInteger(value.bonus ?? 0) || typeof value.dice !== "string" || !Array.isArray(main.type) || main.type.length !== 1) return null;
           strike = attack(
             s.attack.name,
             s.attack.range,
-            Number(s.attack.roll?.bonus),
+            Number(bonus),
             value.flatMultiplier + value.dice + (value.bonus ? (value.bonus > 0 ? "+" : "") + value.bonus : ""),
             main.type[0]
           );
@@ -42683,9 +42690,9 @@ ${cue.notes ?? ""}`;
       function resolve(model) {
         if (!model || !canMakeActor(model.type)) return null;
         const config = CONFIG.DH?.ACTOR;
-        const roles = model.type === "environment" ? config?.environmentTypes : config?.allAdversaryTypes?.();
+        const roles = model.type === "environment" ? config?.environmentTypes : typeof config?.allAdversaryTypes === "function" && config.allAdversaryTypes();
         const keys = Object.keys(roles ?? {}).filter((id) => [id, roles[id].label && game.i18n.localize(roles[id].label)].some((key) => key?.toLowerCase() === model.role.toLowerCase()));
-        if (keys.length !== 1 || model.features.some((f) => !Object.hasOwn(CONFIG.DH.ITEM.featureForm, f.kind))) return null;
+        if (keys.length !== 1 || model.features.some((f) => !CONFIG.Item?.dataModels?.feature || !Object.hasOwn(CONFIG.DH.ITEM?.featureForm ?? {}, f.kind))) return null;
         const references = (model.potential ?? []).map((name) => {
           const matches = game.actors.contents.filter((a) => a.type === "adversary" && a.name === name && a.testUserPermission(game.user, "OBSERVER"));
           return { name, uuid: matches.length === 1 ? matches[0].uuid : null };
@@ -42846,14 +42853,18 @@ ${cue.notes ?? ""}`;
       function addSkills(items, s) {
         if (!object(s) || !isRating(s.rating) || !validName(entryName(s))) return false;
         const selected = s.selectedConcentrations ?? [];
-        if (!Array.isArray(selected) || selected.length > 50) return false;
+        if (!Array.isArray(selected) || selected.length > 50 || s.requiresConcentration != null && typeof s.requiresConcentration !== "boolean") return false;
         if (!selected.length) items.push(skill(entryName(s), s.rating));
         for (const c of selected) {
           const name = typeof c === "string" ? c : entryName(c) ?? c?.concentration;
           if (!validName(name)) return false;
           const specs = c.selectedSpecializations ?? [];
           if (!Array.isArray(specs) || specs.length > 50) return false;
-          if (!specs.length) items.push(skill(entryName(s), s.rating, name, c.specialization ?? c.selectedSpecialization));
+          if (!specs.length) {
+            const specialization = c.specialization ?? c.selectedSpecialization;
+            if (specialization != null && specialization !== "" && !validName(specialization)) return false;
+            items.push(skill(entryName(s), s.rating, name, specialization));
+          }
           for (const spec of specs) {
             const sub = typeof spec === "string" ? spec : entryName(spec) ?? spec?.specialization;
             if (!validName(sub)) return false;
@@ -42878,13 +42889,17 @@ ${cue.notes ?? ""}`;
         adeptpower: ["currentLevel", "cost"]
       };
       function equipment(entry, type) {
-        if (!object(entry) || !validName(entryName(entry))) return null;
+        if (!object(entry) || !validName(entryName(entry)) || entry.Type != null && typeof entry.Type !== "string") return null;
         if (type === "gear") type = gearType(entry);
         const system = {};
         for (const key of fields[type]) {
           const aliases = { bioIndex: entry["Bio Index"], force: entry.Rating, currentLevel: entry.Level };
           const raw = entry[key] ?? entry[key[0].toUpperCase() + key.slice(1)] ?? aliases[key];
           if (raw == null || raw === "") continue;
+          if (raw === "-" && ["impact", "ballistic", "reach"].includes(key)) {
+            system[key] = 0;
+            continue;
+          }
           if (["drain", "range", "damage", "mode"].includes(key)) {
             if (!validName(raw)) return null;
             system[key] = raw;
@@ -42933,12 +42948,23 @@ ${cue.notes ?? ""}`;
           if (!Array.isArray(x[key]) || x[key].length > 100) return null;
           for (const entry of x[key]) {
             if (!object(entry) || !validName(entryName(entry))) return null;
-            extras.push(key + " \u2022 " + entryName(entry));
+            const name = entryName(entry).trim();
+            const type = { contacts: "contact", vehicles: "vehicle", drones: "vehicle", decks: "cyberdeck" }[key];
+            const system2 = type === "contact" ? { details: {} } : { model: name };
+            if (type === "contact") {
+              const concept = entry.Archtype ?? entry.Archetype ?? "Contact";
+              const level = entry.Level ?? 1;
+              if (!validName(concept) || !["string", "number"].includes(typeof level) || !/^[1-3]$/.test(level)) return null;
+              system2.details = { concept, contactLevel: +level };
+            }
+            if (key === "drones") system2.vehicleType = "drone";
+            extras.push({ key, name, type, system: system2 });
           }
         }
         if (!items.every(Boolean)) return null;
         const system = { attributes, magic };
-        if (["human", "elf", "dwarf", "troll", "ork"].includes(x.race?.toLowerCase?.())) system.details = { metatype: x.race.toLowerCase() };
+        if (x.race != null && !validName(x.race)) return null;
+        if (["human", "elf", "dwarf", "troll", "ork"].includes(x.race?.toLowerCase())) system.details = { metatype: x.race.toLowerCase() };
         return { name: x.street_name.trim(), system, items, extras };
       }
       function parseFasaSr2Statblock(raw) {
@@ -43009,6 +43035,8 @@ ${cue.notes ?? ""}`;
       var { canCreate } = require_receivers();
       var { hasType, canMakeActor, createActor, named } = require_import_targets();
       var { parseNullSheen, parseFasaSr2Statblock, parseChatter, fields } = require_sr2_model();
+      var { withDialogFocus } = require_dialog_focus();
+      var { _clipboardEscapeHtml } = require_text();
       function installed() {
         const system = game.system;
         return system.id === "shadowrun2e" && /^1\.0\.30$/.test(system.version) && [system.url, system.manifest].some((url) => /^https:\/\/github\.com\/JaredStowell\/foundry-sr2(\/|$)/i.test(url));
@@ -43028,7 +43056,13 @@ ${cue.notes ?? ""}`;
           }
         }
         const matches = model.items.map((item) => index.get(item.type + ":" + item.name.toLowerCase()));
-        return { ...model, matches };
+        const Actor = CONFIG.Actor.documentClass;
+        const optional = model.extras.filter((extra) => extra.type && canMakeActor(extra.type) && typeof Actor.createDocuments === "function");
+        return { ...model, matches, optional, Actor };
+      }
+      function extraLabel(extra) {
+        const details = extra.system.details;
+        return extra.key + " \u2022 " + extra.name + (details ? " \u2022 " + details.concept + " level " + details.contactLevel : "");
       }
       function summary(model) {
         const { attributes, magic, initiative } = model.system;
@@ -43042,13 +43076,34 @@ ${cue.notes ?? ""}`;
           model.name + (magic.awakened ? " \u2022 Awakened" : " \u2022 Mundane"),
           overview,
           initiative && "Initiative " + initiative.base + " + " + initiative.dice + "d6",
-          "SR2 calculates Reaction, Initiative and pools. Printed ratings remain in the biography.",
+          "SR2 calculates Reaction, Initiative and pools.",
+          model.system.biography && "The complete printed ratings and augmented values remain in the biography.",
           ...items,
-          model.extras.length && "Additional assets omitted. Use the native importer to review them separately.",
-          ...model.extras
+          model.optional.length && "Additional Actors are off by default. Review separately before saving.",
+          ...model.extras.map((extra) => (model.optional.includes(extra) ? "Optional " : "Omitted ") + extraLabel(extra))
         ].filter(Boolean).join("\n");
       }
       async function importCharacter(model, view, current) {
+        const { optional, Actor } = model;
+        let include = false;
+        if (optional.length) {
+          const list = optional.map(extraLabel).join("\n");
+          const choice = await withDialogFocus((render) => foundry.applications.api.DialogV2.wait({
+            render,
+            window: { title: "Review additional SR2 Actors" },
+            rejectClose: false,
+            content: "<p>Contacts link to the new runner. Vehicles, drones and decks use system defaults. No equipment or ownership is copied into these additional Actors.</p><pre>" + _clipboardEscapeHtml(list) + "</pre>",
+            buttons: [
+              { action: "runner", label: "Runner only", default: true, callback: () => "runner" },
+              { action: "include", label: "Include " + optional.length + " additional Actors", callback: () => "include" },
+              { action: "cancel", label: "Cancel import", callback: () => null }
+            ]
+          }), view.activeElement);
+          if (!["runner", "include"].includes(choice)) return false;
+          include = choice === "include";
+        }
+        const valid = () => current() && CONFIG.Actor.documentClass === Actor && (!include || typeof Actor.createDocuments === "function" && optional.every((extra) => canMakeActor(extra.type)));
+        if (!valid()) return false;
         const items = [];
         for (const [i, item] of model.items.entries()) {
           const match = model.matches[i];
@@ -43057,7 +43112,7 @@ ${cue.notes ?? ""}`;
             continue;
           }
           const { pack, id } = match;
-          if (!current() || !readable(pack)) return false;
+          if (!current() || !readable(pack) || !Array.from(game.packs.values()).includes(pack)) return false;
           const doc2 = await pack.getDocument(id);
           if (!current() || !readable(pack) || !doc2 || doc2.type !== item.type || doc2.name.toLowerCase() !== item.name.toLowerCase()) return false;
           const catalog = {};
@@ -43067,12 +43122,31 @@ ${cue.notes ?? ""}`;
           }
           items.push({ ...item, system: { ...catalog, ...item.system } });
         }
-        if (model.matches.some((match) => match && !readable(match.pack))) return false;
+        const livePacks = new Set(game.packs?.values());
+        if (model.matches.some((match) => match && (!livePacks.has(match.pack) || !readable(match.pack)))) return false;
         const essence = model.system.attributes.essence;
         const loss = items.reduce((sum, item) => sum + (item.type === "cyberware" ? Number(item.system.essence) || 0 : 0), 0);
         essence.max = Math.min(6, essence.value + loss);
-        const doc = await createActor({ name: model.name, type: "character", system: model.system, items }, view, current);
-        return doc ? [doc] : false;
+        const doc = await createActor({ name: model.name, type: "character", system: model.system, items }, view, valid);
+        if (!doc) return false;
+        if (!include) return [doc];
+        const result = [doc];
+        try {
+          if (doc.id && valid()) {
+            const sources = optional.map(({ name, type, system }) => ({
+              name,
+              type,
+              folder: view.folder ?? null,
+              system: type === "contact" ? { details: { ...system.details, leaderId: doc.id } } : system
+            }));
+            result.push(...await Actor.createDocuments(sources));
+          }
+        } catch {
+        }
+        if (result.length !== optional.length + 1) {
+          ui.notifications.warn("The runner was saved. Check the Actors directory for missing additional Actors.");
+        }
+        return result;
       }
       function handout(view) {
         return offer(view, {
@@ -43259,10 +43333,10 @@ ${cue.notes ?? ""}`;
       }
       function positions(view, model) {
         const { scene, level, canvasCoords: cursor } = view;
-        if (view.surface !== "empty" || model.count < 2 || model.count > 24 || !scene || model.hp.length && model.hp.length !== model.count || scene !== canvas.scene || level !== (canvas.level ?? null) || scene.isView === false || level?.isView === false || !canvas.ready || !Number.isFinite(cursor?.x) || !Number.isFinite(cursor?.y) || !_clipboardCanCreateTokens() || !(game.user.isGM || game.user.hasPermission?.("TOKEN_CREATE") === true) || CONFIG.Token?.documentClass?.canUserCreate?.(game.user) !== true || typeof scene.createEmbeddedDocuments !== "function") return null;
-        const { sizeX, sizeY } = canvas.grid;
+        if (view.surface !== "empty" || model.count < 2 || model.count > 24 || !scene || model.hp.length && model.hp.length !== model.count || scene !== canvas.scene || level !== (canvas.level ?? null) || scene.isView === false || level?.isView === false || level && (!level.id || level.parent && level.parent !== scene || scene.levels?.get && scene.levels.get(level.id) !== level) || !canvas.ready || !Number.isFinite(cursor?.x) || !Number.isFinite(cursor?.y) || !_clipboardCanCreateTokens() || !(game.user.isGM || game.user.hasPermission?.("TOKEN_CREATE") === true) || !game.user.isGM && scene.canUserModify?.(game.user, "update") !== true || CONFIG.Token?.documentClass?.canUserCreate?.(game.user) !== true || typeof scene.createEmbeddedDocuments !== "function") return null;
+        const { sizeX, sizeY } = canvas.grid ?? {};
         const { sceneX: left, sceneY: top, sceneWidth: width, sceneHeight: height } = canvas.dimensions;
-        if (![sizeX, sizeY, left, top, width, height].every(Number.isFinite) || sizeX <= 0 || sizeY <= 0 || typeof canvas.grid.getTopLeftPoint !== "function" || canvas.grid.isHexagonal) return null;
+        if (![sizeX, sizeY, left, top, width, height].every(Number.isFinite) || sizeX <= 0 || sizeY <= 0 || cursor.x < left || cursor.y < top || cursor.x >= left + width || cursor.y >= top + height || typeof canvas.grid.getTopLeftPoint !== "function" || canvas.grid.isHexagonal) return null;
         const columns = Math.ceil(Math.sqrt(model.count));
         const points = [];
         for (let i = 0; i < model.count; i++) {
@@ -43396,7 +43470,6 @@ ${cue.notes ?? ""}`;
           require_coc7().coc7,
           require_ars().ars,
           require_swade().swade,
-          require_lancer().lancer,
           require_daggerheart().daggerheart,
           require_shadowrun2e().shadowrun2e,
           require_swords_wizardry().swordsWizardry

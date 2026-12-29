@@ -26,7 +26,6 @@ function initIntegrations() {
     require("./systems/coc7").coc7,
     require("./systems/ars").ars,
     require("./systems/swade").swade,
-    require("./systems/lancer").lancer,
     require("./systems/daggerheart").daggerheart,
     require("./systems/shadowrun2e").shadowrun2e,
     require("./systems/swords-wizardry").swordsWizardry,
