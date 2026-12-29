@@ -4360,6 +4360,78 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/support/privacy.js
+  var require_privacy = __commonJS({
+    "src/support/privacy.js"(exports, module) {
+      function requireGM() {
+        if (!game?.user?.isGM) throw new Error("Only a GM can view or export this report.");
+      }
+      var CLIPBOARD_IMAGE_SUPPORT_REDACTED_KEYS = /* @__PURE__ */ new Set([
+        "authorization",
+        "accesskeyid",
+        "apikey",
+        "cookie",
+        "cookies",
+        "password",
+        "secret",
+        "sessiontoken",
+        "secretaccesskey",
+        "storagestate",
+        "token"
+      ]);
+      function _clipboardStripUrlSecrets(value) {
+        if (typeof value !== "string") return value;
+        if (!/^https?:\/\//i.test(value)) return value;
+        try {
+          const parsedUrl = new URL(value);
+          parsedUrl.username = "";
+          parsedUrl.password = "";
+          parsedUrl.search = "";
+          parsedUrl.hash = "";
+          return parsedUrl.toString();
+        } catch (_error) {
+          return /[@?#]/.test(value) ? "[Redacted]" : value;
+        }
+      }
+      function _clipboardRedactSupportSecrets(value, seen = /* @__PURE__ */ new WeakSet()) {
+        if (value === null || value === void 0) return value;
+        if (typeof value === "string") {
+          if (/^\s*[[{]/.test(value)) {
+            try {
+              return JSON.stringify(_clipboardRedactSupportSecrets(JSON.parse(value), seen));
+            } catch {
+              return "[Redacted]";
+            }
+          }
+          return value.replace(/https?:\/\/[^\s"'\\]+/gi, (match) => _clipboardStripUrlSecrets(match));
+        }
+        if (typeof value === "number" || typeof value === "boolean") return value;
+        if (typeof value === "bigint") return value.toString();
+        if (typeof value !== "object") return String(value);
+        if (seen.has(value)) return "[Circular]";
+        seen.add(value);
+        if (Array.isArray(value)) {
+          const entries = value.map((entry) => _clipboardRedactSupportSecrets(entry, seen));
+          seen.delete(value);
+          return entries;
+        }
+        const output = {};
+        for (const [key, entry] of Object.entries(value)) {
+          if (key === "__proto__") continue;
+          const normalizedKey = String(key || "").replace(/[^a-z]/gi, "").toLowerCase();
+          if (CLIPBOARD_IMAGE_SUPPORT_REDACTED_KEYS.has(normalizedKey)) {
+            output[key] = "[Redacted]";
+            continue;
+          }
+          output[key] = _clipboardRedactSupportSecrets(entry, seen);
+        }
+        seen.delete(value);
+        return output;
+      }
+      module.exports = { requireGM, _clipboardStripUrlSecrets, _clipboardRedactSupportSecrets };
+    }
+  });
+
   // src/support/readiness.js
   var require_readiness = __commonJS({
     "src/support/readiness.js"(exports, module) {
@@ -4386,6 +4458,7 @@ var FoundryPasteEaterRuntime = (() => {
       } = require_storage();
       var { _clipboardGetSettingsThatDifferFromDefaults } = require_recommended_defaults();
       var { _clipboardNormalizeUploadRoot } = require_known_roots();
+      var { requireGM, _clipboardRedactSupportSecrets } = require_privacy();
       function _clipboardCreateReadinessItem(id, label, status, summary, remediation, details = null) {
         return { id, label, status, summary, remediation, details };
       }
@@ -4462,7 +4535,7 @@ var FoundryPasteEaterRuntime = (() => {
             "endpoint-visibility",
             "S3 endpoint visibility",
             isS3 ? endpoint ? "pass" : "warn" : "pass",
-            isS3 ? endpoint ? `Foundry is exposing an S3 endpoint/base URL for this world: ${endpoint}.` : "Foundry is not exposing an S3 endpoint/base URL to the client right now." : "Endpoint visibility only applies when the current source is S3-compatible storage.",
+            isS3 ? endpoint ? "Foundry exposes an S3 endpoint for this world." : "Foundry is not exposing an S3 endpoint/base URL to the client right now." : "Endpoint visibility only applies when the current source is S3-compatible storage.",
             isS3 ? "If the endpoint is blank unexpectedly, verify Foundry's server-side S3 configuration and the active AWS/session credentials." : "No action is needed unless you switch this module to an S3-compatible destination.",
             { endpointVisible: Boolean(endpoint), endpoint }
           )
@@ -4564,6 +4637,7 @@ var FoundryPasteEaterRuntime = (() => {
         return section;
       }
       function _clipboardGetReadinessReport() {
+        requireGM();
         const sections = [
           _clipboardEvaluateClientCapabilitySection(),
           _clipboardEvaluateStorageReadinessSection(),
@@ -4579,7 +4653,7 @@ var FoundryPasteEaterRuntime = (() => {
         return {
           generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
           statusCounts,
-          sections
+          sections: _clipboardRedactSupportSecrets(sections)
         };
       }
       module.exports = {
@@ -4618,55 +4692,9 @@ var FoundryPasteEaterRuntime = (() => {
       } = require_readiness();
       var { _clipboardGetConfiguredUploadRoot } = require_storage();
       var { _clipboardNormalizeUploadRoot } = require_known_roots();
-      var CLIPBOARD_IMAGE_SUPPORT_REDACTED_KEYS = /* @__PURE__ */ new Set([
-        "authorization",
-        "cookie",
-        "cookies",
-        "password",
-        "sessiontoken",
-        "secretaccesskey",
-        "storagestate",
-        "token"
-      ]);
-      function _clipboardStripUrlSecrets(value) {
-        if (typeof value !== "string") return value;
-        if (!/^https?:\/\//i.test(value)) return value;
-        try {
-          const parsedUrl = new URL(value);
-          parsedUrl.username = "";
-          parsedUrl.password = "";
-          parsedUrl.search = "";
-          parsedUrl.hash = "";
-          return parsedUrl.toString();
-        } catch (_error) {
-          return value;
-        }
-      }
-      function _clipboardRedactSupportSecrets(value, seen = /* @__PURE__ */ new WeakSet()) {
-        if (value === null || value === void 0) return value;
-        if (typeof value === "string") {
-          if (/^https?:\/\//i.test(value)) return _clipboardStripUrlSecrets(value);
-          return value.replace(/https?:\/\/[^\s"'\\]+/gi, (match) => _clipboardStripUrlSecrets(match));
-        }
-        if (typeof value === "number" || typeof value === "boolean") return value;
-        if (typeof value === "bigint") return value.toString();
-        if (Array.isArray(value)) return value.map((entry) => _clipboardRedactSupportSecrets(entry, seen));
-        if (typeof value !== "object") return String(value);
-        if (seen.has(value)) return "[Circular]";
-        seen.add(value);
-        const output = {};
-        for (const [key, entry] of Object.entries(value)) {
-          const normalizedKey = String(key || "").replace(/[^a-z]/gi, "").toLowerCase();
-          if (CLIPBOARD_IMAGE_SUPPORT_REDACTED_KEYS.has(normalizedKey)) {
-            output[key] = "[Redacted]";
-            continue;
-          }
-          output[key] = _clipboardRedactSupportSecrets(entry, seen);
-        }
-        seen.delete(value);
-        return output;
-      }
+      var { requireGM, _clipboardStripUrlSecrets, _clipboardRedactSupportSecrets } = require_privacy();
       function _clipboardGetSupportSettingsSnapshot() {
+        requireGM();
         return CLIPBOARD_IMAGE_SETTINGS_SCHEMA.map((setting) => {
           const value = _clipboardGetSetting(setting.key);
           const defaultValue = _clipboardGetShippedDefaultValue(setting.key);
@@ -4682,6 +4710,7 @@ var FoundryPasteEaterRuntime = (() => {
         });
       }
       function _clipboardCollectSupportBundle() {
+        requireGM();
         const browser = _clipboardGetBrowserContextSummary();
         return {
           generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
@@ -4709,10 +4738,18 @@ var FoundryPasteEaterRuntime = (() => {
             knownUploadRoots: _clipboardRedactSupportSecrets(_clipboardGetKnownUploadRoots({ includeCurrent: true }))
           },
           settings: _clipboardGetSupportSettingsSnapshot(),
-          logs: _clipboardRedactSupportSecrets(_clipboardGetLogHistory())
+          // Filenames, provider errors and pasted text can occur arbitrarily deep in
+          // verbose details. Only export the module's fixed event labels.
+          logs: _clipboardGetLogHistory().map(({ timestamp, level, message }) => ({
+            timestamp,
+            level,
+            message: _clipboardRedactSupportSecrets(message),
+            details: "[Redacted]"
+          }))
         };
       }
       function _clipboardCreateSupportBundleFile(bundle = _clipboardCollectSupportBundle()) {
+        requireGM();
         const safeTimestamp = bundle.generatedAt.replaceAll(":", "-");
         const filename = `foundry-paste-eater-support-${safeTimestamp}.json`;
         const content = JSON.stringify(bundle, null, 2);
@@ -4748,6 +4785,169 @@ var FoundryPasteEaterRuntime = (() => {
     }
   });
 
+  // src/support/usage.js
+  var require_usage = __commonJS({
+    "src/support/usage.js"(exports, module) {
+      var { recentUploads } = require_artifacts();
+      var { _clipboardGetConfiguredUploadRoot } = require_destination();
+      var { _clipboardCreateUploadRootKey } = require_known_roots();
+      var { requireGM } = require_privacy();
+      var day = 864e5;
+      var amount = (n) => Number.isSafeInteger(n) && n >= 0;
+      var artifactChoices = {
+        all: "All artifacts",
+        original: "Original",
+        derivative: "Derivative",
+        preview: "Preview",
+        poster: "Poster",
+        staging: "Temporary staging",
+        reference: "Unclassified reference"
+      };
+      var sharingChoices = { all: "All sharing", shared: "Shared", exclusive: "Exclusive", unknown: "Unknown" };
+      function providerUsage(key) {
+        const unknown = {
+          measuredAt: null,
+          usedBytes: null,
+          limitBytes: null,
+          remainingBytes: null,
+          state: "Unknown",
+          sharing: "unknown",
+          staging: []
+        };
+        const snapshots = [];
+        try {
+          Hooks.callAll?.("foundryPasteEaterUsage", key, (value2) => snapshots.push(value2));
+          const now = Date.now();
+          const [value] = snapshots;
+          if (snapshots.length !== 1 || value?.rootKey !== key || !amount(value.measuredAt) || value.measuredAt > now || !amount(value.usedBytes)) return unknown;
+          const { measuredAt, usedBytes, shared } = value;
+          const stale = now - measuredAt > day;
+          const limitBytes = amount(value.limitBytes) ? value.limitBytes : null;
+          const remainingBytes = stale || limitBytes === null ? null : Math.max(0, limitBytes - usedBytes);
+          const state = stale ? "Stale" : limitBytes === null ? "No reported limit" : usedBytes >= limitBytes ? "At limit" : usedBytes >= limitBytes * 0.8 ? "80% warning" : "Below 80%";
+          const sharing = shared === true ? "shared" : shared === false ? "exclusive" : "unknown";
+          const staging = [];
+          if (Array.isArray(value.staging)) {
+            for (const item of value.staging.slice(0, 100)) {
+              if (!amount(item?.count) || !item.count || !amount(item.bytes) || !amount(item.newestAt) || item.newestAt > measuredAt) continue;
+              staging.push({
+                kind: "staging",
+                count: item.count,
+                size: item.bytes,
+                sharing,
+                ageDays: Math.floor((now - item.newestAt) / day),
+                review: !stale && sharing === "exclusive" && item.isolated === true && item.unreferenced === true
+              });
+            }
+          }
+          return {
+            measuredAt: new Date(measuredAt).toISOString(),
+            usedBytes,
+            limitBytes,
+            remainingBytes,
+            state,
+            sharing,
+            staging
+          };
+        } catch {
+          return unknown;
+        }
+      }
+      function preview(items, { kind, sharing, days }) {
+        const result = { kind, sharing, days, matches: 0, review: 0, reviewBytes: 0, shared: 0, live: 0, uncertain: 0 };
+        for (const item of items) {
+          if (item.ageDays < days || kind !== "all" && kind !== item.kind || sharing !== "all" && sharing !== item.sharing) continue;
+          result.matches += item.count;
+          if (item.sharing === "shared") result.shared += item.count;
+          else if (item.referenced) result.live += item.count;
+          else if (item.review) {
+            result.review += item.count;
+            result.reviewBytes += item.size;
+          } else result.uncertain += item.count;
+        }
+        return result;
+      }
+      function collectUsage(roots, references, normalize, filters = {}) {
+        requireGM();
+        const now = Date.now();
+        const key = filters?.rootKey || _clipboardCreateUploadRootKey(_clipboardGetConfiguredUploadRoot());
+        const root = roots.find((item) => item.key === key);
+        if (!root) throw new Error("Choose a current or previously configured upload root.");
+        const kind = typeof filters?.kind === "string" && Object.hasOwn(artifactChoices, filters.kind) ? filters.kind : "all";
+        const sharing = typeof filters?.sharing === "string" && Object.hasOwn(sharingChoices, filters.sharing) ? filters.sharing : "all";
+        const days = amount(filters?.days) ? filters.days : 0;
+        const provider = providerUsage(root.key);
+        const paths = /* @__PURE__ */ new Map();
+        for (const ref of references) {
+          paths.set(ref.normalizedPath, (paths.get(ref.normalizedPath) || 0) + 1);
+        }
+        const operations = recentUploads();
+        const session = {
+          attempts: 0,
+          confirmedBytes: 0,
+          transferEstimate: 0,
+          incomplete: 0,
+          failed: 0,
+          outsideRoots: 0,
+          unobserved: 0,
+          confirmedWrites: 0,
+          lastAttempt: operations.length ? new Date(operations[0].measuredAt).toISOString() : null
+        };
+        const selected = [];
+        const observed = /* @__PURE__ */ new Set();
+        for (const { files, attempts, attemptedBytes, incomplete, measuredAt } of operations) {
+          session.attempts += attempts;
+          session.transferEstimate += attemptedBytes;
+          session.failed += attempts - files.length;
+          if (incomplete) session.incomplete++;
+          for (const file of files) {
+            session.confirmedWrites++;
+            session.confirmedBytes += file.size;
+            const matches = roots.filter((r) => r.source === file.source && r.bucket === file.bucket && (file.target === r.target || file.target.startsWith(r.target + "/")));
+            const path = normalize(file.path);
+            const refs = paths.get(path) || 0;
+            if (!refs) session.unobserved++;
+            if (matches.length !== 1) session.outsideRoots++;
+            else if (root === matches[0]) {
+              observed.add(path);
+              selected.push({
+                kind: file.kind,
+                count: 1,
+                size: file.size,
+                ageDays: Math.floor((now - measuredAt) / day),
+                referenced: Boolean(refs),
+                sharing: refs > 1 || provider.sharing === "shared" ? "shared" : "unknown"
+              });
+            }
+          }
+        }
+        if (!days) {
+          const previews = new Set(references.filter((ref) => ref.field.endsWith(".pdfPreview")).map((ref) => ref.normalizedPath));
+          for (const { normalizedPath, uploadRootKey } of references) {
+            if (uploadRootKey !== root.key || observed.has(normalizedPath)) continue;
+            observed.add(normalizedPath);
+            selected.push({
+              kind: previews.has(normalizedPath) ? "preview" : "reference",
+              count: 1,
+              referenced: true,
+              sharing: paths.get(normalizedPath) > 1 || provider.sharing === "shared" ? "shared" : "unknown"
+            });
+          }
+        }
+        const { staging, ...measurement } = provider;
+        return {
+          session,
+          rootKey: root.key,
+          rootLabel: root.label,
+          distinctPaths: paths.size,
+          provider: measurement,
+          retention: preview([...selected, ...staging], { kind, sharing, days })
+        };
+      }
+      module.exports = { collectUsage, artifactChoices, sharingChoices };
+    }
+  });
+
   // src/support/media-audit.js
   var require_media_audit = __commonJS({
     "src/support/media-audit.js"(exports, module) {
@@ -4760,12 +4960,14 @@ var FoundryPasteEaterRuntime = (() => {
         CLIPBOARD_IMAGE_MODULE_ID
       } = require_constants();
       var { _clipboardGetKnownUploadRoots } = require_known_roots();
+      var { requireGM, _clipboardRedactSupportSecrets } = require_privacy();
+      var { collectUsage } = require_usage();
       function _clipboardNormalizeAuditPath(path) {
         const rawPath = String(path || "").trim();
         if (!rawPath) return "";
         try {
           const parsedUrl = new URL(rawPath, globalThis.location?.origin || "http://localhost");
-          return parsedUrl.pathname.replace(/^\/+/, "");
+          return decodeURI(parsedUrl.pathname).replace(/^\/+/, "");
         } catch (_error) {
           return rawPath.replaceAll("\\", "/").replace(/^\/+/, "").replace(/[?#].*$/, "");
         }
@@ -4773,7 +4975,7 @@ var FoundryPasteEaterRuntime = (() => {
       function _clipboardMatchUploadRoot(path, uploadRoots) {
         const normalizedPath = _clipboardNormalizeAuditPath(path);
         if (!normalizedPath) return null;
-        return uploadRoots.find((root) => normalizedPath === root.target || normalizedPath.startsWith(`${root.target}/`)) || null;
+        return uploadRoots.reduce((match, root) => (!match || match.target.length < root.target.length) && (normalizedPath === root.target || normalizedPath.startsWith(`${root.target}/`)) ? root : match, null);
       }
       function _clipboardInferAuditContext(path, uploadRoot, fallbackContext) {
         const normalizedPath = _clipboardNormalizeAuditPath(path);
@@ -4788,9 +4990,9 @@ var FoundryPasteEaterRuntime = (() => {
       function _clipboardCollectChatMessagePaths(message) {
         const content = String(message?.content || "");
         if (!content.includes("foundry-paste-eater-chat-message")) return [];
-        const container = document.createElement("div");
+        const container = document.createElement("template");
         container.innerHTML = content;
-        const elements = Array.from(container.querySelectorAll("img[src], video[src], audio[src], source[src], a[href]"));
+        const elements = Array.from(container.content.querySelectorAll("img[src], video[src], audio[src], source[src], a[href]"));
         const paths = /* @__PURE__ */ new Set();
         for (const element of elements) {
           const value = element.getAttribute("src") || element.getAttribute("href") || "";
@@ -4830,6 +5032,7 @@ var FoundryPasteEaterRuntime = (() => {
         };
       }
       function _clipboardCollectDocumentMediaReferences(document2, uploadRoots, options) {
+        if (document2?.visible === false) return [];
         const path = document2?.texture?.src || document2?.img || "";
         const uploadRoot = _clipboardMatchUploadRoot(path, uploadRoots);
         const reference = _clipboardCreateAuditReference({
@@ -4868,10 +5071,12 @@ var FoundryPasteEaterRuntime = (() => {
         if (previewReference) references.push(previewReference);
         return references;
       }
-      function _clipboardCollectMediaAuditReport() {
+      function _clipboardCollectMediaAuditReport(filters = {}) {
+        requireGM();
         const uploadRoots = _clipboardGetKnownUploadRoots({ includeCurrent: true });
         const references = [];
         for (const actor of game?.actors?.contents || []) {
+          if (actor.visible === false) continue;
           references.push(..._clipboardCollectDocumentMediaReferences(actor, uploadRoots, {
             documentType: "Actor",
             documentId: actor.id,
@@ -4893,6 +5098,7 @@ var FoundryPasteEaterRuntime = (() => {
           if (prototypeReference) references.push(prototypeReference);
         }
         for (const scene of game?.scenes?.contents || []) {
+          if (scene.visible === false) continue;
           for (const token of scene?.tokens?.contents || []) {
             references.push(..._clipboardCollectDocumentMediaReferences(token, uploadRoots, {
               documentType: "Token",
@@ -4919,7 +5125,7 @@ var FoundryPasteEaterRuntime = (() => {
             references.push(..._clipboardCollectDocumentMediaReferences(note, uploadRoots, {
               documentType: "Note",
               documentId: note.id,
-              documentName: note.text || note.name || note.id,
+              documentName: note.name || note.id,
               field: "texture.src",
               fallbackContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_CANVAS,
               sceneId: scene.id || null,
@@ -4927,6 +5133,7 @@ var FoundryPasteEaterRuntime = (() => {
             }));
           }
           for (const sound of scene?.sounds?.contents || []) {
+            if (sound.visible === false) continue;
             const soundPath = sound?.path || "";
             const soundRoot = _clipboardMatchUploadRoot(soundPath, uploadRoots);
             const soundReference = _clipboardCreateAuditReference({
@@ -4944,7 +5151,9 @@ var FoundryPasteEaterRuntime = (() => {
           }
         }
         for (const playlist of game?.playlists?.contents || []) {
+          if (playlist.visible === false) continue;
           for (const sound of playlist?.sounds?.contents || []) {
+            if (sound.visible === false) continue;
             const soundPath = sound?.path || "";
             const soundRoot = _clipboardMatchUploadRoot(soundPath, uploadRoots);
             const soundReference = _clipboardCreateAuditReference({
@@ -4960,7 +5169,9 @@ var FoundryPasteEaterRuntime = (() => {
           }
         }
         for (const entry of game?.journal?.contents || []) {
+          if (entry.visible === false) continue;
           for (const page of entry?.pages?.contents || []) {
+            if (page.visible === false) continue;
             references.push(..._clipboardCollectJournalPdfPageReferences(entry, page, uploadRoots));
           }
         }
@@ -4994,8 +5205,30 @@ var FoundryPasteEaterRuntime = (() => {
             if (reference) references.push(reference);
           }
         }
+        for (const pack of game?.packs?.contents || []) {
+          if (pack.visible !== true) continue;
+          for (const row of pack.index?.contents || []) {
+            if (row.visible === false) continue;
+            const index = references.length + 1;
+            references.push(..._clipboardCollectDocumentMediaReferences(row, uploadRoots, {
+              documentType: "CompendiumIndex",
+              documentId: "row-" + index,
+              documentName: "Pack index",
+              field: row.texture?.src ? "texture.src" : "img",
+              fallbackContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_DOCUMENT_ART
+            }));
+          }
+        }
+        const usage = collectUsage(uploadRoots, references, _clipboardNormalizeAuditPath, filters);
         const groupsMap = /* @__PURE__ */ new Map();
+        const aliases = /* @__PURE__ */ new Map();
         for (const reference of references) {
+          const normalized = reference.normalizedPath;
+          if (!aliases.has(normalized)) aliases.set(normalized, "Asset " + (aliases.size + 1));
+          reference.path = reference.normalizedPath = aliases.get(normalized);
+          if (["ChatMessage", "JournalEntryPage", "AmbientSound", "PlaylistSound"].includes(reference.documentType) || /[?&#]|https?:\/\/|\.\w{2,5}$/i.test(reference.documentName)) {
+            reference.documentName = reference.documentId;
+          }
           const groupKey = [reference.uploadRootKey, reference.context, reference.documentType].join("|");
           const existingGroup = groupsMap.get(groupKey) || {
             key: groupKey,
@@ -5012,8 +5245,9 @@ var FoundryPasteEaterRuntime = (() => {
           ...group,
           references: group.references.sort((left, right) => left.normalizedPath.localeCompare(right.normalizedPath))
         })).sort((left, right) => left.uploadRootLabel.localeCompare(right.uploadRootLabel) || left.context.localeCompare(right.context) || left.documentType.localeCompare(right.documentType));
-        return {
+        return _clipboardRedactSupportSecrets({
           generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+          usage,
           uploadRoots,
           references: references.sort((left, right) => left.normalizedPath.localeCompare(right.normalizedPath)),
           groups,
@@ -5022,12 +5256,13 @@ var FoundryPasteEaterRuntime = (() => {
             groupCount: groups.length,
             rootCount: uploadRoots.length
           }
-        };
+        });
       }
       function _clipboardCreateMediaAuditFile(report = _clipboardCollectMediaAuditReport()) {
+        requireGM();
         const safeTimestamp = report.generatedAt.replaceAll(":", "-");
         const filename = `foundry-paste-eater-media-audit-${safeTimestamp}.json`;
-        const content = JSON.stringify(report, null, 2);
+        const content = JSON.stringify(report, (key, value) => ["documentName", "sceneName"].includes(key) ? void 0 : value, 2);
         const url = globalThis.URL?.createObjectURL?.(new Blob([content], { type: "application/json" })) || "";
         return { filename, content, url };
       }
@@ -5148,7 +5383,7 @@ var FoundryPasteEaterRuntime = (() => {
           registerPasteTarget: require_target_registry().registerPasteTarget,
           getReadinessReport: () => _clipboardGetReadinessReport(),
           collectSupportBundle: () => _clipboardCollectSupportBundle(),
-          collectMediaAuditReport: () => _clipboardCollectMediaAuditReport()
+          collectMediaAuditReport: (filters) => _clipboardCollectMediaAuditReport(filters)
         });
       }
       function _clipboardRegisterRuntimeApi() {
@@ -5177,6 +5412,8 @@ var FoundryPasteEaterRuntime = (() => {
       var { _clipboardCollectSupportBundle, _clipboardDownloadSupportBundle } = require_bundle();
       var { _clipboardCollectMediaAuditReport, _clipboardDownloadMediaAuditReport } = require_media_audit();
       var { _clipboardGetReadinessReport } = require_readiness();
+      var { artifactChoices, sharingChoices } = require_usage();
+      var { requireGM } = require_privacy();
       var FoundryPasteEaterReadinessSupportConfig = class extends CLIPBOARD_IMAGE_FORM_APPLICATION {
         static get defaultOptions() {
           return foundry.utils.mergeObject(super.defaultOptions, {
@@ -5221,6 +5458,7 @@ var FoundryPasteEaterRuntime = (() => {
         }
       };
       var FoundryPasteEaterUploadedMediaAuditConfig = class extends CLIPBOARD_IMAGE_FORM_APPLICATION {
+        filters = {};
         static get defaultOptions() {
           return foundry.utils.mergeObject(super.defaultOptions, {
             id: "foundry-paste-eater-uploaded-media-audit",
@@ -5233,9 +5471,18 @@ var FoundryPasteEaterRuntime = (() => {
           });
         }
         getData() {
-          const report = _clipboardCollectMediaAuditReport();
+          const report = _clipboardCollectMediaAuditReport(this.filters);
+          const { usage } = report;
+          const bytes = (count) => count === null ? "Unknown" : count.toLocaleString() + " B";
           return {
             report,
+            usage,
+            artifactChoices,
+            sharingChoices,
+            roots: Object.fromEntries(report.uploadRoots.map((root) => [root.key, root.label])),
+            used: bytes(usage.provider.usedBytes),
+            limit: bytes(usage.provider.limitBytes),
+            remaining: bytes(usage.provider.remainingBytes),
             groups: report.groups,
             summary: report.summary,
             uploadRoots: report.uploadRoots
@@ -5243,11 +5490,20 @@ var FoundryPasteEaterRuntime = (() => {
         }
         activateListeners(html) {
           super.activateListeners(html);
+          html.find('[data-action="refresh-audit"]').on("click", (event) => {
+            event.preventDefault();
+            requireGM();
+            const { elements } = event.currentTarget.form;
+            const days = Number(elements.days.value);
+            if (!Number.isSafeInteger(days) || days < 0) return ui.notifications.warn("Use whole days from zero.");
+            this.filters = { rootKey: elements.rootKey.value, kind: elements.kind.value, sharing: elements.sharing.value, days };
+            this.render(true);
+          });
           html.find('[data-action="download-media-audit"]').on("click", (event) => this._onDownloadMediaAudit(event));
         }
         _onDownloadMediaAudit(event) {
           event.preventDefault();
-          const report = _clipboardCollectMediaAuditReport();
+          const report = _clipboardCollectMediaAuditReport(this.filters);
           _clipboardDownloadMediaAuditReport(report);
           ui.notifications.info(`${CLIPBOARD_IMAGE_TITLE}: Downloaded the uploaded media audit report.`);
         }

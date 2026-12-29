@@ -8,7 +8,7 @@ function _clipboardCreateRuntimeApi() {
     registerPasteTarget: require("../ui/target-registry").registerPasteTarget,
     getReadinessReport: () => _clipboardGetReadinessReport(),
     collectSupportBundle: () => _clipboardCollectSupportBundle(),
-    collectMediaAuditReport: () => _clipboardCollectMediaAuditReport(),
+    collectMediaAuditReport: filters => _clipboardCollectMediaAuditReport(filters),
   });
 }
 

@@ -18,65 +18,14 @@ const {
 } = require("./readiness");
 const {_clipboardGetConfiguredUploadRoot} = require("../storage");
 const {_clipboardNormalizeUploadRoot} = require("./known-roots");
+const {requireGM, _clipboardStripUrlSecrets, _clipboardRedactSupportSecrets} = require("./privacy");
 
 /**
  * @typedef {import("../contracts").SupportBundle} SupportBundle
  */
 
-const CLIPBOARD_IMAGE_SUPPORT_REDACTED_KEYS = new Set([
-  "authorization",
-  "cookie",
-  "cookies",
-  "password",
-  "sessiontoken",
-  "secretaccesskey",
-  "storagestate",
-  "token",
-]);
-
-function _clipboardStripUrlSecrets(value) {
-  if (typeof value !== "string") return value;
-  if (!/^https?:\/\//i.test(value)) return value;
-
-  try {
-    const parsedUrl = new URL(value);
-    parsedUrl.username = "";
-    parsedUrl.password = "";
-    parsedUrl.search = "";
-    parsedUrl.hash = "";
-    return parsedUrl.toString();
-  } catch (_error) {
-    return value;
-  }
-}
-
-function _clipboardRedactSupportSecrets(value, seen = new WeakSet()) {
-  if (value === null || value === undefined) return value;
-  if (typeof value === "string") {
-    if (/^https?:\/\//i.test(value)) return _clipboardStripUrlSecrets(value);
-    return value.replace(/https?:\/\/[^\s"'\\]+/gi, match => _clipboardStripUrlSecrets(match));
-  }
-  if (typeof value === "number" || typeof value === "boolean") return value;
-  if (typeof value === "bigint") return value.toString();
-  if (Array.isArray(value)) return value.map(entry => _clipboardRedactSupportSecrets(entry, seen));
-  if (typeof value !== "object") return String(value);
-  if (seen.has(value)) return "[Circular]";
-
-  seen.add(value);
-  const output = {};
-  for (const [key, entry] of Object.entries(value)) {
-    const normalizedKey = String(key || "").replace(/[^a-z]/gi, "").toLowerCase();
-    if (CLIPBOARD_IMAGE_SUPPORT_REDACTED_KEYS.has(normalizedKey)) {
-      output[key] = "[Redacted]";
-      continue;
-    }
-    output[key] = _clipboardRedactSupportSecrets(entry, seen);
-  }
-  seen.delete(value);
-  return output;
-}
-
 function _clipboardGetSupportSettingsSnapshot() {
+  requireGM();
   return CLIPBOARD_IMAGE_SETTINGS_SCHEMA.map(setting => {
     const value = _clipboardGetSetting(setting.key);
     const defaultValue = _clipboardGetShippedDefaultValue(setting.key);
@@ -96,6 +45,7 @@ function _clipboardGetSupportSettingsSnapshot() {
  * @returns {SupportBundle}
  */
 function _clipboardCollectSupportBundle() {
+  requireGM();
   const browser = _clipboardGetBrowserContextSummary();
   return {
     generatedAt: new Date().toISOString(),
@@ -123,11 +73,16 @@ function _clipboardCollectSupportBundle() {
       knownUploadRoots: _clipboardRedactSupportSecrets(_clipboardGetKnownUploadRoots({includeCurrent: true})),
     },
     settings: _clipboardGetSupportSettingsSnapshot(),
-    logs: _clipboardRedactSupportSecrets(_clipboardGetLogHistory()),
+    // Filenames, provider errors and pasted text can occur arbitrarily deep in
+    // verbose details. Only export the module's fixed event labels.
+    logs: _clipboardGetLogHistory().map(({timestamp, level, message}) => ({
+      timestamp, level, message: _clipboardRedactSupportSecrets(message), details: "[Redacted]",
+    })),
   };
 }
 
 function _clipboardCreateSupportBundleFile(bundle = _clipboardCollectSupportBundle()) {
+  requireGM();
   const safeTimestamp = bundle.generatedAt.replaceAll(":", "-");
   const filename = `foundry-paste-eater-support-${safeTimestamp}.json`;
   const content = JSON.stringify(bundle, null, 2);

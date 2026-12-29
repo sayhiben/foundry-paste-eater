@@ -385,7 +385,8 @@ Start each posting check with an empty editor. Clear any leftover text from URL 
 6. Open `Uploaded Media Audit`.
    Expected: the panel groups current references by upload root, upload context, and document type.
 7. Export the uploaded-media audit as JSON.
-   Expected: the export contains current references only and does not claim to be a storage inventory or an orphan-cleanup report.
+   Expected: the export groups references by anonymous file label. Compare recent client writes with separately measured host totals. Check a stale snapshot and a missing provider. Remaining space should be unknown in both cases.
+8. Filter by a historical root, preview, sharing status and minimum age. Refresh and export. Check that settings, world documents and files are unchanged. Try all three report methods as a Player and expect denial. Use the [usage contract](docs/attachment-policy.md#adm09--reporting-and-retention) to test temporary staging with measured and unknown sharing.
 
 ### 11A. Error Reporting
 
