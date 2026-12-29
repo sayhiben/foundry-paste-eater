@@ -1,3 +1,4 @@
+import {readFileSync} from "node:fs";
 import {beforeEach, describe, expect, it, vi} from "vitest";
 import {loadRuntime} from "./runtime-env.js";
 import {flush} from "./spec-helpers.js";
@@ -71,6 +72,35 @@ describe("ADM01 FS09 AR10 CH01 upload rules", () => {
     expect(api.effectiveRule(profile, {field: "token", also: "portrait"}).rule).toMatchObject({mode: "review", output: 200});
   });
 
+  it("requires one chat audio review even when the audio preference is more specific", async () => {
+    const audio = {family: "audio", field: "audio", mode: "retain", output: 8388608};
+    const chat = {field: "chat", mode: "review"};
+    const confirm = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    foundry.applications.api = {DialogV2: {confirm}};
+    const blob = new File([readFileSync("test/assets/test-audio.wav")], "test.wav", {type: "audio/wav"});
+    const send = () => api._clipboardResolveAudioResource({blob}, {chat: true});
+    set({rules: [audio, chat]});
+    await expect(send()).rejects.toThrow("canceled");
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(env.MockFilePicker.browse).not.toHaveBeenCalled();
+    expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+    set({rules: [chat, audio]});
+    await send();
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(env.MockFilePicker.upload).toHaveBeenCalledOnce();
+  });
+
+  it("resolves each field before combining review, denial and hard limits", () => {
+    const context = {field: "audio", also: "chat", family: "audio", format: "wav"};
+    const audio = {field: "audio", mode: "review", output: 4000};
+    const chat = {field: "chat", format: "wav", mode: "retain", output: 8000};
+    const shared = rules => api.effectiveRule(validate(rules), context);
+    expect(shared([audio, chat])).toMatchObject({winner: "Rule 1", rule: {mode: "review", output: 4000}});
+    expect(shared([{mode: "review"}, chat]).rule.mode).toBe("review");
+    expect(shared([audio, chat, {...audio, family: "audio", mode: "retain"}]).rule.mode).toBe("retain");
+    expect(shared([audio, chat, {field: "audio", mode: "deny"}]).rule.mode).toBe("deny");
+  });
+
   it("prompts only for requested review and rechecks changes before writing", async () => {
     const file = new File(["hello"], "alpha.png", {type: "image/png"});
     const confirm = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true).mockImplementation(() => {
@@ -83,6 +113,14 @@ describe("ADM01 FS09 AR10 CH01 upload rules", () => {
     await expect(api._clipboardStoreChatImage(file)).resolves.toContain("alpha");
     await expect(api._clipboardStoreChatImage(file)).rejects.toThrow("changed");
     expect(env.MockFilePicker.upload).toHaveBeenCalledOnce();
+  });
+
+  it("invalidates approval if a profile is cleared during folder preparation", async () => {
+    set({rules: [{field: "chat", mode: "retain"}]});
+    env.MockFilePicker.browse.mockImplementationOnce(async () => set({}));
+    const file = new File(["hello"], "alpha.png", {type: "image/png"});
+    await expect(api._clipboardStoreChatImage(file)).rejects.toThrow("changed");
+    expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
   });
 
   it("checks retained image bounds and rejects an unprepared write", async () => {

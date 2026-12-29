@@ -1,8 +1,10 @@
+import {createRequire} from "node:module";
 import {readFileSync} from "node:fs";
 import {beforeEach, describe, expect, it, onTestFinished, vi} from "vitest";
 import {loadRuntime} from "./runtime-env.js";
 import {withMockImage} from "./spec-helpers.js";
 
+const require = createRequire(import.meta.url);
 const SVG = "image/svg+xml";
 const root = '<svg xmlns="http://www.w3.org/2000/svg"';
 const portrait = root + ' viewBox="0 0 50 100"><rect width="40" height="80" fill="red"/></svg>';
@@ -67,6 +69,38 @@ describe("FILE06 · CA04, CA09, SC01 and ED01", () => {
     expect(env.MockFilePicker.upload).toHaveBeenCalledOnce();
     expect(env.MockFilePicker.upload.mock.calls[0][2].type).toBe(SVG);
     expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps viewBox-only SVG bytes intact in chat and the picker when required", async () => {
+    env.settingsValues.set(setting, "svg");
+    env.settingsValues.set("foundry-paste-eater.upload-rules", JSON.stringify({
+      rules: [{field: "chat", keepOriginal: true}, {field: "picker", keepOriginal: true}],
+    }));
+    const source = svg(portrait);
+    const {preparePickerFile} = require("../../src/storage/picker-files.js");
+    const {readBytes} = require("../../src/storage/media-response.js");
+    const picker = await preparePickerFile(source, "media", env.api._clipboardGetUploadDestination());
+    await env.api._clipboardStoreChatImage(source);
+    const uploaded = env.MockFilePicker.upload.mock.calls[0][2];
+    for (const result of [uploaded, picker]) {
+      expect(await readBytes(result)).toEqual(await readBytes(source));
+    }
+    await expect(env.api._clipboardStoreChatImage(svg(root + ' viewBox="0 0 4 4"><script/></svg>')))
+      .rejects.toMatchObject({clipboardFileRejected: true});
+    expect(env.MockFilePicker.upload).toHaveBeenCalledOnce();
+  });
+
+  it("reviews the final SVG size when dimension normalization is allowed", async () => {
+    env.settingsValues.set(setting, "svg");
+    env.settingsValues.set("foundry-paste-eater.upload-rules", JSON.stringify({
+      rules: [{field: "chat", mode: "review"}],
+    }));
+    const confirm = vi.fn().mockResolvedValue(true);
+    foundry.applications.api = {DialogV2: {confirm}};
+    await env.api._clipboardStoreChatImage(svg(portrait));
+    const uploaded = env.MockFilePicker.upload.mock.calls[0][2];
+    expect(uploaded.size).toBeGreaterThan(svg(portrait).size);
+    expect(confirm.mock.calls[0][0].content).toContain(uploaded.size + " bytes out");
   });
 
   it("checks source bytes on download before any image and suppresses fallback Notes", async () => {

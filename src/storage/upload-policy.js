@@ -1,6 +1,6 @@
 const {effectiveRule, parseProfile, roles} = require("../settings/upload-rules");
 const {_clipboardGetSetting} = require("../settings/schema");
-const {_clipboardGetFileExtension, _clipboardNormalizeMimeType} = require("../media");
+const {_clipboardGetFileExtension, _clipboardNormalizeMimeType, _clipboardNormalizeSvgBlobForUpload} = require("../media");
 const {check, checkOutput, refuse} = require("./budgets");
 const {canonicalType} = require("./media-response");
 const {optimizeImage} = require("./optimize");
@@ -50,6 +50,35 @@ function checkResult(file, rule) {
   if (rule.codecs && !rule.codecs.includes(format)) refuse("This output format is not permitted by the upload rules.");
 }
 
+// A derivative must satisfy both the original and encoded format policies.
+// Carry the resolved input limits (including any earlier conversion) forward
+// as a ceiling, then evaluate each possible encoder in its own MIME context.
+function encodingRules(profile, input, rule, sourceSize) {
+  if (!profile.rules.some(row => row.format || row.mime)) return null;
+  const inherited = {host: {...rule, mode: undefined}, rules: profile.rules};
+  const candidates = new Map();
+  const encoders = ["webp", "png", "jpeg"];
+  for (const format of new Set(rule.codecs ?? encoders)) {
+    if (!encoders.includes(format)) continue;
+    const mime = "image/" + format;
+    const output = {...input, format, mime, originalMime: undefined, originalFormat: undefined};
+    let candidate;
+    try {
+      candidate = effectiveRule(inherited, output).rule;
+    } catch (error) {
+      // A conflict between the source and this output need not block other codecs.
+      if (!error.clipboardFileRejected) throw error;
+      continue;
+    }
+    if (candidate.mode === "deny" || candidate.keepOriginal || sourceSize > candidate.source ||
+        (candidate.codecs && !candidate.codecs.includes(format)) ||
+        (rule.attribution && candidate.attribution !== rule.attribution)) continue;
+    if (candidate.mode !== "review") candidate.mode = rule.mode;
+    candidates.set(mime, {...candidate, codecs: [format]});
+  }
+  return candidates;
+}
+
 async function prepareUpload(blob, destination, context) {
   const profile = parseProfile();
   if (!profile.rules.length && !Object.keys(profile.host).length) return blob;
@@ -59,7 +88,7 @@ async function prepareUpload(blob, destination, context) {
   const source = fileContext(original, destination, context);
   input.originalMime = source.mime;
   input.originalFormat = source.format;
-  const {rule, matches} = effectiveRule(profile, input);
+  let {rule, matches} = effectiveRule(profile, input);
   if (context.optional && rule.mode === "review") return null;
   if (rule.mode === "deny") refuse("The upload rules do not allow this file or destination.");
   if (rule.keepOriginal && source.format !== input.format) refuse("This rule requires the original format.");
@@ -73,17 +102,26 @@ async function prepareUpload(blob, destination, context) {
     if (!["png", "jpeg", "webp", "gif", "apng", "avif", "bmp"].includes(input.format)) {
       refuse("Cannot apply these image rules to this source. Export a compatible still.");
     }
-    output = await optimizeImage(blob, rule, input);
+    const candidates = encodingRules(profile, input, rule, Math.max(original.size, blob.size));
+    output = await optimizeImage(blob, rule, {...input, candidates});
+    if (output !== blob && candidates) {
+      rule = candidates.get(canonicalType(output.type));
+      if (!rule) refuse("The upload rules do not allow this encoded format.");
+      if (context.optional && rule.mode === "review") return null;
+    }
   } else if (sizing && ["texture", "video"].includes(input.family)) {
     refuse("Cannot verify the requested dimensions on this format.");
   }
+  if (!rule.keepOriginal && input.format === "svg") output = await _clipboardNormalizeSvgBlobForUpload(output);
   if (rule.keepOriginal && output !== blob) refuse("This field requires an unchanged original.");
   checkResult(output, rule);
   checkOutput(output);
   if (rule.mode === "review") {
+    const target = input.also === "chat" ? "chat" : input.also && input.also !== input.field
+      ? input.field + " and " + input.also : input.field;
     const confirmed = await foundry.applications.api.DialogV2.confirm({
       window: {title: "Review upload"},
-      content: "<p>Upload this " + input.family + " to " + input.field + "? " +
+      content: "<p>Upload this " + input.family + " to " + target + "? " +
         original.size + " bytes in, " + output.size + " bytes out.</p>",
       yes: {label: "Upload"}, no: {label: "Cancel", default: true}, rejectClose: false,
     });
@@ -94,14 +132,22 @@ async function prepareUpload(blob, destination, context) {
   return output;
 }
 
+// Approved files already have their final bytes. Unconfigured uploads retain
+// the usual SVG dimension normalization, including direct File Picker writes.
+function finalUploadBlob(blob) {
+  return approvals.has(blob) ? blob : _clipboardNormalizeSvgBlobForUpload(blob);
+}
+
 // Bind approval to the exact prepared object through asynchronous folder
 // creation. A changed rule, audience role or backend invalidates the write.
 function checkPrepared(blob, file, destination) {
-  const profile = parseProfile();
-  if (!profile.rules.length && !Object.keys(profile.host).length) return;
   const approval = approvals.get(blob);
+  if (!approval) {
+    const profile = parseProfile();
+    if (!profile.rules.length && !Object.keys(profile.host).length) return;
+  }
   if (!approval || approval.stamp !== signature(destination)) refuse("Upload rules changed. Paste again.");
   checkResult(file, approval.rule);
 }
 
-module.exports = {prepareUpload, checkPrepared, artContext};
+module.exports = {prepareUpload, checkPrepared, finalUploadBlob, artContext};
