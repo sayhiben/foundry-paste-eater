@@ -2793,6 +2793,27 @@ var FoundryPasteEaterRuntime = (() => {
         if (!values.length) refuse("Upload rules have no permitted format or destination in common.");
         return values;
       }
+      function fieldMode(matches, field) {
+        let best;
+        for (const { row, index } of matches) {
+          if (!row.mode || row.mode === "deny" || row.field && row.field !== field) continue;
+          const rank = specificity(row);
+          if (best && best.rank === rank && best.mode !== row.mode) {
+            refuse("Ambiguous upload rules " + best.index + " and " + index + ". Add a more precise selector.");
+          }
+          if (!best || rank > best.rank) best = { mode: row.mode, rank, index };
+        }
+        return best;
+      }
+      function sharedMode(matches, { field, also }) {
+        const first = fieldMode(matches, field);
+        if (!also || also === field) return first;
+        const second = fieldMode(matches, also);
+        if (!first || second?.mode === "review") return second;
+        if (!second || first.mode === "review") return first;
+        if (first.rank === second.rank && first.mode !== second.mode) return { mode: "review", index: null };
+        return first.rank >= second.rank ? first : second;
+      }
       function effectiveRule({ rules, host }, context, caps = limits()) {
         const result = {
           mode: "retain",
@@ -2802,6 +2823,8 @@ var FoundryPasteEaterRuntime = (() => {
           pixels: caps.pixels
         };
         const matches = rules.map((row, i) => ({ row, index: i + 1 })).filter(({ row }) => selectors.every((key) => row[key] === void 0 || row[key] === context[key] || key === "field" && row[key] === context.also || key === "format" && row[key] === context.originalFormat || key === "mime" && row[key] === context.originalMime));
+        const mode = sharedMode(matches, context);
+        if (mode) result.mode = mode.mode;
         const winners = {};
         let deny = false;
         let directionsMask = 3;
@@ -2812,13 +2835,9 @@ var FoundryPasteEaterRuntime = (() => {
           for (const key of sets) if (row[key]) result[key] = intersect(result[key], row[key]);
           for (const key of flags) if (row[key]) result[key] = true;
           if (row.scale) directionsMask &= directions.indexOf(row.scale);
-          for (const key of ["mode", "qualities", "attribution"]) {
-            if (row[key] === void 0 || row[key] === "deny") continue;
+          for (const key of ["qualities", "attribution"]) {
+            if (row[key] === void 0) continue;
             const rank = specificity(row);
-            if (key === "mode" && context.also && winners.mode?.rank === rank && row.mode !== result.mode) {
-              result.mode = "review";
-              continue;
-            }
             if (winners[key]?.rank === rank && JSON.stringify(row[key]) !== JSON.stringify(result[key])) {
               refuse("Ambiguous upload rules " + winners[key].index + " and " + index + ". Add a more precise selector.");
             }
@@ -2833,7 +2852,7 @@ var FoundryPasteEaterRuntime = (() => {
         }
         if (host.scale || matches.some(({ row }) => row.scale)) result.scale = directions[directionsMask];
         if (deny || context.destination && result.destinations && !result.destinations.includes(context.destination)) result.mode = "deny";
-        return { rule: result, matches: matches.map((m) => m.index), winner: result.mode === "deny" ? "Hard restriction" : winners.mode ? "Rule " + winners.mode.index : "Original file", enforcement: "Module checks only" };
+        return { rule: result, matches: matches.map((m) => m.index), winner: result.mode === "deny" ? "Hard restriction" : mode?.index ? "Rule " + mode.index : mode ? "Shared fields" : "Original file", enforcement: "Module checks only" };
       }
       function validateProfile(raw) {
         const profile = parseProfile(raw);
@@ -3407,7 +3426,20 @@ var FoundryPasteEaterRuntime = (() => {
           }
         }
       }
-      async function transform(blob, rule, signal) {
+      function encodingAttempts(width, height, rule, sizes, { candidates, grid }) {
+        if (!candidates) return sizes.map(([x, y]) => [x, y, rule]);
+        const attempts = [];
+        for (const candidate of candidates.values()) {
+          try {
+            for (const [x, y] of imageSizes(width, height, gridBounds(candidate, grid))) attempts.push([x, y, candidate]);
+          } catch (error) {
+            if (!error.clipboardFileRejected) throw error;
+          }
+        }
+        if (!attempts.length) refuse("No encoded format meets the upload rules. Check the format and dimension restrictions.");
+        return attempts.sort((a, b) => b[0] * b[1] - a[0] * a[1]);
+      }
+      async function transform(blob, rule, signal, context) {
         const type = blob.type.split(";")[0].trim().toLowerCase().replace(/^image\/jpg$/, "image/jpeg");
         check(blob.size, rule.source, "image source bytes");
         check(blob.size, limits().memory, "working memory bytes");
@@ -3428,9 +3460,9 @@ var FoundryPasteEaterRuntime = (() => {
           if (!source || rule.mode === "retain") {
             refuse("The original cannot meet the upload rules. Export a compatible file without changing its animation.");
           }
-          for (const [x, y] of sizes) {
+          for (const [x, y, outputRule] of encodingAttempts(width, height, rule, sizes, context)) {
             signal.throwIfAborted();
-            const file = await encode(source, x, y, rule, signal);
+            const file = await encode(source, x, y, outputRule, signal);
             if (file) return file;
           }
           refuse("No compatible image fits the byte, quality and legibility limits. Export a smaller image or ask the GM.");
@@ -3446,7 +3478,7 @@ var FoundryPasteEaterRuntime = (() => {
           output: Math.min(rule.output ?? Infinity, caps.output, caps.stored)
         };
         try {
-          return await bounded((signal) => transform(blob, resolved, signal), null, context.signal);
+          return await bounded((signal) => transform(blob, resolved, signal, context), null, context.signal);
         } catch (error) {
           if (error.clipboardFileRejected) throw error;
           refuse("Could not process this image locally. Export a smaller compatible image and try again.");
@@ -3461,7 +3493,7 @@ var FoundryPasteEaterRuntime = (() => {
     "src/storage/upload-policy.js"(exports, module) {
       var { effectiveRule, parseProfile, roles } = require_upload_rules();
       var { _clipboardGetSetting } = require_schema();
-      var { _clipboardGetFileExtension, _clipboardNormalizeMimeType } = require_media();
+      var { _clipboardGetFileExtension, _clipboardNormalizeMimeType, _clipboardNormalizeSvgBlobForUpload } = require_media();
       var { check, checkOutput, refuse } = require_budgets();
       var { canonicalType } = require_media_response();
       var { optimizeImage } = require_optimize();
@@ -3518,6 +3550,28 @@ var FoundryPasteEaterRuntime = (() => {
         const format = _clipboardGetFileExtension(file).replace(/^jpg$/, "jpeg");
         if (rule.codecs && !rule.codecs.includes(format)) refuse("This output format is not permitted by the upload rules.");
       }
+      function encodingRules(profile, input, rule, sourceSize) {
+        if (!profile.rules.some((row) => row.format || row.mime)) return null;
+        const inherited = { host: { ...rule, mode: void 0 }, rules: profile.rules };
+        const candidates = /* @__PURE__ */ new Map();
+        const encoders = ["webp", "png", "jpeg"];
+        for (const format of new Set(rule.codecs ?? encoders)) {
+          if (!encoders.includes(format)) continue;
+          const mime = "image/" + format;
+          const output = { ...input, format, mime, originalMime: void 0, originalFormat: void 0 };
+          let candidate;
+          try {
+            candidate = effectiveRule(inherited, output).rule;
+          } catch (error) {
+            if (!error.clipboardFileRejected) throw error;
+            continue;
+          }
+          if (candidate.mode === "deny" || candidate.keepOriginal || sourceSize > candidate.source || candidate.codecs && !candidate.codecs.includes(format) || rule.attribution && candidate.attribution !== rule.attribution) continue;
+          if (candidate.mode !== "review") candidate.mode = rule.mode;
+          candidates.set(mime, { ...candidate, codecs: [format] });
+        }
+        return candidates;
+      }
       async function prepareUpload(blob, destination, context) {
         const profile = parseProfile();
         if (!profile.rules.length && !Object.keys(profile.host).length) return blob;
@@ -3527,7 +3581,7 @@ var FoundryPasteEaterRuntime = (() => {
         const source = fileContext(original, destination, context);
         input.originalMime = source.mime;
         input.originalFormat = source.format;
-        const { rule, matches } = effectiveRule(profile, input);
+        let { rule, matches } = effectiveRule(profile, input);
         if (context.optional && rule.mode === "review") return null;
         if (rule.mode === "deny") refuse("The upload rules do not allow this file or destination.");
         if (rule.keepOriginal && source.format !== input.format) refuse("This rule requires the original format.");
@@ -3541,18 +3595,25 @@ var FoundryPasteEaterRuntime = (() => {
             refuse("Cannot apply these image rules to this source. Export a compatible still.");
           }
           if (context.optional) return null;
-          output = await optimizeImage(blob, rule, input);
+          const candidates = encodingRules(profile, input, rule, Math.max(original.size, blob.size));
+          output = await optimizeImage(blob, rule, { ...input, candidates });
+          if (output !== blob && candidates) {
+            rule = candidates.get(canonicalType(output.type));
+            if (!rule) refuse("The upload rules do not allow this encoded format.");
+          }
           if (output !== blob) require_artifacts().markDerivative(output);
         } else if (sizing && ["texture", "video"].includes(input.family)) {
           refuse("Cannot verify the requested dimensions on this format.");
         }
+        if (!rule.keepOriginal && input.format === "svg") output = await _clipboardNormalizeSvgBlobForUpload(output);
         if (rule.keepOriginal && output !== blob) refuse("This field requires an unchanged original.");
         checkResult(output, rule);
         checkOutput(output);
         if (rule.mode === "review") {
+          const target = input.also === "chat" ? "chat" : input.also && input.also !== input.field ? input.field + " and " + input.also : input.field;
           const confirmed = await foundry.applications.api.DialogV2.confirm({
             window: { title: "Review upload" },
-            content: "<p>Upload this " + input.family + " to " + input.field + "? " + original.size + " bytes in, " + output.size + " bytes out.</p>",
+            content: "<p>Upload this " + input.family + " to " + target + "? " + original.size + " bytes in, " + output.size + " bytes out.</p>",
             yes: { label: "Upload" },
             no: { label: "Cancel", default: true },
             rejectClose: false
@@ -3563,14 +3624,19 @@ var FoundryPasteEaterRuntime = (() => {
         approvals.set(output, { rule, stamp });
         return output;
       }
+      function finalUploadBlob(blob) {
+        return approvals.has(blob) ? blob : _clipboardNormalizeSvgBlobForUpload(blob);
+      }
       function checkPrepared(blob, file, destination) {
-        const profile = parseProfile();
-        if (!profile.rules.length && !Object.keys(profile.host).length) return;
         const approval = approvals.get(blob);
+        if (!approval) {
+          const profile = parseProfile();
+          if (!profile.rules.length && !Object.keys(profile.host).length) return;
+        }
         if (!approval || approval.stamp !== signature(destination)) refuse("Upload rules changed. Paste again.");
         checkResult(file, approval.rule);
       }
-      module.exports = { prepareUpload, checkPrepared, artContext };
+      module.exports = { prepareUpload, checkPrepared, finalUploadBlob, artContext };
     }
   });
 
@@ -3593,8 +3659,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardEnsureFilenameExtension,
         _clipboardGetFileExtension,
         _clipboardGetMimeTypeFromFilename,
-        _clipboardNormalizeMimeType,
-        _clipboardNormalizeSvgBlobForUpload
+        _clipboardNormalizeMimeType
       } = require_media();
       var { allowsOutput, svgMode, svgError } = require_svg();
       var { verifyLocalFile } = require_media_response();
@@ -3684,9 +3749,10 @@ var FoundryPasteEaterRuntime = (() => {
         if (_clipboardNormalizeMimeType(blob.type) === "image/svg+xml" && (!allowsOutput("svg") || !["svg", "ask"].includes(svgMode()))) {
           throw svgError("SVG upload is unavailable. Export a PNG instead.");
         }
-        const normalizedBlob = await _clipboardNormalizeSvgBlobForUpload(blob);
+        const { finalUploadBlob, checkPrepared } = require_upload_policy();
+        const normalizedBlob = await finalUploadBlob(blob);
         const file = _clipboardCreateUploadFile(normalizedBlob, Date.now(), options);
-        require_upload_policy().checkPrepared(options.prepared || prepared, file, targetFolder);
+        checkPrepared(options.prepared || prepared, file, targetFolder);
         const kind = options.artifact || artifactKind(blob);
         const fileDetails = _clipboardDescribeFile(file);
         _clipboardLog("info", "Uploading pasted media", {
@@ -12830,8 +12896,7 @@ var FoundryPasteEaterRuntime = (() => {
       var {
         _clipboardGetFilenameExtension,
         _clipboardGetFileExtension,
-        _clipboardNormalizeMimeType,
-        _clipboardNormalizeSvgBlobForUpload
+        _clipboardNormalizeMimeType
       } = require_media();
       var { readBytes, rejectedAttachment, verifyLocalFile } = require_media_response();
       var { bounded, check, checkBatch, checkOutput, limits } = require_budgets();
@@ -12898,9 +12963,8 @@ var FoundryPasteEaterRuntime = (() => {
         checkBatch([file]);
         let output;
         if (kind === "media") {
-          const visual = await prepareVisualFile(file);
-          if (!visual) return null;
-          output = await _clipboardNormalizeSvgBlobForUpload(visual);
+          output = await prepareVisualFile(file);
+          if (!output) return null;
         } else if (["texture", "audio", "PDF"].includes(kind)) output = await verifyLocalFile(file, kind);
         else output = await bounded(() => validateSpecialist(file, kind, _clipboardGetFilenameExtension(file.name)));
         if (destination) {
@@ -12910,6 +12974,7 @@ var FoundryPasteEaterRuntime = (() => {
             { field: "picker", original: file, family: kind === "media" ? void 0 : kind.toLowerCase() }
           );
         }
+        if (kind === "media") output = await require_upload_policy().finalUploadBlob(output);
         checkOutput(output);
         const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (n) => n.toString(16).padStart(2, "0")).join("");
         const selected = new File([output], "paste-" + id + "." + _clipboardGetFileExtension(output), { type: output.type });
