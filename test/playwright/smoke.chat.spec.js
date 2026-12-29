@@ -243,6 +243,42 @@ test("posts chat PDFs as Journal PDF cards without creating canvas content", asy
   }
 });
 
+test("ADM01 CH01 cancel a chat audio review before upload and retry once", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  const previous = await setModuleSettings(page, {"upload-rules": JSON.stringify({rules: [
+    {family: "audio", field: "audio", mode: "retain", output: 8388608},
+    {field: "chat", mode: "review"},
+  ]})});
+  let uploads = 0;
+  const count = request => {
+    if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/upload")) uploads++;
+  };
+  page.on("request", count);
+  try {
+    const before = await getStateSnapshot(page);
+    const review = page.getByRole("dialog").filter({has: page.getByRole("heading", {name: "Review upload"})});
+    for (const choice of ["Cancel", "Upload"]) {
+      await dispatchFilePaste(page, {targetSelector: await focusChatInput(page),
+        fixtureFilename: "test-audio.wav", filename: run.prefix + " test-audio.wav", mimeType: "audio/wav"});
+      await page.getByRole("button", {name: "Audio card only"}).click();
+      await expect(review).toContainText("Upload this audio to chat?");
+      expect(uploads).toBe(0);
+      await review.getByRole("button", {name: choice, exact: true}).click();
+      await expect(review).toHaveCount(0);
+      if (choice === "Cancel") {
+        await expect(page.locator("#notifications")).toContainText("Upload canceled");
+        expect((await getStateSnapshot(page)).messages).toEqual(before.messages);
+      }
+    }
+    await expect.poll(async () => (await getStateSnapshot(page)).messages.length).toBe(before.messages.length + 1);
+    expect(uploads).toBe(1);
+  } finally {
+    page.off("request", count);
+    await restoreModuleSettings(page, previous);
+    await cleanupClipboardRun(page, run);
+  }
+});
+
 test("posts chat audio cards without creating canvas content", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
   try {

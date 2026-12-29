@@ -71,6 +71,31 @@ function intersect(a, b) {
   return values;
 }
 
+// A shared upload must satisfy each consumer's own review preference. A
+// specific exception for one field cannot waive review on the other field.
+function fieldMode(matches, field) {
+  let best;
+  for (const {row, index} of matches) {
+    if (!row.mode || row.mode === "deny" || (row.field && row.field !== field)) continue;
+    const rank = specificity(row);
+    if (best && best.rank === rank && best.mode !== row.mode) {
+      refuse("Ambiguous upload rules " + best.index + " and " + index + ". Add a more precise selector.");
+    }
+    if (!best || rank > best.rank) best = {mode: row.mode, rank, index};
+  }
+  return best;
+}
+
+function sharedMode(matches, {field, also}) {
+  const first = fieldMode(matches, field);
+  if (!also || also === field) return first;
+  const second = fieldMode(matches, also);
+  if (!first || second?.mode === "review") return second;
+  if (!second || first.mode === "review") return first;
+  if (first.rank === second.rank && first.mode !== second.mode) return {mode: "review", index: null};
+  return first.rank >= second.rank ? first : second;
+}
+
 function effectiveRule({rules, host}, context, caps = limits()) {
   const result = {mode: "retain", source: caps.source, output: Math.min(caps.output, caps.stored),
     edge: caps.edge, pixels: caps.pixels};
@@ -79,6 +104,8 @@ function effectiveRule({rules, host}, context, caps = limits()) {
       (key === "field" && row[key] === context.also) ||
       (key === "format" && row[key] === context.originalFormat) ||
       (key === "mime" && row[key] === context.originalMime)));
+  const mode = sharedMode(matches, context);
+  if (mode) result.mode = mode.mode;
   const winners = {};
   let deny = false;
   let directionsMask = 3;
@@ -89,15 +116,9 @@ function effectiveRule({rules, host}, context, caps = limits()) {
     for (const key of sets) if (row[key]) result[key] = intersect(result[key], row[key]);
     for (const key of flags) if (row[key]) result[key] = true;
     if (row.scale) directionsMask &= directions.indexOf(row.scale);
-    for (const key of ["mode", "qualities", "attribution"]) {
-      if (row[key] === undefined || row[key] === "deny") continue;
+    for (const key of ["qualities", "attribution"]) {
+      if (row[key] === undefined) continue;
       const rank = specificity(row);
-      // One file can feed two targets. Keep all hard caps and request review
-      // if either consumer requires it. Never break a soft tie by list order.
-      if (key === "mode" && context.also && winners.mode?.rank === rank && row.mode !== result.mode) {
-        result.mode = "review";
-        continue;
-      }
       if (winners[key]?.rank === rank && JSON.stringify(row[key]) !== JSON.stringify(result[key])) {
         refuse("Ambiguous upload rules " + winners[key].index + " and " + index + ". Add a more precise selector.");
       }
@@ -116,7 +137,7 @@ function effectiveRule({rules, host}, context, caps = limits()) {
   if (host.scale || matches.some(({row}) => row.scale)) result.scale = directions[directionsMask];
   if (deny || (context.destination && result.destinations && !result.destinations.includes(context.destination))) result.mode = "deny";
   return {rule: result, matches: matches.map(m => m.index), winner: result.mode === "deny" ? "Hard restriction" :
-    winners.mode ? "Rule " + winners.mode.index : "Original file", enforcement: "Module checks only"};
+    mode?.index ? "Rule " + mode.index : mode ? "Shared fields" : "Original file", enforcement: "Module checks only"};
 }
 
 function validateProfile(raw) {

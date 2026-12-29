@@ -1,6 +1,6 @@
 const {effectiveRule, parseProfile, roles} = require("../settings/upload-rules");
 const {_clipboardGetSetting} = require("../settings/schema");
-const {_clipboardGetFileExtension, _clipboardNormalizeMimeType} = require("../media");
+const {_clipboardGetFileExtension, _clipboardNormalizeMimeType, _clipboardNormalizeSvgBlobForUpload} = require("../media");
 const {check, checkOutput, refuse} = require("./budgets");
 const {canonicalType} = require("./media-response");
 const {optimizeImage} = require("./optimize");
@@ -77,13 +77,16 @@ async function prepareUpload(blob, destination, context) {
   } else if (sizing && ["texture", "video"].includes(input.family)) {
     refuse("Cannot verify the requested dimensions on this format.");
   }
+  if (!rule.keepOriginal && input.format === "svg") output = await _clipboardNormalizeSvgBlobForUpload(output);
   if (rule.keepOriginal && output !== blob) refuse("This field requires an unchanged original.");
   checkResult(output, rule);
   checkOutput(output);
   if (rule.mode === "review") {
+    const target = input.also === "chat" ? "chat" : input.also && input.also !== input.field
+      ? input.field + " and " + input.also : input.field;
     const confirmed = await foundry.applications.api.DialogV2.confirm({
       window: {title: "Review upload"},
-      content: "<p>Upload this " + input.family + " to " + input.field + "? " +
+      content: "<p>Upload this " + input.family + " to " + target + "? " +
         original.size + " bytes in, " + output.size + " bytes out.</p>",
       yes: {label: "Upload"}, no: {label: "Cancel", default: true}, rejectClose: false,
     });
@@ -94,14 +97,22 @@ async function prepareUpload(blob, destination, context) {
   return output;
 }
 
+// Approved files already have their final bytes. Unconfigured uploads retain
+// the usual SVG dimension normalization, including direct File Picker writes.
+function finalUploadBlob(blob) {
+  return approvals.has(blob) ? blob : _clipboardNormalizeSvgBlobForUpload(blob);
+}
+
 // Bind approval to the exact prepared object through asynchronous folder
 // creation. A changed rule, audience role or backend invalidates the write.
 function checkPrepared(blob, file, destination) {
-  const profile = parseProfile();
-  if (!profile.rules.length && !Object.keys(profile.host).length) return;
   const approval = approvals.get(blob);
+  if (!approval) {
+    const profile = parseProfile();
+    if (!profile.rules.length && !Object.keys(profile.host).length) return;
+  }
   if (!approval || approval.stamp !== signature(destination)) refuse("Upload rules changed. Paste again.");
   checkResult(file, approval.rule);
 }
 
-module.exports = {prepareUpload, checkPrepared, artContext};
+module.exports = {prepareUpload, checkPrepared, finalUploadBlob, artContext};
