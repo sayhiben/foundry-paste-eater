@@ -237,6 +237,8 @@ test("ADM09 FS10 Uploaded Media Audit renders grouped referenced media and expor
     await originalReport.waitForElementState("hidden");
     await expect(report.locator('select[name="kind"]')).toHaveValue("preview");
     await expect(report).toContainText("0 of 0 for review");
+    // Foundry can give form notes a 100% flex basis, pushing controls over the next card.
+    expect(await report.evaluate(section => section.scrollHeight - section.clientHeight)).toBeLessThanOrEqual(1);
     if (process.env.PE_CAPTURE) {
       await report.evaluate(section => section.scrollIntoView({block: "center", behavior: "instant"}));
       await expect(report.getByRole("button", {name: "Refresh"})).toBeInViewport();
