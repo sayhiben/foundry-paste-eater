@@ -18,6 +18,7 @@ const {
 } = require("../media");
 const {allowsOutput, svgMode, svgError} = require("./svg");
 const {verifyLocalFile} = require("./media-response");
+const {artifactKind, writeArtifact} = require("./artifacts");
 const {_clipboardGetFilePickerOptions} = require("./destination");
 const {
   _clipboardAssertUploadDestination,
@@ -123,24 +124,24 @@ async function _clipboardUploadBlob(blob, targetFolder, options = {}) {
   const normalizedBlob = await finalUploadBlob(blob);
   const file = _clipboardCreateUploadFile(normalizedBlob, Date.now(), options);
   checkPrepared(options.prepared || prepared, file, targetFolder);
-  require("./budgets").checkOutput(file);
+  const kind = options.artifact || artifactKind(blob);
   const fileDetails = _clipboardDescribeFile(file);
   _clipboardLog("info", "Uploading pasted media", {
     destination: _clipboardDescribeDestinationForLog(targetFolder),
     ...fileDetails,
   });
 
-  const uploadResponse = await CLIPBOARD_IMAGE_FILE_PICKER.upload(
+  const uploadResponse = await writeArtifact(file, targetFolder, kind, () => CLIPBOARD_IMAGE_FILE_PICKER.upload(
     targetFolder.source,
     targetFolder.target,
     file,
     _clipboardGetFilePickerOptions(targetFolder)
-  ).catch(error => {
+  )).catch(error => {
     throw _clipboardWrapStoragePermissionError(error, targetFolder, "upload pasted media");
   });
   const uploadPath = uploadResponse?.path;
 
-  if (!uploadPath) {
+  if (!uploadPath || uploadResponse.error) {
     _clipboardLog("error", "Upload did not return a usable path", {
       destination: _clipboardDescribeDestinationForLog(targetFolder),
       response: uploadResponse || null,

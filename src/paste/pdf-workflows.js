@@ -1,4 +1,6 @@
 const {verifyLocalFile} = require("../storage/media-response");
+const {checkArtifacts} = require("../storage/artifacts");
+const {bounded, check, checkDimensions, limits} = require("../storage/budgets");
 const {CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF, CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_TEXT_SETTING} = require("../constants");
 const {
   _clipboardDescribeDestinationForLog,
@@ -42,7 +44,7 @@ const {
   _clipboardCreatePdfJournalEntry,
   _clipboardCreateStandalonePdfNote,
 } = require("../notes");
-const {_clipboardGetChatAudience, _clipboardGetChatJournalReaders} = require("./chat-audience");
+const {_clipboardGetChatAudience, _clipboardGetChatJournalReaders, _clipboardIsPrivateChatAudience} = require("./chat-audience");
 const {_clipboardCreatePdfChatMessage} = require("../chat");
 const {
   _clipboardGetFocusedPdfFieldTarget,
@@ -112,32 +114,37 @@ function _clipboardCanUseExternalPdfUrlFallback(pdfInput, error) {
   );
 }
 
-async function _clipboardRenderPdfPreviewBlobWithPdfJs(pdfInput, blob, name) {
+async function _clipboardRenderPdfPreviewBlobWithPdfJs(blob, name) {
   const pdfjs = globalThis.pdfjsLib || globalThis.PDFJS || null;
   if (!pdfjs?.getDocument || typeof document === "undefined" || typeof document.createElement !== "function") return null;
 
-  const {bounded, check, checkDimensions, limits} = require("../storage/budgets");
-  if (blob) check(blob.size, limits().memory, "working memory bytes");
+  const rules = limits();
+  if (!blob || !rules.previewPages) return null;
+  check(blob.size, rules.memory, "working memory bytes");
   let loadingTask, renderTask, canvasElement;
   try {
     return await bounded(async signal => {
-      const source = blob
-        ? {data: new Uint8Array(await _clipboardReadPdfPreviewArrayBuffer(blob))}
-        : pdfInput?.url || null;
-      if (!source) return null;
+      const data = new Uint8Array(await _clipboardReadPdfPreviewArrayBuffer(blob));
 
       signal.throwIfAborted();
-      loadingTask = pdfjs.getDocument(source);
+      loadingTask = pdfjs.getDocument({data, isEvalSupported: false, disableAutoFetch: true});
       const pdfDocument = await (loadingTask?.promise || loadingTask);
+      signal.throwIfAborted();
       const firstPage = await pdfDocument.getPage(1);
-      const baseViewport = firstPage.getViewport({scale: 1});
-      const scale = Math.min(1, 360 / Math.max(baseViewport.width || 360, 1));
+      const {width, height} = firstPage.getViewport({scale: 1});
+      const scale = Math.min(1, 360 / width, rules.previewEdge / Math.max(width, height),
+        Math.sqrt(rules.previewPixels / (width * height)));
       const viewport = firstPage.getViewport({scale});
       signal.throwIfAborted();
-      checkDimensions(Math.ceil(viewport.width), Math.ceil(viewport.height));
+      const w = Math.ceil(viewport.width);
+      const h = Math.ceil(viewport.height);
+      checkDimensions(w, h);
+      check(Math.max(w, h), rules.previewEdge, "preview edge");
+      check(w * h, rules.previewPixels, "preview pixels");
+      check(blob.size + w * h * 8, rules.memory, "preview memory bytes");
       canvasElement = document.createElement("canvas");
-      canvasElement.width = Math.ceil(viewport.width);
-      canvasElement.height = Math.ceil(viewport.height);
+      canvasElement.width = w;
+      canvasElement.height = h;
       const context = canvasElement.getContext("2d");
       if (!context) return null;
 
@@ -148,14 +155,15 @@ async function _clipboardRenderPdfPreviewBlobWithPdfJs(pdfInput, blob, name) {
       const previewBlob = await new Promise(resolve => {
         canvasElement.toBlob(resolve, "image/png");
       });
-      if (!previewBlob) return null;
+      if (!previewBlob?.size || previewBlob.type !== "image/png") return null;
+      check(previewBlob.size, rules.previewBytes, "preview bytes");
 
       return new File(
         [previewBlob],
         `${_clipboardSanitizePdfPreviewBaseName(name)}-preview.png`,
         {type: "image/png"}
       );
-    });
+    }, undefined, undefined, rules.previewMs);
   } finally {
     renderTask?.cancel?.();
     if (canvasElement) canvasElement.width = canvasElement.height = 0;
@@ -176,13 +184,11 @@ async function _clipboardReadPdfPreviewArrayBuffer(blob) {
 
 async function _clipboardTryCreatePdfPreviewBlob(pdfInput, blob = pdfInput?.blob || null, name = "") {
   try {
-    return await _clipboardRenderPdfPreviewBlobWithPdfJs(pdfInput, blob, name);
+    const preview = await _clipboardRenderPdfPreviewBlobWithPdfJs(blob, name);
+    if (preview) checkArtifacts([{kind: "original", size: blob.size}, {kind: "preview", size: preview.size}]);
+    return preview;
   } catch (error) {
-    if (error?.clipboardBudget) throw error;
-    _clipboardLog("debug", "PDF preview generation failed; continuing with the generic PDF icon fallback", {
-      pdfInput: _clipboardDescribePdfInput(pdfInput),
-      error: _clipboardSerializeError(error),
-    });
+    _clipboardLog("debug", "Using the generic PDF icon.", {budget: Boolean(error?.clipboardBudget)});
     return null;
   }
 }
@@ -191,7 +197,7 @@ async function _clipboardTryUploadPdfPreviewBlob(previewBlob, destination) {
   if (!previewBlob) return "";
 
   try {
-    const previewPath = await _clipboardUploadBlob(previewBlob, destination);
+    const previewPath = await _clipboardUploadBlob(previewBlob, destination, {artifact: "preview"});
     return _clipboardCreateFreshMediaPath(previewPath);
   } catch (error) {
     _clipboardLog("warn", "PDF preview upload failed; continuing with the generic PDF icon fallback", {
@@ -239,9 +245,8 @@ async function _clipboardResolvePdfResource(pdfInput, {beforeUpload, preview = t
     uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF,
   });
   blob = await require("../storage/upload-policy").prepareUpload(blob, destination, {field: "pdf", also: chat ? "chat" : null});
-  const {checkOutput} = require("../storage/budgets");
-  checkOutput(blob);
-  let previewBlob = preview && await _clipboardTryCreatePdfPreviewBlob(pdfInput, blob, name);
+  checkArtifacts([{kind: "original", size: blob.size}]);
+  let previewBlob = preview && blob.size < limits().stored && await _clipboardTryCreatePdfPreviewBlob(pdfInput, blob, name);
   if (previewBlob) {
     try {
       previewBlob = await require("../storage/upload-policy").prepareUpload(previewBlob, destination,
@@ -251,12 +256,21 @@ async function _clipboardResolvePdfResource(pdfInput, {beforeUpload, preview = t
       previewBlob = null;
     }
   }
-  if (previewBlob) checkOutput(blob, previewBlob);
-  beforeUpload?.();
+  const checkTarget = () => {
+    beforeUpload?.();
+    const now = _clipboardGetUploadDestination({uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF});
+    if (!_clipboardHasCoreFileUploadPermissions() ||
+        ["source", "target", "bucket", "endpoint"].some(key => now[key] !== destination[key])) {
+      throw new Error("The PDF destination or upload permissions changed during paste.");
+    }
+  };
+  checkTarget();
   await _clipboardCreateFolderIfMissing(destination);
-  beforeUpload?.();
+  checkTarget();
   const uploadPath = await _clipboardUploadPdfBlob(blob, destination);
+  checkTarget();
   const previewSrc = await _clipboardTryUploadPdfPreviewBlob(previewBlob, destination);
+  if (previewBlob) checkTarget();
 
   _clipboardLog("info", "Resolved pasted PDF resource", {
     name,
@@ -394,7 +408,10 @@ async function _clipboardHandleCanvasPdfInput(pdfInput, options = {}) {
       }
     };
     checkSelection();
-    const pdfData = await _clipboardResolvePdfResource(pdfInput, {beforeUpload: checkSelection});
+    // A linked Journal can have narrower readers than a pin on the Scene.
+    const pdfData = await _clipboardResolvePdfResource(pdfInput, {
+      beforeUpload: checkSelection, preview: !attach && !selectedNoteDocuments.length,
+    });
     if (!pdfData?.src) return false;
 
     if (attach) {
@@ -424,7 +441,9 @@ async function _clipboardHandleChatPdfInput(pdfInput, audience = _clipboardGetCh
 
   try {
     pdfInput.check?.();
-    const pdfData = await _clipboardResolvePdfResource(pdfInput, {beforeUpload: pdfInput.check, chat: true});
+    const pdfData = await _clipboardResolvePdfResource(pdfInput, {
+      beforeUpload: pdfInput.check, chat: true, preview: !_clipboardIsPrivateChatAudience(audience),
+    });
     if (!pdfData?.src) return false;
     pdfInput.check?.();
 

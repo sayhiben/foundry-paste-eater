@@ -2,6 +2,7 @@ const {CLIPBOARD_IMAGE_FILE_PICKER: Picker} = require("../constants");
 const {_clipboardGetTransferFile} = require("../transfer-text");
 const {_clipboardHasCoreFileUploadPermissions} = require("../storage/permissions");
 const {pickerKind, preparePickerFile} = require("../storage/picker-files");
+const {artifactKind, writeArtifact} = require("../storage/artifacts");
 const {chooseOneFile} = require("../paste/file-choice");
 const {_clipboardHasPasteConflict, _clipboardExecutePasteWorkflow} = require("../paste/workflow-runner");
 
@@ -87,7 +88,8 @@ function pastePickerFile(event, {app, grid, location, current}) {
       if (!file || moved || !current() || pickerKind(file, app) !== choice.kind) return false;
 
       const {source, target, bucket} = location;
-      const response = await Picker.upload(source, target, file, bucket ? {bucket} : {}, {notify: false});
+      const response = await writeArtifact(file, location, artifactKind(file),
+        () => Picker.upload(source, target, file, bucket ? {bucket} : {}, {notify: false}));
       if (!response?.path || response.error) throw new Error();
       uploaded = true;
       if (moved || !current()) {

@@ -102,13 +102,14 @@ async function prepareUpload(blob, destination, context) {
     if (!["png", "jpeg", "webp", "gif", "apng", "avif", "bmp"].includes(input.format)) {
       refuse("Cannot apply these image rules to this source. Export a compatible still.");
     }
+    if (context.optional) return null;
     const candidates = encodingRules(profile, input, rule, Math.max(original.size, blob.size));
     output = await optimizeImage(blob, rule, {...input, candidates});
     if (output !== blob && candidates) {
       rule = candidates.get(canonicalType(output.type));
       if (!rule) refuse("The upload rules do not allow this encoded format.");
-      if (context.optional && rule.mode === "review") return null;
     }
+    if (output !== blob) require("./artifacts").markDerivative(output);
   } else if (sizing && ["texture", "video"].includes(input.family)) {
     refuse("Cannot verify the requested dimensions on this format.");
   }

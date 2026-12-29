@@ -31,7 +31,7 @@ For converted images, both the source and the encoded file must meet the upload 
 
 ## ADM02 · Input, output and work budgets
 
-**Current build.** The world setting **Attachment limits** accepts sparse JSON. Each specified value must be a positive integer. Invalid rules stop attachment processing. Use `{}` to reset. The limits apply to one Paste Eater gesture. The workflow lock allows one active paste per client. There are no automatic upload retries. Choosing another file starts a fresh check.
+**Current build.** The world setting **Attachment limits** accepts sparse JSON. Use positive integers except for `previewPages`, which accepts 0 or 1. Invalid rules stop attachment processing. Use `{}` to reset. The limits apply to one Paste Eater gesture. The workflow lock allows one active paste per client. There are no automatic upload retries. Choosing another file starts a fresh check.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -94,7 +94,18 @@ Prefer compatible originals. Probe [actual encoder support](https://developer.mo
 
 ## ADM06 · Documents and derivatives
 
-Keep a permitted PDF intact. Cap preview pages, pixels and bytes independently. Use a generic icon when a preview is optional and exceeds budget. Preserve signatures and selectable text. Limit SVG complexity and reject unsafe active content or external dependencies before rendering. Keep approved fonts, compressed textures and model bundles intact or decline them. Never apply photo conversion to an arbitrary binary file. Count every retained original, poster, preview and derivative. Default to no second stored original for optimized portraits.
+**Current build.** Add any of these keys to **Attachment limits**. The normal work, output and total stored limits also apply.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `previewPages` | 1 | Render page one when available. Set 0 to skip it. |
+| `previewEdge` / `previewPixels` | 512 / 256000 | Maximum edge and pixel count. PDF thumbnails also stay within 360 px wide. |
+| `previewMs` | 5000 | Local preview generation time in milliseconds |
+| `previewBytes` | 1048576 | Maximum encoded preview or poster size |
+
+The module uploads an accepted PDF byte for byte. It tries one local PNG thumbnail in the same folder for standalone handouts and ordinary public cards. A missing renderer, tight budget or failed thumbnail uses the generic icon. Private and captioned chat, linked Journals and source-only edits skip thumbnail generation. A chat audience restricts the card and Journal. Access to the original object still depends on the host.
+
+The retained total counts original files, required derivatives, previews and posters. No poster is generated today. Image conversion stores a single result. Matching pickers keep validated fonts, standalone models and compressed textures intact. SVG content and complexity checks precede rendering. A failed or stale workflow reports any acknowledged upload bytes for investigation without deleting anything. An interrupted network request may leave storage in an unknown state.
 
 ## ADM07 · Destinations and privacy
 

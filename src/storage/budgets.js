@@ -6,6 +6,7 @@ const defaults = Object.freeze({
   output: 64 * MiB, stored: 80 * MiB, memory: 512 * MiB,
   edge: 16384, pixels: 64000000, framePixels: 256000000,
   timeoutMs: 30000, pages: 0, seconds: 0,
+  previewPages: 1, previewEdge: 512, previewPixels: 256000, previewBytes: MiB, previewMs: 5000,
 });
 
 function refuse(reason) {
@@ -21,8 +22,9 @@ function limits() {
   }
   if (!rules || typeof rules !== "object" || Array.isArray(rules) ||
       Object.entries(rules).some(([key, n]) => !Object.hasOwn(defaults, key) ||
-        !Number.isSafeInteger(n) || n < 1 || (key === "timeoutMs" && n > 2147483647))) {
-    refuse("Check Attachment limits in world settings. Use known keys with positive whole numbers.");
+        !Number.isSafeInteger(n) || (key === "previewPages" ? n < 0 || n > 1 : n < 1) ||
+        (["timeoutMs", "previewMs"].includes(key) && n > 2147483647))) {
+    refuse("Check Attachment limits. Use positive whole numbers and set previewPages to 0 or 1.");
   }
   return {...defaults, ...rules};
 }
@@ -100,10 +102,10 @@ function checkDuration(seconds) {
 
 // Race a stalled operation even when a browser does not reject on abort.
 // This helper is only for reads and transforms, never detached writes.
-async function bounded(work, cancel, signal) {
+async function bounded(work, cancel, signal, timeoutMs = Infinity) {
   const controller = new AbortController();
   const stop = () => controller.abort();
-  const timer = setTimeout(stop, limits().timeoutMs);
+  const timer = setTimeout(stop, Math.min(limits().timeoutMs, timeoutMs));
   signal?.addEventListener("abort", stop);
   try {
     const aborted = new Promise((_, reject) => {

@@ -166,6 +166,10 @@ test("only the intended player can read a whispered PDF card and its Journal pag
     const [entry] = getNewDocuments(before, after, "journals");
     const [message] = getNewDocuments(before, after, "messages");
     const ids = {entryId: entry.id, messageId: message.id};
+    // ADM06 CH03 never persists a second, less restricted representation.
+    expect(chat.uploads).toHaveLength(1);
+    expect(await page.evaluate(id => game.journal.get(id).pages.contents[0]
+      .getFlag("foundry-paste-eater", "pdfPreview"), entry.id)).toBeFalsy();
     for (const [index, session] of sessions.entries()) {
       const canRead = index === 0;
       await expect.poll(() => session.page.evaluate(({entryId, messageId}) => {

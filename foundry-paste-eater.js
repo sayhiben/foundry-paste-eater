@@ -1047,7 +1047,12 @@ var FoundryPasteEaterRuntime = (() => {
         framePixels: 256e6,
         timeoutMs: 3e4,
         pages: 0,
-        seconds: 0
+        seconds: 0,
+        previewPages: 1,
+        previewEdge: 512,
+        previewPixels: 256e3,
+        previewBytes: MiB,
+        previewMs: 5e3
       });
       function refuse(reason) {
         throw Object.assign(new Error(reason), { clipboardFileRejected: true, clipboardBudget: true });
@@ -1059,8 +1064,8 @@ var FoundryPasteEaterRuntime = (() => {
         } catch {
           rules = null;
         }
-        if (!rules || typeof rules !== "object" || Array.isArray(rules) || Object.entries(rules).some(([key, n]) => !Object.hasOwn(defaults, key) || !Number.isSafeInteger(n) || n < 1 || key === "timeoutMs" && n > 2147483647)) {
-          refuse("Check Attachment limits in world settings. Use known keys with positive whole numbers.");
+        if (!rules || typeof rules !== "object" || Array.isArray(rules) || Object.entries(rules).some(([key, n]) => !Object.hasOwn(defaults, key) || !Number.isSafeInteger(n) || (key === "previewPages" ? n < 0 || n > 1 : n < 1) || ["timeoutMs", "previewMs"].includes(key) && n > 2147483647)) {
+          refuse("Check Attachment limits. Use positive whole numbers and set previewPages to 0 or 1.");
         }
         return { ...defaults, ...rules };
       }
@@ -1126,10 +1131,10 @@ var FoundryPasteEaterRuntime = (() => {
         const rules = limits();
         if (rules.seconds) check(seconds, rules.seconds, "duration in seconds");
       }
-      async function bounded(work, cancel, signal) {
+      async function bounded(work, cancel, signal, timeoutMs = Infinity) {
         const controller = new AbortController();
         const stop = () => controller.abort();
-        const timer = setTimeout(stop, limits().timeoutMs);
+        const timer = setTimeout(stop, Math.min(limits().timeoutMs, timeoutMs));
         signal?.addEventListener("abort", stop);
         try {
           const aborted = new Promise((_, reject) => {
@@ -1259,6 +1264,74 @@ var FoundryPasteEaterRuntime = (() => {
         }
       }
       module.exports = { preflightImage, checkPdfPages, rasterHeader };
+    }
+  });
+
+  // src/storage/artifacts.js
+  var require_artifacts = __commonJS({
+    "src/storage/artifacts.js"(exports, module) {
+      var { check, checkOutput, limits, refuse } = require_budgets();
+      var derivatives = /* @__PURE__ */ new WeakSet();
+      var recent = [];
+      var active;
+      function markDerivative(file) {
+        derivatives.add(file);
+        return file;
+      }
+      function artifactKind(file) {
+        return derivatives.has(file) ? "derivative" : "original";
+      }
+      function checkArtifacts(artifacts) {
+        checkOutput(...artifacts);
+        const rules = limits();
+        for (const { kind, size } of artifacts) {
+          if (kind === "preview" || kind === "poster") check(size, rules.previewBytes, "preview bytes");
+          else if (!["derivative", "original"].includes(kind)) refuse("Unknown attachment output.");
+        }
+      }
+      function startUploads() {
+        active = { files: [], pending: /* @__PURE__ */ new Set(), attempts: 0, attemptedBytes: 0 };
+      }
+      function finishUploads(completed) {
+        const operation = active;
+        active = null;
+        if (!operation?.attempts) return;
+        const { files, attempts } = operation;
+        const incomplete = files.length > 0 && (!completed || attempts > files.length);
+        if (game.user.isGM) {
+          recent.unshift({ files, attempts, attemptedBytes: operation.attemptedBytes, incomplete, measuredAt: Date.now() });
+          if (recent.length > 100) recent.pop();
+        }
+        if (incomplete) {
+          const bytes = files.reduce((total, file) => total + file.size, 0);
+          ui.notifications.warn("Upload incomplete. " + bytes + " bytes were saved. Review the destination before retrying.");
+        }
+      }
+      function recentUploads() {
+        return game.user.isGM ? recent : [];
+      }
+      async function writeArtifact(file, destination, kind, write) {
+        const operation = active;
+        const artifact = { size: file.size, kind };
+        checkArtifacts(operation ? [...operation.files, ...operation.pending, artifact] : [artifact]);
+        if (operation) {
+          operation.pending.add(artifact);
+          operation.attempts++;
+          operation.attemptedBytes += file.size;
+        }
+        try {
+          const result = await write();
+          if (operation && result?.path && !result.error) {
+            const { source, bucket = "", target } = destination;
+            const path = String(result.path).split(/[?#]/, 1)[0];
+            operation.files.push({ ...artifact, source, bucket, target, path });
+          }
+          return result;
+        } finally {
+          operation?.pending.delete(artifact);
+        }
+      }
+      module.exports = { startUploads, finishUploads, recentUploads, writeArtifact, checkArtifacts, markDerivative, artifactKind };
     }
   });
 
@@ -1796,7 +1869,7 @@ var FoundryPasteEaterRuntime = (() => {
               width,
               height
             });
-            return rasterizedFile;
+            return require_artifacts().markDerivative(rasterizedFile);
           });
         } finally {
           image.onload = image.onerror = null;
@@ -3521,13 +3594,14 @@ var FoundryPasteEaterRuntime = (() => {
           if (!["png", "jpeg", "webp", "gif", "apng", "avif", "bmp"].includes(input.format)) {
             refuse("Cannot apply these image rules to this source. Export a compatible still.");
           }
+          if (context.optional) return null;
           const candidates = encodingRules(profile, input, rule, Math.max(original.size, blob.size));
           output = await optimizeImage(blob, rule, { ...input, candidates });
           if (output !== blob && candidates) {
             rule = candidates.get(canonicalType(output.type));
             if (!rule) refuse("The upload rules do not allow this encoded format.");
-            if (context.optional && rule.mode === "review") return null;
           }
+          if (output !== blob) require_artifacts().markDerivative(output);
         } else if (sizing && ["texture", "video"].includes(input.family)) {
           refuse("Cannot verify the requested dimensions on this format.");
         }
@@ -3589,6 +3663,7 @@ var FoundryPasteEaterRuntime = (() => {
       } = require_media();
       var { allowsOutput, svgMode, svgError } = require_svg();
       var { verifyLocalFile } = require_media_response();
+      var { artifactKind, writeArtifact } = require_artifacts();
       var { _clipboardGetFilePickerOptions } = require_destination();
       var {
         _clipboardAssertUploadDestination,
@@ -3678,22 +3753,22 @@ var FoundryPasteEaterRuntime = (() => {
         const normalizedBlob = await finalUploadBlob(blob);
         const file = _clipboardCreateUploadFile(normalizedBlob, Date.now(), options);
         checkPrepared(options.prepared || prepared, file, targetFolder);
-        require_budgets().checkOutput(file);
+        const kind = options.artifact || artifactKind(blob);
         const fileDetails = _clipboardDescribeFile(file);
         _clipboardLog("info", "Uploading pasted media", {
           destination: _clipboardDescribeDestinationForLog(targetFolder),
           ...fileDetails
         });
-        const uploadResponse = await CLIPBOARD_IMAGE_FILE_PICKER.upload(
+        const uploadResponse = await writeArtifact(file, targetFolder, kind, () => CLIPBOARD_IMAGE_FILE_PICKER.upload(
           targetFolder.source,
           targetFolder.target,
           file,
           _clipboardGetFilePickerOptions(targetFolder)
-        ).catch((error) => {
+        )).catch((error) => {
           throw _clipboardWrapStoragePermissionError(error, targetFolder, "upload pasted media");
         });
         const uploadPath = uploadResponse?.path;
-        if (!uploadPath) {
+        if (!uploadPath || uploadResponse.error) {
           _clipboardLog("error", "Upload did not return a usable path", {
             destination: _clipboardDescribeDestinationForLog(targetFolder),
             response: uploadResponse || null,
@@ -9120,6 +9195,7 @@ var FoundryPasteEaterRuntime = (() => {
       } = require_diagnostics();
       var { _clipboardHasCopiedObjects } = require_context();
       var { _clipboardGetLocked, _clipboardSetLocked } = require_state();
+      var { startUploads, finishUploads } = require_artifacts();
       function _clipboardHasPasteConflict({ respectCopiedObjects = true } = {}) {
         if (respectCopiedObjects && _clipboardHasCopiedObjects()) {
           _clipboardLog("warn", "Priority given to Foundry copied objects.");
@@ -9139,9 +9215,12 @@ var FoundryPasteEaterRuntime = (() => {
         const { notifyError = true, respectCopiedObjects = true } = options;
         if (_clipboardHasPasteConflict({ respectCopiedObjects })) return false;
         _clipboardSetLocked(true);
+        startUploads();
+        let completed = false;
         _clipboardLog("debug", "Starting paste workflow", { options });
         try {
           const result = await workflow();
+          completed = result !== false && result !== null;
           _clipboardLog("debug", "Finished paste workflow", { options, result });
           return result;
         } catch (error) {
@@ -9159,6 +9238,7 @@ var FoundryPasteEaterRuntime = (() => {
           return false;
         } finally {
           _clipboardSetLocked(false);
+          finishUploads(completed);
         }
       }
       module.exports = {
@@ -10294,6 +10374,8 @@ var FoundryPasteEaterRuntime = (() => {
   var require_pdf_workflows = __commonJS({
     "src/paste/pdf-workflows.js"(exports, module) {
       var { verifyLocalFile } = require_media_response();
+      var { checkArtifacts } = require_artifacts();
+      var { bounded, check, checkDimensions, limits } = require_budgets();
       var { CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF, CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_TEXT_SETTING } = require_constants();
       var {
         _clipboardDescribeDestinationForLog,
@@ -10337,7 +10419,7 @@ var FoundryPasteEaterRuntime = (() => {
         _clipboardCreatePdfJournalEntry,
         _clipboardCreateStandalonePdfNote
       } = require_notes();
-      var { _clipboardGetChatAudience, _clipboardGetChatJournalReaders } = require_chat_audience();
+      var { _clipboardGetChatAudience, _clipboardGetChatJournalReaders, _clipboardIsPrivateChatAudience } = require_chat_audience();
       var { _clipboardCreatePdfChatMessage } = require_chat();
       var {
         _clipboardGetFocusedPdfFieldTarget,
@@ -10388,28 +10470,39 @@ var FoundryPasteEaterRuntime = (() => {
           _clipboardIsBlockedDirectPdfUrlDownload(pdfInput, error) && _clipboardLooksLikePdfUrl(pdfInput.url)
         );
       }
-      async function _clipboardRenderPdfPreviewBlobWithPdfJs(pdfInput, blob, name) {
+      async function _clipboardRenderPdfPreviewBlobWithPdfJs(blob, name) {
         const pdfjs = globalThis.pdfjsLib || globalThis.PDFJS || null;
         if (!pdfjs?.getDocument || typeof document === "undefined" || typeof document.createElement !== "function") return null;
-        const { bounded, check, checkDimensions, limits } = require_budgets();
-        if (blob) check(blob.size, limits().memory, "working memory bytes");
+        const rules = limits();
+        if (!blob || !rules.previewPages) return null;
+        check(blob.size, rules.memory, "working memory bytes");
         let loadingTask, renderTask, canvasElement;
         try {
           return await bounded(async (signal) => {
-            const source = blob ? { data: new Uint8Array(await _clipboardReadPdfPreviewArrayBuffer(blob)) } : pdfInput?.url || null;
-            if (!source) return null;
+            const data = new Uint8Array(await _clipboardReadPdfPreviewArrayBuffer(blob));
             signal.throwIfAborted();
-            loadingTask = pdfjs.getDocument(source);
+            loadingTask = pdfjs.getDocument({ data, isEvalSupported: false, disableAutoFetch: true });
             const pdfDocument = await (loadingTask?.promise || loadingTask);
+            signal.throwIfAborted();
             const firstPage = await pdfDocument.getPage(1);
-            const baseViewport = firstPage.getViewport({ scale: 1 });
-            const scale = Math.min(1, 360 / Math.max(baseViewport.width || 360, 1));
+            const { width, height } = firstPage.getViewport({ scale: 1 });
+            const scale = Math.min(
+              1,
+              360 / width,
+              rules.previewEdge / Math.max(width, height),
+              Math.sqrt(rules.previewPixels / (width * height))
+            );
             const viewport = firstPage.getViewport({ scale });
             signal.throwIfAborted();
-            checkDimensions(Math.ceil(viewport.width), Math.ceil(viewport.height));
+            const w = Math.ceil(viewport.width);
+            const h = Math.ceil(viewport.height);
+            checkDimensions(w, h);
+            check(Math.max(w, h), rules.previewEdge, "preview edge");
+            check(w * h, rules.previewPixels, "preview pixels");
+            check(blob.size + w * h * 8, rules.memory, "preview memory bytes");
             canvasElement = document.createElement("canvas");
-            canvasElement.width = Math.ceil(viewport.width);
-            canvasElement.height = Math.ceil(viewport.height);
+            canvasElement.width = w;
+            canvasElement.height = h;
             const context = canvasElement.getContext("2d");
             if (!context) return null;
             renderTask = firstPage.render({ canvasContext: context, viewport });
@@ -10418,13 +10511,14 @@ var FoundryPasteEaterRuntime = (() => {
             const previewBlob = await new Promise((resolve) => {
               canvasElement.toBlob(resolve, "image/png");
             });
-            if (!previewBlob) return null;
+            if (!previewBlob?.size || previewBlob.type !== "image/png") return null;
+            check(previewBlob.size, rules.previewBytes, "preview bytes");
             return new File(
               [previewBlob],
               `${_clipboardSanitizePdfPreviewBaseName(name)}-preview.png`,
               { type: "image/png" }
             );
-          });
+          }, void 0, void 0, rules.previewMs);
         } finally {
           renderTask?.cancel?.();
           if (canvasElement) canvasElement.width = canvasElement.height = 0;
@@ -10442,20 +10536,18 @@ var FoundryPasteEaterRuntime = (() => {
       }
       async function _clipboardTryCreatePdfPreviewBlob(pdfInput, blob = pdfInput?.blob || null, name = "") {
         try {
-          return await _clipboardRenderPdfPreviewBlobWithPdfJs(pdfInput, blob, name);
+          const preview = await _clipboardRenderPdfPreviewBlobWithPdfJs(blob, name);
+          if (preview) checkArtifacts([{ kind: "original", size: blob.size }, { kind: "preview", size: preview.size }]);
+          return preview;
         } catch (error) {
-          if (error?.clipboardBudget) throw error;
-          _clipboardLog("debug", "PDF preview generation failed; continuing with the generic PDF icon fallback", {
-            pdfInput: _clipboardDescribePdfInput(pdfInput),
-            error: _clipboardSerializeError(error)
-          });
+          _clipboardLog("debug", "Using the generic PDF icon.", { budget: Boolean(error?.clipboardBudget) });
           return null;
         }
       }
       async function _clipboardTryUploadPdfPreviewBlob(previewBlob, destination) {
         if (!previewBlob) return "";
         try {
-          const previewPath = await _clipboardUploadBlob(previewBlob, destination);
+          const previewPath = await _clipboardUploadBlob(previewBlob, destination, { artifact: "preview" });
           return _clipboardCreateFreshMediaPath(previewPath);
         } catch (error) {
           _clipboardLog("warn", "PDF preview upload failed; continuing with the generic PDF icon fallback", {
@@ -10496,9 +10588,8 @@ var FoundryPasteEaterRuntime = (() => {
           uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF
         });
         blob = await require_upload_policy().prepareUpload(blob, destination, { field: "pdf", also: chat ? "chat" : null });
-        const { checkOutput } = require_budgets();
-        checkOutput(blob);
-        let previewBlob = preview && await _clipboardTryCreatePdfPreviewBlob(pdfInput, blob, name);
+        checkArtifacts([{ kind: "original", size: blob.size }]);
+        let previewBlob = preview && blob.size < limits().stored && await _clipboardTryCreatePdfPreviewBlob(pdfInput, blob, name);
         if (previewBlob) {
           try {
             previewBlob = await require_upload_policy().prepareUpload(
@@ -10511,12 +10602,20 @@ var FoundryPasteEaterRuntime = (() => {
             previewBlob = null;
           }
         }
-        if (previewBlob) checkOutput(blob, previewBlob);
-        beforeUpload?.();
+        const checkTarget = () => {
+          beforeUpload?.();
+          const now = _clipboardGetUploadDestination({ uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF });
+          if (!_clipboardHasCoreFileUploadPermissions() || ["source", "target", "bucket", "endpoint"].some((key) => now[key] !== destination[key])) {
+            throw new Error("The PDF destination or upload permissions changed during paste.");
+          }
+        };
+        checkTarget();
         await _clipboardCreateFolderIfMissing(destination);
-        beforeUpload?.();
+        checkTarget();
         const uploadPath = await _clipboardUploadPdfBlob(blob, destination);
+        checkTarget();
         const previewSrc = await _clipboardTryUploadPdfPreviewBlob(previewBlob, destination);
+        if (previewBlob) checkTarget();
         _clipboardLog("info", "Resolved pasted PDF resource", {
           name,
           src: uploadPath,
@@ -10638,7 +10737,10 @@ var FoundryPasteEaterRuntime = (() => {
             }
           };
           checkSelection();
-          const pdfData = await _clipboardResolvePdfResource(pdfInput, { beforeUpload: checkSelection });
+          const pdfData = await _clipboardResolvePdfResource(pdfInput, {
+            beforeUpload: checkSelection,
+            preview: !attach && !selectedNoteDocuments.length
+          });
           if (!pdfData?.src) return false;
           if (attach) {
             return await _clipboardApplyJournalSelection(
@@ -10669,7 +10771,11 @@ var FoundryPasteEaterRuntime = (() => {
         if (!_clipboardCanUseChatMedia()) return false;
         try {
           pdfInput.check?.();
-          const pdfData = await _clipboardResolvePdfResource(pdfInput, { beforeUpload: pdfInput.check, chat: true });
+          const pdfData = await _clipboardResolvePdfResource(pdfInput, {
+            beforeUpload: pdfInput.check,
+            chat: true,
+            preview: !_clipboardIsPrivateChatAudience(audience)
+          });
           if (!pdfData?.src) return false;
           pdfInput.check?.();
           const { entry, page } = await _clipboardCreatePdfJournalEntry(pdfData, _clipboardGetChatJournalReaders(audience));
@@ -12795,6 +12901,7 @@ var FoundryPasteEaterRuntime = (() => {
       var { readBytes, rejectedAttachment, verifyLocalFile } = require_media_response();
       var { bounded, check, checkBatch, checkOutput, limits } = require_budgets();
       var { prepareVisualFile } = require_svg2();
+      var { artifactKind, markDerivative } = require_artifacts();
       function pickerKind(file, picker) {
         if (!file?.size || /[\\/:?#\p{Cc}]/u.test(file.name || "")) return null;
         const ext = _clipboardGetFilenameExtension(file.name) || _clipboardGetFileExtension(file);
@@ -12870,7 +12977,8 @@ var FoundryPasteEaterRuntime = (() => {
         if (kind === "media") output = await require_upload_policy().finalUploadBlob(output);
         checkOutput(output);
         const id = Array.from(crypto.getRandomValues(new Uint8Array(12)), (n) => n.toString(16).padStart(2, "0")).join("");
-        return new File([output], "paste-" + id + "." + _clipboardGetFileExtension(output), { type: output.type });
+        const selected = new File([output], "paste-" + id + "." + _clipboardGetFileExtension(output), { type: output.type });
+        return artifactKind(output) === "derivative" ? markDerivative(selected) : selected;
       }
       module.exports = { pickerKind, preparePickerFile };
     }
@@ -12883,6 +12991,7 @@ var FoundryPasteEaterRuntime = (() => {
       var { _clipboardGetTransferFile } = require_transfer_text();
       var { _clipboardHasCoreFileUploadPermissions } = require_permissions();
       var { pickerKind, preparePickerFile } = require_picker_files();
+      var { artifactKind, writeArtifact } = require_artifacts();
       var { chooseOneFile } = require_file_choice();
       var { _clipboardHasPasteConflict, _clipboardExecutePasteWorkflow } = require_workflow_runner();
       var { explainPasteRule } = require_paste_rules();
@@ -12955,7 +13064,12 @@ var FoundryPasteEaterRuntime = (() => {
             const file = await preparePickerFile(choice.input.blob, choice.kind, location);
             if (!file || moved || !current() || pickerKind(file, app) !== choice.kind) return false;
             const { source, target, bucket } = location;
-            const response = await Picker.upload(source, target, file, bucket ? { bucket } : {}, { notify: false });
+            const response = await writeArtifact(
+              file,
+              location,
+              artifactKind(file),
+              () => Picker.upload(source, target, file, bucket ? { bucket } : {}, { notify: false })
+            );
             if (!response?.path || response.error) throw new Error();
             uploaded = true;
             if (moved || !current()) {
