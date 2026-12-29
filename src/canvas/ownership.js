@@ -50,6 +50,8 @@ function _clipboardCaptureCanvasOwner() {
 
 function _clipboardIsCurrentCanvasContext(context, {kind = "media", checkSelection = true, allowPinned = false} = {}) {
   if (!_clipboardCanvasReady()) return false;
+  // A sidebar action is pinned to the live, visible row independently of selection.
+  if (context?.rowCurrent && !context.rowCurrent()) return false;
   const owner = context?.[CANVAS_OWNER];
   if (owner && (owner.scene !== canvas.scene || owner.level !== canvas.level)) return false;
   // A deliberate layer activation during creation may already have moved focus.

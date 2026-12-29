@@ -61,6 +61,12 @@ For scenery, switch to **Tiles** and paste with nothing selected. New Tiles stay
 
 When several layers have selections, artwork favors the active type, then the remaining types in Token, Tile, Note order. A blocked replacement does not create a new object. Note icons accept images only. A locked, inaccessible or incompatible selection stops the paste before upload. If the selection changes during a prompt, check it and paste again. GIFs become still PNGs on the canvas and in Token texture fields. Chat and portrait fields can keep the original GIF.
 
+### Target one Placeables row
+
+In Foundry 14, Tab to the **Paste** button on a visible, unlocked Placeables row, press Enter and paste one local file or plain text in the box. Check the action and choose **Apply**. Token and Tile art changes stay in this Scene. A Note takes an image icon. Text and PDFs use the row’s linked Journal, creating a link if needed. New PDF Journals grant all Players Observer access. An Ambient Sound accepts a replacement recording. The selection stays unchanged.
+
+A Drawing or animated door opens its own sheet at the fill or animation texture for a separate paste and save. Lights and Regions retain their native controls. The GM’s Scene paste tool setting, replacement permissions and native paste rules apply.
+
 ## Build a Journal as you play
 
 Use **Add from clipboard** beside **Add Page** or a Journal category for a new page. The same clipboard icon beside a Journal directory or folder creation button starts a new entry there. Review the destination, page name and readers before creating it. Existing pages and permissions stay as they are. File access still depends on storage permissions.
