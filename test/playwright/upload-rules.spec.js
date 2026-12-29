@@ -1,6 +1,6 @@
 const {test, expect} = require("@playwright/test");
 const {beginClipboardRun, createAuthenticatedPage, closeOwnedContext, cleanupClipboardRun, dispatchFilePaste,
-  focusChatInput, getStateSnapshot, restoreCorePermissions, restoreModuleSettings, setCorePermissions,
+  ensureUploadDirectory, focusChatInput, getStateSnapshot, restoreCorePermissions, restoreModuleSettings, setCorePermissions,
   setModuleSettings} = require("./helpers/foundry");
 
 test("ADM01 AR10 CH01 GM saves a chat exception and Player keeps avatar uploads", async ({browser}, testInfo) => {
@@ -13,6 +13,7 @@ test("ADM01 AR10 CH01 GM saves a chat exception and Player keeps avatar uploads"
   const permissions = await setCorePermissions(page, {FILES_BROWSE: [1, 2, 3, 4], FILES_UPLOAD: [1, 2, 3, 4]});
   let player;
   try {
+    await ensureUploadDirectory(page, run.uploadFolder, {source: run.source, bucket: run.bucket});
     const open = () => page.evaluate(() => {
       const Menu = game.settings.menus.get("foundry-paste-eater.upload-rules-config").type;
       new Menu().render(true);

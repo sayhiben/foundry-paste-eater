@@ -77,6 +77,7 @@ function renderUploads() {
     label.textContent = host ? "Host limits (declared)" : "Rule " + list.children.length;
     field.value = JSON.stringify(value);
     field.rows = 2;
+    field.spellcheck = false;
     field.oninput = refresh;
     reset.textContent = "Reset";
     reset.onclick = () => {
