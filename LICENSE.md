@@ -19,3 +19,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Bundled components
+
+The media metadata reader uses [Mediabunny 1.66.8](https://www.npmjs.com/package/mediabunny/v/1.66.8), copyright 2026 Vanilagy and contributors. Its files are distributed under the [Mozilla Public License 2.0](https://mozilla.org/MPL/2.0/). The corresponding source is included in the [upstream package](https://registry.npmjs.org/mediabunny/-/mediabunny-1.66.8.tgz).

@@ -7,7 +7,7 @@ const {_clipboardCreateTextPageData, _clipboardEscapeHtml} = require("../text");
 const title = "Add from clipboard";
 const kinds = ["text", "image", "video", "pdf", "audio"];
 
-async function buildPage({name, text, file}, current) {
+async function buildPage({name, text, file}, current, entry) {
   if (!file) {
     const page = _clipboardCreateTextPageData(text, name);
     if (/^https?:\/\/[^\s<>"']+$/i.test(text.trim())) {
@@ -16,7 +16,9 @@ async function buildPage({name, text, file}, current) {
     }
     return page;
   }
-  const src = await uploadDocumentFile(file, current);
+  const access = require("../paste/journal-access").journalAccess(entry);
+  const src = await uploadDocumentFile(file, current, "handout", "", 0, {access});
+  access.checkAccess();
   if (!src || !current()) return null;
   if (file.kind === "audio") {
     const page = _clipboardCreateTextPageData("", name);
@@ -70,7 +72,7 @@ function journalActions(app, root) {
         destination: "New page in " + entry.name + " / " + (category?.name || "Uncategorized") +
           ". Inherits this Journal’s readers. Storage permissions are separate.",
         async save(draft, valid) {
-          const page = await buildPage(draft, valid);
+          const page = await buildPage(draft, valid, entry);
           if (!page || !valid()) return false;
           page.category = id || null;
           const last = entry.pages.contents.reduce((max, p) => Math.max(max, p.sort || 0), 0);

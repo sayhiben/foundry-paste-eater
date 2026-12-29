@@ -97,7 +97,7 @@ function _clipboardIsBlockedDirectAudioUrlDownload(audioInput, error) {
 function _clipboardCanUseExternalAudioUrlFallback(audioInput, error) {
   return Boolean(
     _clipboardIsBlockedDirectAudioUrlDownload(audioInput, error) &&
-    _clipboardLooksLikeAudioUrl(audioInput.url, {explicitAudioContext: true})
+    _clipboardLooksLikeAudioUrl(audioInput.url, {explicitAudioContext: true}) && !require("../storage/authority").policy()
   );
 }
 
@@ -108,7 +108,7 @@ function _clipboardDescribeAttemptedAudioContent({blob, audioInput} = {}) {
   return "audio";
 }
 
-async function _clipboardResolveAudioResource(audioInput, {beforeUpload, chat = false} = {}) {
+async function _clipboardResolveAudioResource(audioInput, {beforeUpload, chat = false, audience} = {}) {
   if (!audioInput) return null;
 
   let blob = audioInput.blob || null;
@@ -150,7 +150,10 @@ async function _clipboardResolveAudioResource(audioInput, {beforeUpload, chat = 
     uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_AUDIO,
   });
   beforeUpload?.();
-  const approved = await require("../storage/upload-policy").prepareUpload(verified, destination, {field: "audio", also: chat ? "chat" : null});
+  const approved = await require("../storage/upload-policy").prepareUpload(verified, destination, {
+    field: "audio", also: chat ? "chat" : null, uploadContext: "audio",
+    readers: chat ? require("./chat-audience")._clipboardGetChatJournalReaders(audience) : null,
+  });
   beforeUpload?.();
   require("../storage/budgets").checkOutput(approved);
   await _clipboardCreateFolderIfMissing(destination);
@@ -214,7 +217,7 @@ async function _clipboardHandleChatAudioInput(audioInput, audience) {
     const behavior = audioInput?.pasteAction === "quiet" ? {playOnceNow: false} : await _clipboardPromptChatAudioBehavior();
     if (!behavior) return false;
     audioInput.check?.();
-    const audioData = await _clipboardResolveAudioResource(audioInput, {beforeUpload: audioInput.check, chat: true});
+    const audioData = await _clipboardResolveAudioResource(audioInput, {beforeUpload: audioInput.check, chat: true, audience});
     if (!audioData?.src) return false;
     audioInput.check?.();
 

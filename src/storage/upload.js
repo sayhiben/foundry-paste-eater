@@ -27,6 +27,7 @@ const {
 } = require("./permissions");
 
 async function _clipboardCreateFolderIfMissing(destination) {
+  if (require("./authority").policy()) return;
   const options = _clipboardGetFilePickerOptions(destination);
   _clipboardAssertUploadDestination(destination);
 
@@ -154,7 +155,7 @@ async function _clipboardUploadBlob(blob, targetFolder, options = {}) {
 
   _clipboardLog("info", "Uploaded pasted media", {
     destination: _clipboardDescribeDestinationForLog(targetFolder),
-    path: uploadPath,
+    path: uploadResponse.vault ? "[hosted]" : uploadPath,
   });
 
   return uploadPath;

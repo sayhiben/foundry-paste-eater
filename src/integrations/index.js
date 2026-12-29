@@ -16,6 +16,19 @@ function initIntegrations() {
     require("./adapters/tidy5e").tidy5e,
     require("./adapters/tokenizer").tokenizer,
     require("./systems/shadowdark").shadowdark,
+    require("./adapters/dd-import").ddImport,
+    require("./systems/dnd5e").dnd5e,
+    require("./systems/pf2e").pf2e,
+    require("./adapters/tokenmagic").tokenMagic,
+    require("./adapters/mass-edit").massEdit,
+    require("./adapters/item-piles").itemPiles,
+    require("./adapters/monks-enhanced-journal").monksEnhancedJournal,
+    require("./systems/coc7").coc7,
+    require("./systems/ars").ars,
+    require("./systems/swade").swade,
+    require("./systems/daggerheart").daggerheart,
+    require("./systems/shadowrun2e").shadowrun2e,
+    require("./systems/swords-wizardry").swordsWizardry,
   ];
   for (const adapter of builtIns) {
     // Module enablement reloads the world. The API itself may appear after init.

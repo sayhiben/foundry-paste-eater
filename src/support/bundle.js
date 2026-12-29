@@ -34,7 +34,7 @@ function _clipboardGetSupportSettingsSnapshot() {
       name: setting.name,
       scope: setting.scope,
       config: setting.config,
-      value: setting.key === "upload-rules" ? "[Redacted]" : _clipboardRedactSupportSecrets(value),
+      value: ["upload-rules", "host-policy", "track-limits"].includes(setting.key) ? "[Redacted]" : _clipboardRedactSupportSecrets(value),
       defaultValue: _clipboardRedactSupportSecrets(defaultValue),
       differsFromDefault: value !== defaultValue,
     };

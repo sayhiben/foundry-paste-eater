@@ -153,6 +153,18 @@ function _clipboardEvaluateStorageReadinessSection() {
     )
   );
 
+  let mode = "advisory";
+  try {
+    if (require("../storage/authority").policy()) mode = "required";
+  } catch { mode = "invalid"; }
+  section.items.push(_clipboardCreateReadinessItem(
+    "upload-coverage", "Upload enforcement", mode === "invalid" ? "fail" : "pass",
+    mode === "required" ? "Paste Eater uploads require trusted host approval. Reachability has not been checked." :
+      mode === "advisory" ? "Paste Eater uses advisory client checks. Native and direct storage writes are outside these checks." :
+        "The trusted upload service setting is invalid. Uploads are blocked.",
+    "See Trusted uploads for the service probe. Native picker, editor, system and third-party uploads need independent verification."
+  ));
+
   return section;
 }
 

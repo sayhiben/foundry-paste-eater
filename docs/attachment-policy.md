@@ -1,12 +1,12 @@
 # Attachment limits and optimization
 
-**Design proposal for [ADM01–ADM10](attachments.md).** Numerical presets below are starting points for administrators to test, not Foundry limits. One KiB is 1,024 bytes. One MiB is 1,048,576 bytes.
+**Implementation notes and proposals for [ADM01–ADM10](attachments.md).** Numerical presets below are starting points for administrators to test, not Foundry limits. One KiB is 1,024 bytes. One MiB is 1,048,576 bytes.
 
 ## What exists
 
 In Paste Eater 1.4.2, [settings](../src/settings/schema.js) gate actions by role. [Destination selection](../src/storage/destination.js) supports User Data, Forge and configured S3 storage. [Uploads](../src/storage/upload.js) use versioned names. [Remote downloads](../src/storage/remote-url.js) read whole responses into blobs. [Media helpers](../src/media.js) handle placement dimensions, SVG dimensions and still GIF conversion. Shrinking a Tile on the map does **not** shrink the uploaded bytes. The [audit](../src/support/media-audit.js) counts known world references. It cannot certify free space or identify files safe to delete.
 
-Foundry 14.371 has [File Picker permissions](https://foundryvtt.com/article/file-picker/), [allowed extensions](https://foundryvtt.com/api/v14/variables/CONST.UPLOADABLE_FILE_EXTENSIONS.html) and a [picker API](https://foundryvtt.com/api/v14/classes/foundry.applications.apps.FilePicker.html). The installed picker checks writable locations and has handling for oversized requests. Actual upload limits also depend on the host, proxy, storage provider and account. No general Paste Eater quota or automatic avatar compressor was found.
+Foundry 14.371 has [File Picker permissions](https://foundryvtt.com/article/file-picker/), [allowed extensions](https://foundryvtt.com/api/v14/variables/CONST.UPLOADABLE_FILE_EXTENSIONS.html) and a [picker API](https://foundryvtt.com/api/v14/classes/foundry.applications.apps.FilePicker.html). The installed picker checks writable locations and has handling for oversized requests. Actual upload limits also depend on the host, proxy, storage provider and account. The development build adds local optimizations and an optional [host service](trusted-uploads.md).
 
 ## ADM01 · Effective rules
 
@@ -88,9 +88,20 @@ Enlarging a photo uses bicubic interpolation and cannot recover missing detail. 
 
 ## ADM05 · Animation, clips and audio
 
-Detect actual tracks and frame count. Preserve animation, loop timing, alpha, rotation and audio sync within configured limits. Offer frame size, frame rate, duration and bitrate for video, and channel count, sample rate and bitrate for audio. Example profiles include 720p at up to 30 fps for a chat clip, 48 kHz mono Opus at 64 kb/s for voice, and stereo for ambience. Do not truncate, mute, flatten animation or downmix without a matching rule. Treat MIDI as event data. Keep [GIF playback](https://github.com/sayhiben/foundry-paste-eater/issues/8) and [WebM classification](https://github.com/sayhiben/foundry-paste-eater/issues/6) distinct.
+In the development build, enter a JSON array under **Audio, video and animation limits**. The default `[]` adds no track overrides. Matching rows all apply. The following example limits chat WebM to 720p, caps voice notes and allows up to two channels for other audio.
 
-Prefer compatible originals. Probe [actual encoder support](https://developer.mozilla.org/en-US/docs/Web/API/VideoEncoder/isConfigSupported_static), an appropriate container writer and final playback. [WebCodecs](https://developer.mozilla.org/en-US/docs/Web/API/WebCodecs_API) alone does not supply the entire file conversion pipeline. If conversion is unavailable, keep a permitted original or decline. Offer administrator-controlled processing only if a trusted service exists. Never send content to an unapproved converter.
+```json
+[
+  {"field":"chat","format":"webm","width":1280,"height":720,"fps":30,"seconds":60,"bytes":12582912},
+  {"field":"chat","format":"ogg","codecs":["opus"],"channels":1,"sampleRate":48000,"bitrate":64000},
+  {"field":"audio","channels":2,"sampleRate":48000},
+  {"field":"tile","format":"gif","seconds":15,"fps":30}
+]
+```
+
+Use the normalized MIME subtype for `format`. The codec list applies to each track, so include both video and audio codecs for a clip with sound. Bitrate is the per-track average in bits per second, including separate WebM alpha data. Frame rate limits use the shortest frame interval. PNG and APNG rules both apply to animated PNG. Dimensions are displayed pixels after rotation. The checks inspect track timing and dimensions, and count a single animation pass. MIDI uses event data and byte limits. For ordinary audio and video, qualifying files keep their original bytes, orientation, alpha and sync. Unsupported or over-limit tracks require local export. There is no background transcoding, playback, downmixing or external service.
+
+For animated GIFs, review looping WebM or a still PNG on eligible targets. Conversion is local and limited to 60 seconds, 600 frames, a 4096 px edge, 64 million frame pixels and the configured work budget. The browser must be able to decode, encode and play the result. Cancel or choose a still if the browser lacks support.
 
 ## ADM06 · Documents and derivatives
 
@@ -147,6 +158,8 @@ Use integer milliseconds since the Unix epoch and nonnegative integer bytes. The
 Default to report-only. Any future cleanup needs a separate authorized workflow with a preview, scope, grace period, recheck, backup and tested restore. Apply [provider lifecycle rules](https://docs.aws.amazon.com/AmazonS3/latest/userguide/intro-lifecycle-rules.html) only to isolated, explicitly disposable objects. Never expire live handouts or shared assets based on age alone.
 
 ## ADM10 · Enforcement boundary
+
+The [trusted host guide](trusted-uploads.md) covers the optional same-origin vault, required mode, quota accounting, explicit downloads and paths outside the module.
 
 Apply one policy to Paste Eater paste events, explicit reads, drop, chooser, imported links, previews and registered adapters. A client module can optimize early and refuse its own actions. Hard installation-wide enforcement requires a trusted upload authority that verifies identity, role, content, destination, byte limits and quota for every relevant path. A reverse proxy can limit request bodies independently. It cannot infer the intended portrait field from an ordinary file upload. See [upload validation guidance](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html).
 

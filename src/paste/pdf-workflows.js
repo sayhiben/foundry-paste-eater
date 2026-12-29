@@ -1,5 +1,6 @@
 const {verifyLocalFile} = require("../storage/media-response");
 const {checkArtifacts} = require("../storage/artifacts");
+const {journalAccess, linkedJournalAccess} = require("./journal-access");
 const {bounded, check, checkDimensions, limits} = require("../storage/budgets");
 const {CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF, CLIPBOARD_IMAGE_MINIMUM_ROLE_CANVAS_TEXT_SETTING} = require("../constants");
 const {
@@ -110,7 +111,7 @@ function _clipboardIsBlockedDirectPdfUrlDownload(pdfInput, error) {
 function _clipboardCanUseExternalPdfUrlFallback(pdfInput, error) {
   return Boolean(
     _clipboardIsBlockedDirectPdfUrlDownload(pdfInput, error) &&
-    _clipboardLooksLikePdfUrl(pdfInput.url)
+    _clipboardLooksLikePdfUrl(pdfInput.url) && !require("../storage/authority").policy()
   );
 }
 
@@ -208,7 +209,7 @@ async function _clipboardTryUploadPdfPreviewBlob(previewBlob, destination) {
   }
 }
 
-async function _clipboardResolvePdfResource(pdfInput, {beforeUpload, preview = true, chat = false} = {}) {
+async function _clipboardResolvePdfResource(pdfInput, {beforeUpload, preview = true, chat = false, audience, access} = {}) {
   if (!pdfInput) return null;
 
   let blob = pdfInput.blob || null;
@@ -244,19 +245,24 @@ async function _clipboardResolvePdfResource(pdfInput, {beforeUpload, preview = t
   const destination = _clipboardGetUploadDestination({
     uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF,
   });
-  blob = await require("../storage/upload-policy").prepareUpload(blob, destination, {field: "pdf", also: chat ? "chat" : null});
+  access?.checkAccess();
+  const scope = {also: chat ? "chat" : null, readers: _clipboardGetChatJournalReaders(audience), uploadContext: "pdf", ...access};
+  blob = await require("../storage/upload-policy").prepareUpload(blob, destination, {
+    field: "pdf", ...scope,
+  });
   checkArtifacts([{kind: "original", size: blob.size}]);
   let previewBlob = preview && blob.size < limits().stored && await _clipboardTryCreatePdfPreviewBlob(pdfInput, blob, name);
   if (previewBlob) {
     try {
       previewBlob = await require("../storage/upload-policy").prepareUpload(previewBlob, destination,
-        {field: "preview", also: chat ? "chat" : null, optional: true});
+        {field: "preview", optional: true, ...scope});
     } catch (error) {
       if (!error.clipboardFileRejected) throw error;
       previewBlob = null;
     }
   }
   const checkTarget = () => {
+    access?.checkAccess();
     beforeUpload?.();
     const now = _clipboardGetUploadDestination({uploadContext: CLIPBOARD_IMAGE_UPLOAD_CONTEXT_PDF});
     if (!_clipboardHasCoreFileUploadPermissions() ||
@@ -394,7 +400,9 @@ async function _clipboardHandleCanvasPdfInput(pdfInput, options = {}) {
       if (!choice) return false;
       attach = choice === "attach";
     }
+    const access = linkedJournalAccess(attach ? objects : selectedNoteDocuments);
     const checkSelection = () => {
+      access?.checkAccess();
       guard();
       const current = new Set(_clipboardGetControlledSceneNoteDocuments());
       if (!_clipboardIsCurrentCanvasContext(context) || !_clipboardCanUseCanvasText() || current.size !== selectedNoteDocuments.length ||
@@ -410,7 +418,7 @@ async function _clipboardHandleCanvasPdfInput(pdfInput, options = {}) {
     checkSelection();
     // A linked Journal can have narrower readers than a pin on the Scene.
     const pdfData = await _clipboardResolvePdfResource(pdfInput, {
-      beforeUpload: checkSelection, preview: !attach && !selectedNoteDocuments.length,
+      beforeUpload: checkSelection, preview: !attach && !selectedNoteDocuments.length, access,
     });
     if (!pdfData?.src) return false;
 
@@ -442,7 +450,7 @@ async function _clipboardHandleChatPdfInput(pdfInput, audience = _clipboardGetCh
   try {
     pdfInput.check?.();
     const pdfData = await _clipboardResolvePdfResource(pdfInput, {
-      beforeUpload: pdfInput.check, chat: true, preview: !_clipboardIsPrivateChatAudience(audience),
+      beforeUpload: pdfInput.check, chat: true, audience, preview: !_clipboardIsPrivateChatAudience(audience),
     });
     if (!pdfData?.src) return false;
     pdfInput.check?.();
@@ -471,12 +479,14 @@ async function _clipboardHandlePdfFieldInput(pdfInput, target) {
     _clipboardHasCoreFileUploadPermissions();
   if (!canEditSource()) return false;
   try {
+    const access = journalAccess(pdfFieldTarget.document);
     const pdfData = await _clipboardResolvePdfResource(pdfInput, {
-      preview: false,
+      preview: false, access,
       beforeUpload() {
         if (!canEditSource()) throw new Error("The PDF source or your permissions changed during paste.");
       },
     });
+    access.checkAccess();
     if (!pdfData?.src || !canEditSource()) return false;
     return _clipboardPopulatePdfFieldTarget(pdfFieldTarget, pdfData.src, pdfInput);
   } catch (error) {

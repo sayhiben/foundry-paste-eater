@@ -1,7 +1,7 @@
 const {_clipboardEscapeHtml} = require("../text");
 
 const ACTION = 'header.sheet-header img[data-action="editImage"][data-edit="img"]';
-const ACTION_OWNERS = new Set(["Actor", "Item", "Macro", "ActiveEffect"]);
+const ACTION_OWNERS = new Set(["Actor", "Item", "Macro", "ActiveEffect", "Cards", "RollTable"]);
 
 function editablePortrait(app, doc) {
   const Sheet = foundry.applications.api?.DocumentSheetV2;
@@ -21,6 +21,9 @@ function editablePortrait(app, doc) {
 function imageAction(app) {
   const doc = app?.document;
   if (!ACTION_OWNERS.has(doc?.documentName) || !editablePortrait(app, doc)) return null;
+  if (doc.documentName === "RollTable" && !require("../ui/table-results").tableReady(app, doc)) return null;
+  if (doc.documentName === "Cards" && (!require("../integrations/systems/receivers").canEdit(doc) ||
+      app.options?.form?.submitOnChange)) return null;
   const images = app.form?.querySelectorAll(ACTION);
   if (images?.length !== 1) return null;
   const image = images[0];

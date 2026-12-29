@@ -446,6 +446,47 @@ test("returns paste targeting to the canvas after clicking back into the board",
   }
 });
 
+test("ADM05 CH01 rejects a 25 fps WebM at 24 fps and retains its bytes at the exact cap", async ({foundryPage: page}, testInfo) => {
+  const run = await beginClipboardRun(page, testInfo);
+  const limits = fps => ({"track-limits": JSON.stringify([{field: "chat", format: "webm", codecs: ["vp9"], fps}])});
+  const previous = await setModuleSettings(page, limits(24));
+  let uploads = 0;
+  const onRequest = request => {
+    if (request.method() === "POST" && new URL(request.url()).pathname.endsWith("/upload")) uploads++;
+  };
+  page.on("request", onRequest);
+  try {
+    const before = await getStateSnapshot(page);
+    const filename = "test-video.webm";
+    const paste = async () => dispatchFilePaste(page, {
+      targetSelector: await focusChatInput(page), filename, mimeType: "video/webm",
+    });
+    await paste();
+    await expect(page.locator("#notifications")).toContainText("fps");
+    expect(uploads).toBe(0);
+    expect((await getStateSnapshot(page)).messages).toEqual(before.messages);
+
+    await setModuleSettings(page, limits(25));
+    await paste();
+    await expect.poll(async () => (await getStateSnapshot(page)).messages.length).toBe(before.messages.length + 1);
+    const after = await getStateSnapshot(page);
+    const [message] = getNewDocuments(before, after, "messages");
+    const stored = await page.evaluate(async id => {
+      const template = document.createElement("template");
+      template.innerHTML = game.messages.get(id).content;
+      const src = template.content.querySelector("video, source").getAttribute("src");
+      return Array.from(new Uint8Array(await (await fetch(src)).arrayBuffer()));
+    }, message.id);
+    expect(stored).toEqual(Array.from(require("node:fs").readFileSync(getFixturePath(filename))));
+    expect(uploads).toBe(1);
+    for (const key of ["tiles", "tokens", "notes"]) expect(after[key]).toEqual(before[key]);
+  } finally {
+    page.off("request", onRequest);
+    await restoreModuleSettings(page, previous);
+    await cleanupClipboardRun(page, run);
+  }
+});
+
 test("posts chat media on video paste without creating canvas content with Sounds active", async ({foundryPage: page}, testInfo) => {
   const run = await beginClipboardRun(page, testInfo);
   try {

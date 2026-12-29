@@ -20,7 +20,8 @@ function chooseSvgOutput() {
 }
 
 async function prepareVisualFile(file, {allowPrompt = true} = {}) {
-  const blob = await verifyLocalFile(file);
+  const blob = await require("./photo").photoOrOriginal(file, allowPrompt);
+  if (!blob) return null;
   if (_clipboardNormalizeMimeType(blob.type) !== "image/svg+xml") return blob;
   const mode = svgMode();
   // Settings can change while the file is being verified.

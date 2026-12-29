@@ -6,7 +6,7 @@ const {
   _clipboardParseSupportedUrl,
   _clipboardEnsureFilenameExtension,
 } = require("../media");
-const {validateDownload, acceptsType, rememberVerified, verifyLocalFile} = require("./media-response");
+const {validateDownload, acceptsType, rememberVerified, verifyLocalFile, readBytes} = require("./media-response");
 const {checkFormat} = require("./media-capabilities");
 
 function invalidResponse(expected, error, ordinaryLink = false) {
@@ -70,9 +70,9 @@ async function download(url, expected, options) {
 /**
  * @param {string} url
  * @param {string} expected
- * @param {{allowWebmAudio?: boolean, explicitMedia?: boolean, checkPage?: boolean, signal?: AbortSignal, companionBytes?: number}} [options]
+ * @param {{allowWebmAudio?: boolean, explicitMedia?: boolean, checkPage?: boolean, signal?: AbortSignal, companionBytes?: number, onPage?: (html: string) => void}} [options]
  */
-async function downloadFile(url, expected, {allowWebmAudio = false, explicitMedia = false, checkPage = false, signal, companionBytes = 0} = {}) {
+async function downloadFile(url, expected, {allowWebmAudio = false, explicitMedia = false, checkPage = false, signal, companionBytes = 0, onPage} = {}) {
   const inline = /^data:/i.test(url);
   const rules = limits();
   check(companionBytes, rules.input, "combined input bytes");
@@ -123,6 +123,20 @@ async function downloadFile(url, expected, {allowWebmAudio = false, explicitMedi
     }
     if (_clipboardIsManifestMimeType(declared)) throw new Error("Keep this stream or feed as a link. Choose a recording to upload.");
     if (declared.startsWith("text/") || declared === "application/xhtml+xml") {
+      // Reuse this approved public chat request. No discovery or image
+      // requests, no raw page data in errors, diagnostics or document flags.
+      if (ambiguous && checkPage && onPage && declared === "text/html" &&
+          !/\b(?:no-store|private)\b/i.test(response.headers.get("cache-control")) &&
+          !/\b(?:none|nosnippet|noarchive)\b/i.test(response.headers.get("x-robots-tag"))) {
+        const cap = Math.min(384 * 1024, rules.previewBytes, limit);
+        try {
+          const html = await readLimited(response, controller, cap, declared, "source preview");
+          const source = new TextDecoder("utf-8", {fatal: true}).decode(await readBytes(html));
+          if (!controller.signal.aborted) onPage(source);
+        } catch {
+          // A preview is optional. Keep oversized or unreadable pages as links.
+        }
+      }
       throw invalidResponse(expected, new Error("The link returned text instead of supported media. Copy a direct file URL."), ambiguous);
     }
     blob = await readLimited(response, controller, limit, declared, limitName);
@@ -172,6 +186,7 @@ async function _clipboardResolveImageInputBlob(input, options) {
     ...options,
     companionBytes,
     checkPage: input.checkPage,
+    onPage: input.onPage,
     signal: input.signal,
     explicitMedia: Boolean(input.explicitMedia || input.fallbackBlob),
   });

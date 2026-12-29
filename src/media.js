@@ -6,6 +6,7 @@ const {
   CLIPBOARD_IMAGE_VIDEO_EXTENSIONS,
 } = require("./constants");
 const {_clipboardLog} = require("./diagnostics");
+const {photoFormat} = require("./storage/photo-formats");
 
 function _clipboardNormalizeMimeType(value) {
   return value?.split(";").shift()?.trim()?.toLowerCase() || "";
@@ -169,6 +170,7 @@ function _clipboardDeclaredType(blob, hint) {
 }
 
 function _clipboardGetMediaKind({blob, filename, mimeType, src} = {}) {
+  if (photoFormat(blob)) return "image";
   const normalizedMimeType = _clipboardDeclaredType(blob, mimeType);
   if (_clipboardIsManifestMimeType(normalizedMimeType)) return null;
   if (_clipboardIsVideoMimeType(normalizedMimeType)) return "video";
@@ -240,6 +242,7 @@ function _clipboardIsMediaFileCandidate(file) {
 }
 
 function _clipboardCoerceMediaFile(blob, {filename = "", mimeType = ""} = {}) {
+  if (photoFormat(blob)) return blob;
   if (!_clipboardIsMediaFileCandidate(blob)) return null;
 
   const candidateFilename = filename || (blob instanceof File ? blob.name : "") || "pasted_image";

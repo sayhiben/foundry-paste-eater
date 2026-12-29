@@ -7,7 +7,7 @@
     "foundry_target": "v14 (verified 14.371)"
   },
   "conversation": {
-    "intent": "Track the entire integration roadmap after the 1.5.0 release. Finish Phase 2 before starting Phase 3.",
+    "intent": "Track the entire integration roadmap after the 1.5.0 release. Work through all 25 Phase 3 issues, starting with the seven high-priority integrations.",
     "tags": {
       "domain": [
         "foundry",
@@ -85,15 +85,15 @@
     "Avoid brittle Foundry editor helper behavior that mutates wrapper DOM instead of the real editable field."
   ],
   "repo_state": {
-    "branch": "main",
+    "branch": "codex/phase-3",
     "package_version": "1.5.0",
     "latest_tag": "1.5.0",
-    "head_commit": "bbe731e",
-    "head_commit_subject": "Merge pull request #140 from sayhiben/codex/phase-2-integrations",
+    "head_commit": "3a3db4c",
+    "head_commit_subject": "Reconcile all 25 Phase 3 issues with live and local results",
     "worktree_clean": true,
     "modified_files": [],
     "untracked_paths": [],
-    "note": "Main at the start of the Phase 2 follow-up. Use WORK_LOG.md and GitHub for the six remaining feature rows and the merge status."
+    "note": "Local Phase 3 snapshot before the handoff commit. The latest runtime is 5f5e4f4. Main is at fdb2d28. Read WORK_LOG.md first."
   },
   "release_state": {
     "released_version": "1.5.0",
@@ -124,13 +124,13 @@
       "inventory": "133 paste targets and 42 attachment and policy groups passed."
     },
     "latest_local_unit": {
-      "tests_passed": 1641,
+      "tests_passed": 2027,
       "coverage": {
-        "statements": 99.68,
+        "statements": 99.63,
         "functions": 100,
-        "branches": 90.97
+        "branches": 90.37
       },
-      "source": "459b82a"
+      "source": "5f5e4f4"
     },
     "latest_manual_v14_exercises": [
       "The QA server reported Foundry 14.371 and module 1.4.2 with the canvas active. A live UI pass saved Alt through Configure Settings, verified it after reload, tested URL insertion and Escape cancellation in chat, and restored the original setting.",
@@ -140,7 +140,7 @@
     ],
     "latest_handoff_validation": {
       "script": "npm run handoff:validate",
-      "status": "passed for the 1.5.0 release snapshot"
+      "status": "passed for the local Phase 3 snapshot"
     },
     "ci": {
       "latest_successful_run": 52468519258,
@@ -563,6 +563,12 @@
       "base": "fc3861a",
       "head": "c1b90c7",
       "summary": "Lint, the guide check and both inventories passed. The checker caught six invalid examples. Eleven hook path selections matched the YAML. One PDF upload assertion failed on the initial run, then passed in isolation and in two complete runs of 265 tests across five files. Playwright discovery selected one private PDF case, one SVG case and nine registry cases without changing the HTML report. No live tests ran for this cleanup."
+    },
+    "latest_phase_3": {
+      "source": "5f5e4f4",
+      "checks": "84 unit files passed. Lint, typecheck, bundle parity, both inventories, guide checks and packaging passed.",
+      "live": "23 targeted Playwright cases passed in two Windows Chrome runs on Foundry 14.371 plus focused system and module exercises. See docs/attachment-verification.md for mixed results and untested cases.",
+      "host": "Local SQLite and simulated principals only. The service is optional and requires a verified host integration."
     }
   },
   "decisions": [
@@ -712,7 +718,8 @@
   "open_threads": [
     "The compatibility plan in #137 tracks module and system checks. Record results separately as the adapters become available.",
     "Run Finder tests on macOS. Record physical device, keyboard and menu verification per #20 and docs/attachment-verification.md.",
-    "Read WORK_LOG.md first. Reconcile all ten Phase 2 rows against Git status, worktrees, GitHub and verification evidence. Keep Phase 3 deferred until requested. Update the log at each milestone and check it again before handoff.",
+    "Read WORK_LOG.md first. Reconcile all 25 Phase 3 rows against Git status, worktrees, GitHub and verification evidence. Update the log at each milestone and check it again before handoff.",
+    "Phase 3 has no remote branch or PR from this session. Track the standalone MEJ transition, a compatible LANCER release, native gestures and independent host verification before claiming completion.",
     "Possible future setting: only allow token replacement for tokens owned by the user.",
     "Possible future feature: scene drag/drop from Finder or Explorer.",
     "Possible future PDF enhancements: compendium curation/export, deduplication, page-range links, stronger thumbnail generation through bundled PDF.js, and text extraction."
@@ -771,7 +778,10 @@
     "docs/attachment-policy.md",
     "scripts/attachment-index.js",
     "scripts/probe-attachments.js",
-    "scripts/check-docs.js"
+    "scripts/check-docs.js",
+    "docs/system-imports.md",
+    "docs/trusted-uploads.md",
+    "docs/photo-import.md"
   ],
   "recent_commands": [
     "npm run verify:release",
@@ -791,10 +801,6 @@
     "npm.cmd run zip"
   ],
   "recent_turns": [
-    {
-      "speaker": "user",
-      "summary": "Apply the fix to PR 125, push it, and merge once CI passes."
-    },
     {
       "speaker": "user",
       "summary": "Figure out what our unstaged changes include and clean them up by removing them or committing them"
@@ -830,6 +836,10 @@
     {
       "speaker": "user",
       "summary": "Finish Phase 2 if it was neglected. Start a work log and require checking it."
+    },
+    {
+      "speaker": "user",
+      "summary": "Proceed with Phase 3. Check the work log first and make sure you cover all 25 issues, starting with the high-priority integrations. Keep the work log updated as you go."
     }
   ],
   "summary_lineage": [
@@ -1007,6 +1017,11 @@
       "id": "phase-2-integrations",
       "kind": "implementation",
       "note": "PR #140 brought three feature issues to main and began #137. Track the original ten priorities and follow-up in WORK_LOG.md."
+    },
+    {
+      "id": "phase-3-local",
+      "kind": "implementation",
+      "note": "Phase 2 follow-up #141 merged at fdb2d28. Phase 3 runtime 5f5e4f4 on codex/phase-3 addresses all 25 issues. Live checks covered the seven high priorities. See WORK_LOG.md for the MEJ transition error, LANCER version limit, deployment and device gaps. Local only."
     }
   ],
   "compaction_protocol": {
@@ -1022,5 +1037,5 @@
       "Preserve facts, decisions, preferences, open questions, and risks as distinct categories."
     ]
   },
-  "resume_prompt": "Read WORK_LOG.md first. Reconcile all ten Phase 2 rows against Git status, worktrees, GitHub and verification evidence. Keep Phase 3 deferred until requested. Update the log at each milestone and check it again before handoff."
+  "resume_prompt": "Read WORK_LOG.md first. Reconcile all 25 Phase 3 rows against Git status, worktrees, GitHub and verification evidence. Update the log at each milestone and check it again before handoff."
 }

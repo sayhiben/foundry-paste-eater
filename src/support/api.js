@@ -8,6 +8,7 @@ const {registerIntegration, uploadFile} = require("../integrations");
 function _clipboardCreateRuntimeApi() {
   return Object.freeze({
     registerIntegration,
+    getUploadCoverage: require("../storage/authority").coverage,
     uploadFile,
     registerPasteTarget: require("../ui/target-registry").registerPasteTarget,
     getReadinessReport: () => _clipboardGetReadinessReport(),

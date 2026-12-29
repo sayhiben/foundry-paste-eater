@@ -41,6 +41,9 @@ function fileChoice(file, type, explicitAudioContext) {
 
 function compatible({kind, input}, {owner, context}) {
   if (!input || (input.blob && !_clipboardHasCoreFileUploadPermissions())) return false;
+  if (kind === "uvtt") return owner?.isCanvasTarget && _clipboardCanUseCanvasMedia() &&
+    CONFIG.Scene?.documentClass?.canUserCreate?.(game.user) === true &&
+    require("../integrations").registry.scoped({target: "canvas", kind}).length > 0;
   const mediaKind = kind === "media" && _clipboardGetMediaKind({blob: input.blob, filename: input.blob?.name, src: input.url});
   if (kind === "texture") return owner?.artFieldTarget && compatibleFormat(input, kind, owner.artFieldTarget);
   if (!compatibleFormat(input, kind === "pdf" ? "PDF" : kind, kind === "media" ? owner?.artFieldTarget : null)) return false;
@@ -65,11 +68,17 @@ async function _clipboardChooseFile(choices, destination) {
 }
 
 function chooseOneFile(choices, enabled, doc) {
+  const still = require("../storage/photo-formats").photoPair(choices);
+  if (still) {
+    if (enabled.includes(still)) return still;
+    ui.notifications.warn("Choose a compatible still image for this target. The paired video was left out.");
+    return null;
+  }
   if (!enabled.length) {
     ui.notifications.warn("No clipboard file fits this target. Choose a compatible file and try again.");
     return null;
   }
-  if (enabled.length === 1) return enabled[0];
+  if (enabled.length === 1 && !choices.some(choice => choice.kind === "uvtt")) return enabled[0];
 
   // Use the originating window. Keep filenames local and render them as text.
   const dialog = doc.createElement("dialog");

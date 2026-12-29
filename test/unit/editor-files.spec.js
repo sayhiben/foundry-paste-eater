@@ -41,10 +41,49 @@ describe("ED01–04 JO04 FILE07 FILE08 FILE10 ProseMirror attachments", () => {
     expect(foundry.documents.ChatMessage.create).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["dnd5e", "6.1.2", "DC 15 Dexterity saving throw", "[[/save ability=dex dc=15 format=long]]"],
+    ["pf2e", "8.7.2", "DC 24 basic Reflex save", "@Check[reflex|dc:24|basic]"],
+  ])("requires opt-in, ownership, plain prose and a stable selection in %s", (id, version, source, output) => {
+    game.system = {id, version};
+    page.isOwner = true;
+    const prose = extra => paste([], {"text/plain": source, ...extra});
+    expect(prose()).toBe(false);
+    env.settingsValues.set("foundry-paste-eater.system-prose", true);
+    tr.insertText = vi.fn().mockReturnThis();
+    expect(prose({"text/html": "<b>rich</b>"})).toBe(false);
+    page.isOwner = false;
+    expect(prose()).toBe(false);
+    page.isOwner = true;
+    const eq = view.state.selection.eq;
+    view.state.selection.eq = () => false;
+    expect(prose()).toBe(false);
+    view.state.selection.eq = eq;
+    expect(prose()).toBe(true);
+    expect(tr.insertText).toHaveBeenCalledExactlyOnceWith(output);
+    expect(view.dispatch).toHaveBeenCalledExactlyOnceWith(tr);
+    expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+  });
+
   it("leaves opted-out editor files to the native plugin", () => {
     env.settingsValues.set("foundry-paste-eater.paste-rules", '{"editor.pdf":"native"}');
     expect(paste()).toBe(false);
     expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
+  });
+
+  it("permits opt-in Actor biography prose without rewriting unrelated fields", () => {
+    game.system = {id: "pf2e", version: "8.7.2"};
+    env.settingsValues.set("foundry-paste-eater.system-prose", true);
+    page.documentName = "Actor";
+    page.isOwner = true;
+    tr.insertText = vi.fn().mockReturnThis();
+    const prose = () => paste([], {"text/plain": "DC 24 basic Reflex save"});
+    field.setAttribute("name", "system.details.biography.private");
+    expect(prose()).toBe(false);
+    field.setAttribute("name", "system.details.biography.public");
+    expect(prose()).toBe(true);
+    expect(tr.insertText).toHaveBeenCalledExactlyOnceWith("@Check[reflex|dc:24|basic]");
+    expect(view.dispatch).toHaveBeenCalledExactlyOnceWith(tr);
   });
 
   it("accepts an unbound editable description but no unknown owner", async () => {

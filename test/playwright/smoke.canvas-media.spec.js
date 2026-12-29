@@ -509,6 +509,7 @@ test("pastes a Finder-copied animated gif as a token through the native macOS pa
         await focusCanvas(page);
       },
       verify: async () => {
+        await page.getByRole("button", {name: "Still PNG"}).click();
         await expect.poll(async () => (await getStateSnapshot(page)).tokens.length).toBe(before.tokens.length + 1);
       },
     });
@@ -660,6 +661,7 @@ test("pastes an animated gif as a token even when the pasted file has no mime ty
       filename: "test-animated.gif",
       mimeType: "",
     });
+    await page.getByRole("button", {name: "Still PNG"}).click();
 
     await expect.poll(async () => (await getStateSnapshot(page)).tokens.length).toBe(before.tokens.length + 1);
     const after = await getStateSnapshot(page);
@@ -693,6 +695,7 @@ test("pastes an animated gif as a tile by rasterizing it to a static png texture
       filename: "test-animated.gif",
       mimeType: "image/gif",
     });
+    await page.getByRole("button", {name: "Still PNG"}).click();
 
     await expect.poll(async () => (await getStateSnapshot(page)).tiles.length).toBe(before.tiles.length + 1);
     const after = await getStateSnapshot(page);

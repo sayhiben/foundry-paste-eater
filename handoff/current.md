@@ -11,7 +11,9 @@ The local Windows server runs Foundry 14.371 at `http://127.0.0.1:30000`. The `p
 
 ## Current Repo State
 
-The [work log](../WORK_LOG.md) records development after 1.5.0. [PR #140](https://github.com/sayhiben/foundry-paste-eater/pull/140) covered three of the nine feature issues in Phase 2 and the first checks for the tenth priority, #137. Check the six follow-up rows and [live results](../docs/attachment-verification.md#phase-2-integration-checks) before drawing conclusions from that merge. Phase 3 is deferred.
+Phase 2 merged in [#140](https://github.com/sayhiben/foundry-paste-eater/pull/140) and [#141](https://github.com/sayhiben/foundry-paste-eater/pull/141). Phase 3 started from `fdb2d28`. The [work log](../WORK_LOG.md) tracks all 25 issues, with [#137](https://github.com/sayhiben/foundry-paste-eater/issues/137) tracking combinations across releases.
+
+Phase 3 runtime `5f5e4f4` and work log `3a3db4c` are local on `codex/phase-3`. All 25 rows have a recorded outcome. Live Foundry 14.371 checks covered all seven high-priority integrations. [System imports](../docs/system-imports.md) documents the supported formats and manual handoffs. No Phase 3 push, PR or release. The original QA world is running again.
 
 ### Earlier work through #139
 
@@ -122,6 +124,8 @@ Release 1.4.0 included these changes.
 
 ## Latest Validation
 
+Phase 3 passed lint, type checking, 2,027 unit tests in 84 files, coverage thresholds, both inventories, guide checks, bundle parity and packaging. Two targeted Chrome runs passed 23 Playwright cases. The [integration evidence](../docs/attachment-verification.md#phase-3-integration-checks) separates live results, fixture checks and limitations. The full release gate last ran for 1.5.0.
+
 Published 1.5.0-rc.1 from d75deb7 with a separate manifest. Updated packaged guides and corrected two Playwright fixtures. The full Windows Chrome run and rerun passed 185 distinct cases including S3. Four Finder cases skipped on Windows. Five Firefox checks passed. See [client checks and the six-module comparison](../docs/attachment-verification.md). Quick Insert 3.8.0 on Universal Tabletop 1.2.1 required disabling its default subtype filters even with Paste Eater disabled. Physical clipboard gestures and native mobile input remain unverified.
 
 Stable passed 1,641 unit tests in 53 files, lint, type checks, guide checks, both inventories, bundle parity and packaging. The extracted ZIP contained 58 files. All six README screenshots loaded offline at 390 and 1120 px. Foundry 14.371 loaded the ZIP as 1.5.0. Recommended defaults, restricted Player PDF denial, animated Tile creation and scene PDF upload passed. The QA settings and checkout link were restored.
@@ -188,7 +192,9 @@ The later documentation and packaging pass verified 30 targeted unit cases, two 
 
 ## Open Threads
 
-- Keep [the original backlog](../WORK_LOG.md#phase-3--deferred-backlog-of-25) separate from Phase 2. Do not start another phase without the user's direction.
+- LANCER 3.1.3 targets Foundry 13. Keep the manual handoff until a supported release is verified. A standalone Enhanced Journal save followed by a switch to tabs raised the same error after native and module saves.
+- [Trusted uploads](../docs/trusted-uploads.md) need host integration and independent verification. Only the local vault and fixture callbacks were tested. Existing native backends have no new guarantees.
+- Check [all 25 Phase 3 rows](../WORK_LOG.md#phase-3--all-25-issues) at every milestone. Record evidence and blockers per issue.
 - Track pending module and system checks in [#137](https://github.com/sayhiben/foundry-paste-eater/issues/137). The [comparison plan](../TESTING.md#module-and-system-combinations) describes expected outcomes.
 - Run the Finder cases on macOS and record native clipboard and touch checks in [client verification](../docs/attachment-verification.md). See [#20](https://github.com/sayhiben/foundry-paste-eater/issues/20).
 - Possible future PDF enhancements: compendium curation/export, deduplication, page-range links, stronger thumbnail generation through bundled PDF.js, and text extraction.
@@ -199,7 +205,7 @@ The later documentation and packaging pass verified 30 targeted unit cases, two 
 
 ## Immediate Next Step For A New Agent
 
-Read [WORK_LOG.md](../WORK_LOG.md) first. Refresh main, worktrees, issue assignments and open PRs. Check each row against actual merges and outstanding tests. Distinguish development changes from the current stable release.
+Read [WORK_LOG.md](../WORK_LOG.md) first. Check the active branch, worktrees, main, issue assignments and open PRs. Preserve the local Phase 3 commits. Check each row against actual merges and outstanding tests. Distinguish development changes from the current stable release.
 
 ## Files To Read First
 - [WORK_LOG.md](../WORK_LOG.md)
@@ -293,3 +299,4 @@ Recommended budgeting heuristics:
 - Recorded the verification tools, module and system test plan and inventory links on codex/verification-guidance. Issue #113 closed after the #125 merge.
 - Reconciled the verification guidance with PR #138 at 793fd6c. The resulting tree at 973bc60 matches the verified cleanup at b8b7b7c.
 - Released 1.5.0 for Foundry 14 after the RC browser checks, extracted ZIP checks and main CI. Verified the public installation files.
+- Phase 2 follow-up #141 merged at fdb2d28. Phase 3 runtime 5f5e4f4 on codex/phase-3 addresses all 25 issues. Live checks covered the seven high priorities. See WORK_LOG.md for the MEJ transition error, LANCER version limit, deployment and device gaps. Local only.

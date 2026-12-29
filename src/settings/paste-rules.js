@@ -11,7 +11,7 @@ const targets = {
   Note: ["Selected Note", ["image", "text", "pdf"], "Icon or linked Journal page"],
   chat: ["Chat composer", ["image", "video", "pdf", "audio"], "Media card with draft and whisper checks"],
   field: ["Focused media field", ["image", "video", "pdf", "audio"], "Compatible editable source only"],
-  editor: ["Rich text editor", ["audio", "video", "pdf", "text"], "Attachments or an opted-in system editor"],
+  editor: ["Rich text editor", ["image", "audio", "video", "pdf", "text"], "Attachments or an opted-in system editor"],
   system: ["Game system imports", ["text"], "Text or JSON on a supported directory or sheet control"],
   picker: ["File Picker", ["image", "video", "audio", "pdf", "text", "font", "graphics", "texture"], "Upload to the focused grid"],
   playlist: ["Playlist", ["audio"], "Track changes still need confirmation"],

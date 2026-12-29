@@ -94,6 +94,11 @@
 | `image-location-bucket` | `""` | Empty unless S3 is explicitly selected. |
 | `verbose-logging` | `false` | Debug logging stays opt-in. |
 | `paste-bypass-modifier` | `shift` | Per-client shortcut for native paste. Also supports `alt` and `none`. |
+| `system-prose` | `false` | Recognized D&D and PF2e prose conversion is per-client and opt-in. |
+| `dnd5e-conditions` | `false` | D&D condition linking requires a separate client opt-in. |
+| `dnd5e-awards` | `false` | Award links require a GM Journal and a separate client opt-in. |
+| `track-limits` | `[]` | No additional per-track rules. Preserve world limits when applying defaults. |
+| `host-policy` | `{}` | Advisory client checks. Preserve explicit host requirements when applying defaults. |
 | `minimum-role-canvas-media` | `PLAYER` | Canvas media is available to Players by default. |
 | `minimum-role-canvas-text` | `PLAYER` | Canvas text-note workflows are available to Players by default. |
 | `minimum-role-chat-media` | `PLAYER` | Chat media is available to Players by default. |

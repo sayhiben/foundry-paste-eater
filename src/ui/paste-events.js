@@ -156,8 +156,10 @@ function _clipboardResolvePasteTarget(event, importer) {
   const hasModalSelector = owner.defaultView?.CSS?.supports?.("selector(:modal)");
   const top = (hasModalSelector && modals.findLast(dialog => dialog.matches(":modal"))) ||
     modals.findLast(dialog => dialog.getAttribute("aria-modal") === "true");
-  if (top && !top.contains(target) && !path.includes(top)) return null;
+  if (top && top !== importer && !top.contains(target) && !path.includes(top)) return null;
   if (selector) return {target, selector};
+  const setting = require("./typed-fields").settingTarget(target);
+  if (setting) return {target, setting};
 
   const artFieldTarget = _clipboardGetFocusedArtFieldTarget(target);
   const pdfFieldTarget = _clipboardGetFocusedPdfFieldTarget(target);
@@ -184,6 +186,8 @@ function _clipboardResolvePasteTarget(event, importer) {
   if (receiver) return receiver;
   const matt = require("../integrations/adapters/monks-active-tiles").mattSheetTarget(target, event);
   if (matt) return matt;
+  const journal = require("../integrations/adapters/monks-enhanced-journal").mejSheetTarget(target, event);
+  if (journal) return journal;
   if (_clipboardIsEditableTarget(target)) return null;
   if (owner === document && target === _clipboardGetGameRoot()) return {target, isCanvasTarget: true};
   const panel = target.closest(PLAYLIST_ROOT);
@@ -359,12 +363,16 @@ function _clipboardOnPaste(event) {
     return;
   }
 
-  if (quickInsertOwnsPaste(event)) return;
+  if (quickInsertOwnsPaste(event) || require("../integrations/adapters/mass-edit").massEditOwnsPaste(event)) return;
   const owner = _clipboardResolvePasteTarget(event);
   if (!owner) return;
   if (owner.selector) return pasteDocumentReference(event, owner.selector);
   const {target, isChatTarget = false, isCanvasTarget = false, artFieldTarget,
     audioFieldTarget, pdfFieldTarget, playlistAudioTarget} = owner;
+  if (isCanvasTarget && game.modules.get("tokenmagic")?.active && !_clipboardHasPasteConflict()) {
+    const result = require("../integrations/adapters/tokenmagic").tokenMagicPaste(event);
+    if (result) return result;
+  }
   if (isCanvasTarget && canvas?.drawings && canvas.activeLayer === canvas.drawings) {
     if (!_clipboardHasPasteConflict()) require("../canvas/drawing-text").drawingTextPaste(event);
     return;
@@ -372,6 +380,7 @@ function _clipboardOnPaste(event) {
   if (isCanvasTarget && !_clipboardCanHandleCanvasGesture("unknown")) return;
   if (require("../paste/personal-excerpt").hasPersonalTransfer(event.clipboardData)) return;
   if (!require("../storage/budgets").allowTransfer(event.clipboardData)) return;
+  if (owner.setting) return require("./typed-fields").pasteSetting(event, owner.setting);
   // An import filename can identify a private character. Keep the transfer
   // out of ordinary file diagnostics, including on cancellation.
   if (owner.surface) {
@@ -406,9 +415,12 @@ function _clipboardOnPaste(event) {
   const context = isCanvasTarget ? _clipboardResolvePasteContext() : null;
   const modifiers = pasteModifiers.get(target.ownerDocument) || event;
   if (owner.app) return sheetPaste(event, owner, modifiers);
-  if (isCanvasTarget && registry.entries.size) {
-    const files = mapFiles(event.clipboardData);
-    if (files) return dispatchPaste(event, owner, context, "uvtt", {files}, null, modifiers);
+  const maps = isCanvasTarget && mapFiles(event.clipboardData);
+  if (isCanvasTarget) {
+    const {uvttText, isUvttFile} = require("../integrations/adapters/dd-import");
+    if (maps && maps.every(isUvttFile)) return dispatchPaste(event, owner, context, "uvtt", {files: maps}, null, modifiers);
+    const text = uvttText(event.clipboardData);
+    if (text) return dispatchPaste(event, owner, context, "uvtt", {text}, null, modifiers);
   }
   const canvasPaste = (kind, input, workflow) => dispatchPaste(event, owner, context, kind, input, workflow, modifiers);
   const explicitAudioContext = Boolean(audioFieldTarget || playlistAudioTarget || (isCanvasTarget && canvas?.activeLayer === canvas?.sounds));
@@ -420,6 +432,11 @@ function _clipboardOnPaste(event) {
   }
   const choices = _clipboardTransferChoices(event.clipboardData, {explicitAudioContext});
   if (choices) {
+    if (maps && require("../settings/paste-rules").readPasteRules().canvas !== "native") {
+      maps.forEach((file, index) => {
+        if (require("../integrations/adapters/dd-import").isUvttFile(file)) choices[index] = {kind: "uvtt", input: {blob: file}};
+      });
+    }
     // Keep all-native transfers untouched. Mixed choices may only use enabled kinds.
     for (const choice of choices) {
       if (!choice.input) continue;

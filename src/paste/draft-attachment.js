@@ -114,7 +114,7 @@ async function sendDraftAttachment(review, attachment, isOpen) {
   let card;
   if (kind === "pdf") {
     const {readers} = review;
-    attachment.pdfData ||= await _clipboardResolvePdfResource(input, {beforeUpload: check, preview: false, chat: true});
+    attachment.pdfData ||= await _clipboardResolvePdfResource(input, {beforeUpload: check, preview: false, chat: true, audience: review.audience});
     await review.recheck();
     check();
     attachment.journal ||= await _clipboardCreatePdfJournalEntry(attachment.pdfData, readers);
@@ -124,10 +124,10 @@ async function sendDraftAttachment(review, attachment, isOpen) {
     card = _clipboardCreateChatPdfContent({...attachment.journal, pdfData: attachment.pdfData});
   } else {
     if (kind === "audio") {
-      attachment.audio ||= await _clipboardResolveAudioResource(input, {beforeUpload: check, chat: true});
+      attachment.audio ||= await _clipboardResolveAudioResource(input, {beforeUpload: check, chat: true, audience: review.audience});
       card = _clipboardCreateChatAudioContent(attachment.audio);
     } else {
-      attachment.path ||= await _clipboardStoreChatImage(input.blob, check);
+      attachment.path ||= await _clipboardStoreChatImage(input.blob, check, review.audience);
       if (!attachment.path) return false;
       card = _clipboardCreateChatMediaContent(attachment.path);
     }

@@ -8,6 +8,7 @@ const {optimizeImage} = require("./optimize");
 const {withDialogFocus} = require("../ui/dialog-focus");
 
 const approvals = new WeakMap();
+const stamps = new WeakMap();
 
 function artContext(target) {
   const {fieldName, documentName, document: doc} = target;
@@ -40,8 +41,8 @@ function fileContext(blob, destination, context) {
 }
 
 function signature(destination) {
-  return JSON.stringify([_clipboardGetSetting("upload-rules"), _clipboardGetSetting("attachment-limits"),
-    _clipboardGetSetting("image-location"), _clipboardGetSetting("image-location-source"),
+  return JSON.stringify([_clipboardGetSetting("upload-rules"), _clipboardGetSetting("attachment-limits"), _clipboardGetSetting("track-limits"),
+    _clipboardGetSetting("host-policy"), _clipboardGetSetting("image-location"), _clipboardGetSetting("image-location-source"),
     _clipboardGetSetting("image-location-bucket"), _clipboardGetSetting("upload-path-organization"),
     game.user.id, game.user.role, destination.source, destination.bucket, destination.target]);
 }
@@ -82,9 +83,16 @@ function encodingRules(profile, input, rule, sourceSize) {
 }
 
 async function prepareUpload(blob, destination, context) {
-  const profile = parseProfile();
-  if (!profile.rules.length && !Object.keys(profile.host).length) return blob;
   const stamp = signature(destination);
+  await require("./track-limits").checkTracks(blob, context);
+  if (signature(destination) !== stamp) refuse("Upload rules changed. Paste again.");
+  const profile = parseProfile();
+  if (!profile.rules.length && !Object.keys(profile.host).length) {
+    await require("./artifacts").approveStorage(blob, context);
+    if (stamp !== signature(destination)) refuse("Upload rules changed. Paste again.");
+    stamps.set(blob, stamp);
+    return blob;
+  }
   const original = context.original || blob;
   const input = fileContext(blob, destination, context);
   const source = fileContext(original, destination, context);
@@ -135,6 +143,8 @@ async function prepareUpload(blob, destination, context) {
     if (confirmed !== true) refuse("Upload canceled. No file was written.");
   }
   if (signature(destination) !== stamp) refuse("Upload rules changed. Paste again.");
+  await require("./artifacts").approveStorage(output, context);
+  if (stamp !== signature(destination)) refuse("Upload rules changed. Paste again.");
   approvals.set(output, {rule, stamp});
   return output;
 }
@@ -148,8 +158,10 @@ function finalUploadBlob(blob) {
 // Bind approval to the exact prepared object through asynchronous folder
 // creation. A changed rule, audience role or backend invalidates the write.
 function checkPrepared(blob, file, destination) {
+  require("./authority").transferApproval(blob, file);
   const approval = approvals.get(blob);
   if (!approval) {
+    if (stamps.has(blob) && stamps.get(blob) !== signature(destination)) refuse("Upload rules changed. Paste again.");
     const profile = parseProfile();
     if (!profile.rules.length && !Object.keys(profile.host).length) return;
   }

@@ -67,7 +67,7 @@ Select the Warden and paste another portrait. If every selected Token is linked 
 
 For scenery, switch to **Tiles** and paste with nothing selected. New Tiles stay inside the playable scene even near padded edges. Artwork that fits keeps its original size. Larger images and videos scale proportionally to fit within one third of the scene on each axis. Video Tiles autoplay muted and loop. Use **Caps Lock** with Ctrl+V or Cmd+V to create a hidden Token or Tile. Replacements retain their visibility.
 
-When several layers have selections, artwork favors the active type, then the remaining types in Token, Tile, Note order. A blocked replacement does not create a new object. Note icons accept images only. A locked, inaccessible or incompatible selection stops the paste before upload. If the selection changes during a prompt, check it and paste again. GIFs become still PNGs on the canvas and in Token texture fields. Chat and portrait fields can keep the original GIF.
+When several layers have selections, artwork favors the active type, then the remaining types in Token, Tile, Note order. A blocked replacement does not create a new object. Note icons accept images only. A locked, inaccessible or incompatible selection stops the paste before upload. If the selection changes during a prompt, check it and paste again. For an animated GIF on a video-capable Token or Tile, choose a looping WebM, a still PNG or Cancel. If the browser cannot produce video safely, the dialog explains why and offers the still. A video replacement always stays on the scene. Chat and portraits can keep the original GIF.
 
 ### Target one Placeables row
 
@@ -182,7 +182,15 @@ Choose **Custom** for a Note icon or enable a door animation before pasting. Sav
 
 For a turn marker, choose **Custom** and paste into the marker source. Save the sheet to keep it. The GM can edit the enabled Combat Tracker marker or set a different custom source on each Actor type tab. Inherited markers, ordinary Token artwork and combat controls stay separate.
 
-In Foundry 14, Scene configuration shows the viewed Level for the open Scene and the initial Level otherwise. Open a specific Level to edit its own artwork. Use the texture picker in the configuration sheet, even if a different Tile is selected. GIF textures use a still PNG. Paste a self-contained 2D BASIS or KTX2 file into a Scene, Level or Tile texture picker only when Foundry offers the format and the client can decode it. Use PNG for a Token, portrait or unsupported client.
+In Foundry 14, Scene configuration shows the viewed Level for the open Scene and the initial Level otherwise. Open a specific Level to edit its own artwork. Use the texture picker in the configuration sheet, even if a different Tile is selected. For Scene or Level imagery, use an exported still when you need a static background. Paste a self-contained 2D BASIS or KTX2 file into a Scene, Level or Tile texture picker only when Foundry offers the format and the client can decode it. Use PNG for a Token, portrait or unsupported client.
+
+### Cards, RollTables and settings
+
+Stock Card faces, backs and covers display images only. In a Card configuration, focus the **Back** source or the exact numbered face source. Save the Card to keep the change. Focus a deck cover or an editable RollTable image to stage a cover. A result row targets only that result. Its description and document reference remain separate.
+
+On a RollTable in edit mode, save other changes first. Choose **Paste new text results**, paste lines or one CSV or TSV column, check the skipped blanks and ranges, then choose **Append results**. This adds up to 200 plain results after the highest existing range. The formula stays unchanged. Increase its range yourself if the new results should be reachable.
+
+A GM with configuration permission can paste an image into the in-world World background or a verified OTF, TTF, WOFF or WOFF2 into the file source in Fonts. A settings picker must declare a matching file category and be writable in its own scope. Save with Foundry’s normal controls. Pasting never applies a font or reloads the world.
 
 ## Paste a document reference
 
@@ -232,6 +240,8 @@ Social posts and private channels stay links, even on approved hosts. Paste Eate
 
 Hosted video, music and podcast pages stay editable, including timestamps and playlists. Paste a supported video link directly into the Journal video source for Foundry to handle. Paste Eater skips feeds, streaming manifests, known viewer pages and map templates. To import a recording, use a local file or a direct file URL you have permission to use.
 
+For phone photos and layered artwork, see [local still previews and export choices](docs/photo-import.md).
+
 ### Attachment limits
 
 A GM can set **Attachment limits** in Configure Settings. Enter a JSON object with the limits you want to change. For example, `{"files":4,"source":16777216,"output":262144}` accepts at most four files, allows up to 16 MiB per input and stores at most 256 KiB per output. The module checks the actual output after any supported conversion. To shrink still images before upload, review the [avatar, portrait and icon examples](docs/attachment-policy.md#adm03--automatic-avatar-and-portrait-optimization). For example, the avatar rule fits a 4,000 × 3,000 photo into 512 × 384 pixels at 256 KiB or less. Only the verified result uploads. If the image cannot fit, the existing art stays in place. Add required credit before removing original metadata.
@@ -240,9 +250,11 @@ For maps and labeled handouts, a GM can set [legibility and sprite rules](docs/a
 
 Use `{}` for the [default limits and units](docs/attachment-policy.md#adm02--input-output-and-work-budgets). These checks apply to Paste Eater uploads on each client. They don't measure other uploads or enforce server quotas.
 
+**Audio, video and animation limits** accepts [track limits](docs/attachment-policy.md#adm05--animation-clips-and-audio) by field and format. Review the [trusted host guide](docs/trusted-uploads.md) before enabling required storage checks, reservations or **Attach a download**. These features need a separate host installation. Standard Paste Eater settings alone cannot restrict access to a stored file.
+
 ### Public link checks
 
-Ordinary page links follow text handling. In **Public chat web links**, GMs can opt into **Ask before checking** or **Check approved hosts** for an empty public editor. List exact HTTPS hostnames in **Approved public link hosts**. A successful check posts a compatible image or video. A page stays editable. No provider or preview service is used.
+Ordinary page links follow text handling. In **Public chat web links**, GMs can opt into **Ask before checking** or **Check approved hosts** for an empty public editor. List exact HTTPS hostnames in **Approved public link hosts**. A successful check posts a compatible image or video. A page stays editable. When a permitted page provides metadata, choose **Include source card** to keep one text snapshot or remove it before sending. Only sending the unchanged public message publishes the card. Recipients do not fetch the site.
 
 Paste Eater skips requests for private messages, drafts, recognized shares, invites, signed links and local destinations. It accepts direct public HTTPS files and same-origin Foundry static assets, rejects redirects and omits credentials and referrers. Use a local file if the address needs sign-in or redirects. Public link checks read up to 8 MiB, inline data up to 16 MiB and direct transfers up to 64 MiB, with a 30-second transfer timeout.
 
@@ -271,10 +283,19 @@ Open **Game Settings → Configure Settings → Module Settings → Foundry Past
 | Limit scene changes | Set **Default empty-canvas paste target** to **Active layer**, **Tile** or **Token**. Control creation, replacement, backing Actors, rotation lock and non-GM access to scene tools separately. |
 | Review an existing world | **Apply recommended defaults** previews changes to world behavior before confirmation. It leaves the upload destination and client preferences alone. |
 
+### System imports in the development build
+
+See [game system imports](docs/system-imports.md) for supported versions, required fields and permissions. On D&D 5e and PF2e, enable **Convert pasted rules text** on your client to insert interactive English rules in a supported editor. D&D conditions and GM Journal awards have separate opt-ins. Existing markup, code and rich HTML retain their normal behavior.
+
 ### Optional modules in the development build
 
 These features are in development after 1.5.0. Enable the modules you use in **Manage Modules**.
 
+- **Token Magic FX** applies a recognized JSON filter preset to editable selected objects. Code and Macro editors still own their text. Paste Eater never executes a pasted script.
+- **Mass Edit** offers a counted texture batch for multiple editable Tokens and Tiles. Use **Undo batch** to restore paths that still match the batch. On an actorless Token, Foundry can display a placeholder even while the stored texture changes. The native Preset Browser owns preset exports.
+- **Universal Battlemap Importer** stages DD2VTT, DF2VTT or UVTT files from canvas paste or board drop. Check every file and the Scene name, then submit in the native importer. One form can represent several levels.
+- **Item Piles** with a compatible system companion can create a pile at the pointer or change a selected container’s state art. Choose an action before any upload.
+- **Monk’s Enhanced Journal** appends ordered slideshow images, updates supported page artwork and inserts an image at the caret in a supported editable page. Confirm which page is active before pasting.
 - **Sequencer** adds one-shot video effects at the pointer and one-shot sound for everyone to **Paste As…**. Select editable Tokens to attach a persistent effect to each with one upload. Use WebM or MP4 for motion. Sequencer 4.3.2 can load an animated WebP as a still, so Paste Eater checks playback before uploading. Choose the regular canvas action to create or replace a document instead.
 - **Monk’s Active Tile Triggers** adds a file or a Play Sound action to one editable, configured trigger Tile. Close its sheet before changing saved actions. The sound plays when triggered, for everyone at full volume without looping. In a supported action editor, paste into its file picker to stage a path. Save the form to keep it. Closing the editor leaves the uploaded file in storage.
 - **Tidy 5e Sheets** supports image paste on an editable Actor or Item sheet. Use **Paste Image from Clipboard** or focus the sheet away from text editors and press Ctrl+V or Cmd+V. Confirm the immediate change to that document. Biography and Description keep normal editing.

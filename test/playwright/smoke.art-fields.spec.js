@@ -536,6 +536,7 @@ test("AR05 AR06 AR07 FILE05 FILE07 separates prototype, placed texture and ring 
       const input = page.locator(selector);
       await input.focus();
       await dispatchFilePaste(page, {targetSelector: selector, filename, mimeType});
+      if (mimeType === "image/gif") await page.getByRole("button", {name: "Still PNG"}).click();
       await expect.poll(() => input.inputValue()).toContain(run.uploadFolder);
       return input.inputValue();
     };

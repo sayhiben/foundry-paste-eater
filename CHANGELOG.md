@@ -1,5 +1,11 @@
 ### Unreleased
 
+* **System imports.** Added opt-in D&D 5e and PF2e prose tools, reviewed NPC and Item workflows, and system-specific importers. See [supported versions and limits](docs/system-imports.md).
+* **Optional modules.** Added Token Magic FX, Mass Edit, Universal Battlemap Importer, Item Piles and Monk’s Enhanced Journal workflows.
+* **Exact fields.** Stage Card, RollTable and typed setting artwork. Review lines or a CSV or TSV column before appending text results.
+* **Media.** Added track-specific limits, local animated GIF choices, compatible still previews and optional text snapshots for approved public chat links.
+* **Storage.** Added a separate, opt-in host service with reader-scoped downloads and durable quota reservations. Existing worlds keep advisory checks.
+
 * **Tagger.** Automatically tag newly pasted placeables. GMs can set comma-separated tags, use `{type}` and `{date}`, or clear the setting to stop tagging. Replacing artwork or sound leaves existing tags alone.
 * **Quick Insert.** Keep paste in the search overlay, including when a sheet or a selected Token is behind it. Quick Insert continues to manage search visibility.
 * **Framing.** Preview a still image for Tokens, Actor portraits, avatars and Combatants. Crop locally, keep the full image or cancel. GMs can set defaults by destination. Anyone can skip previews for a batch.

@@ -362,6 +362,7 @@ test("prefers an animated media url over a rasterized pasted blob on the canvas"
       text: getFixtureUrl("test-animated.gif"),
       html: `<img src="${getFixtureUrl("test-animated.gif")}" alt="${run.prefix} animated canvas media">`,
     });
+    await page.getByRole("button", {name: "Still PNG"}).click();
 
     await expect.poll(async () => (await getStateSnapshot(page)).tiles.length).toBe(before.tiles.length + 1);
     const after = await getStateSnapshot(page);

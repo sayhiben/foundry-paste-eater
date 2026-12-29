@@ -28,11 +28,15 @@ function _clipboardSerializeError(error) {
   return error;
 }
 
+function redactVault(value) {
+  return value.replace(/\/paste-eater\/v1\/files\/[^\s"'<>]+/gi, "[redacted]");
+}
+
 function _clipboardSanitizeForReport(value, depth = 3, seen = new WeakSet()) {
   const {_clipboardDescribeFile} = require("./describers");
 
   if (value === null || value === undefined) return value;
-  if (typeof value === "string") return value
+  if (typeof value === "string") return redactVault(value)
     .replace(/(?:blob:|data:(?:image|application|video|audio)\/)[^\s"']+/gi, "[redacted]")
     .replace(/https?:\/\/[^\s"']+/gi, link => require("../storage/link-policy").isPrivateLink(link) ? "[redacted]" : link)
     .replace(/(https?:\/\/)[^/\s?#"']+@/gi, "$1[redacted]@")
@@ -82,6 +86,7 @@ function _clipboardGetLogHistory() {
 }
 
 function _clipboardLog(level, message, details) {
+  if (typeof message === "string") message = redactVault(message);
   if (details !== undefined) details = _clipboardSanitizeForReport(details);
   _clipboardRememberLogEntry(level, message, details);
   if ((level === "debug" || level === "info") && !_clipboardVerboseLoggingEnabled()) return;
