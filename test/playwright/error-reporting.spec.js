@@ -3,10 +3,13 @@ const {
   beginClipboardRun,
   cleanupClipboardRun,
   closeOwnedContext,
+  controlPlaceable,
+  createActorBackedToken,
   createAuthenticatedPage,
   dispatchFilePaste,
   ensureUploadDirectory,
   focusCanvas,
+  getFixtureUrl,
   getSafeCanvasPoint,
   getStateSnapshot,
   resetFoundrySessions,
@@ -138,9 +141,30 @@ async function resetClipboardUi(page) {
   });
 }
 
-async function triggerMissingBucketCanvasError(page) {
+// A Player cannot create an arbitrary Tile. Exercise storage errors through
+// a real, editable scene Token so the canvas permission check succeeds first.
+const playerMediaSettings = {
+  "minimum-role-canvas-media": "PLAYER",
+  "enable-token-replacement": true,
+  "selected-token-paste-mode": "scene-only",
+  "upload-path-organization": "flat",
+};
+const allowFileUploads = {FILES_BROWSE: [1, 2, 3, 4], FILES_UPLOAD: [1, 2, 3, 4]};
+
+async function createPlayerTarget(page, run) {
+  const {tokenId} = await createActorBackedToken(page, {
+    actorName: `${run.prefix} Owner`, tokenName: `${run.prefix} Token`,
+    textureSrc: getFixtureUrl("test-token.png"),
+    ...await getSafeCanvasPoint(page, 2),
+    ownerUserName: "Clipboard QA 2",
+  });
+  return tokenId;
+}
+
+async function triggerCanvasUploadError(page, tokenId) {
+  if (tokenId) await controlPlaceable(page, "Token", tokenId);
+  else await page.evaluate(() => canvas.tiles.activate());
   await focusCanvas(page);
-  await page.evaluate(() => canvas.tiles.activate());
   await setCanvasMousePosition(page, await getSafeCanvasPoint(page, 9));
   await dispatchFilePaste(page, {
     targetSelector: ".game",
@@ -179,7 +203,7 @@ test("gm-local errors show a popup, a richer dialog, and a verbose logfile downl
 
     const before = await getStateSnapshot(gmPage);
     await resetClipboardUi(gmPage);
-    await triggerMissingBucketCanvasError(gmPage);
+    await triggerCanvasUploadError(gmPage);
 
     await expect.poll(async () => (await getClipboardUi(gmPage)).notifications.error.length > 0).toBe(true);
     await expect.poll(async () => (await getClipboardUi(gmPage)).dialogs.length > 0).toBe(true);
@@ -213,6 +237,7 @@ test("player-side errors alert the player and relay richer details to connected 
   let playerPage = null;
   let run = null;
   let previousSettings = null;
+  let previousPermissions = null;
 
   try {
     const gmSession = await createAuthenticatedPage(browser, {
@@ -222,11 +247,13 @@ test("player-side errors alert the player and relay richer details to connected 
     gmPage = gmSession.page;
     await captureClipboardUi(gmPage);
     run = await beginClipboardRun(gmPage, testInfo, {verboseLogging: false});
+    const tokenId = await createPlayerTarget(gmPage, run);
     previousSettings = await setModuleSettings(gmPage, {
+      ...playerMediaSettings,
       "image-location-source": "s3",
       "image-location-bucket": "",
-      "minimum-role-canvas-media": "PLAYER",
     });
+    previousPermissions = await setCorePermissions(gmPage, allowFileUploads);
 
     const playerSession = await createAuthenticatedPage(browser, {
       user: "Clipboard QA 2",
@@ -238,7 +265,7 @@ test("player-side errors alert the player and relay richer details to connected 
     const before = await getStateSnapshot(playerPage);
     await resetClipboardUi(gmPage);
     await resetClipboardUi(playerPage);
-    await triggerMissingBucketCanvasError(playerPage);
+    await triggerCanvasUploadError(playerPage, tokenId);
 
     await expect.poll(async () => (await getClipboardUi(playerPage)).notifications.error.length > 0).toBe(true);
     await expect.poll(async () => (await getClipboardUi(gmPage)).dialogs.length > 0).toBe(true);
@@ -261,6 +288,7 @@ test("player-side errors alert the player and relay richer details to connected 
     expect(after.notes).toEqual(before.notes);
     expect(after.messages).toEqual(before.messages);
   } finally {
+    if (gmPage && previousPermissions) await restoreCorePermissions(gmPage, previousPermissions);
     if (gmPage && previousSettings) {
       await setModuleSettings(gmPage, previousSettings);
     }
@@ -276,6 +304,8 @@ test("player-side errors still alert the acting user when no gm client is connec
   let setupPage = null;
   let run = null;
   let previousSettings = null;
+  let previousPermissions = null;
+  let tokenId;
 
   try {
     const setupSession = await createAuthenticatedPage(browser, {
@@ -284,11 +314,13 @@ test("player-side errors still alert the acting user when no gm client is connec
     }, {acceptDownloads: true, reuseAuth: false});
     setupPage = setupSession.page;
     run = await beginClipboardRun(setupPage, testInfo, {verboseLogging: false});
+    tokenId = await createPlayerTarget(setupPage, run);
     previousSettings = await setModuleSettings(setupPage, {
+      ...playerMediaSettings,
       "image-location-source": "s3",
       "image-location-bucket": "",
-      "minimum-role-canvas-media": "PLAYER",
     });
+    previousPermissions = await setCorePermissions(setupPage, allowFileUploads);
   } finally {
     await closeOwnedContext(setupPage);
   }
@@ -303,7 +335,7 @@ test("player-side errors still alert the acting user when no gm client is connec
     await captureClipboardUi(playerPage);
     const before = await getStateSnapshot(playerPage);
     await resetClipboardUi(playerPage);
-    await triggerMissingBucketCanvasError(playerPage);
+    await triggerCanvasUploadError(playerPage, tokenId);
 
     await expect.poll(async () => (await getClipboardUi(playerPage)).notifications.error.length > 0).toBe(true);
     const playerUi = await getClipboardUi(playerPage);
@@ -325,6 +357,7 @@ test("player-side errors still alert the acting user when no gm client is connec
         password: process.env.FOUNDRY_GM_PASSWORD ?? "",
       }, {acceptDownloads: true, reuseAuth: false});
       cleanupPage = cleanupSession.page;
+      if (previousPermissions) await restoreCorePermissions(cleanupPage, previousPermissions);
       if (previousSettings) {
         await setModuleSettings(cleanupPage, previousSettings);
       }
@@ -356,9 +389,8 @@ test("storage permission errors tell the gm to check Foundry core settings inste
       source: run.source,
       bucket: run.bucket,
     });
-    previousSettings = await setModuleSettings(gmPage, {
-      "minimum-role-canvas-media": "PLAYER",
-    });
+    const tokenId = await createPlayerTarget(gmPage, run);
+    previousSettings = await setModuleSettings(gmPage, playerMediaSettings);
     previousPermissions = await setCorePermissions(gmPage, {
       FILES_BROWSE: [4],
       FILES_UPLOAD: [4],
@@ -374,7 +406,7 @@ test("storage permission errors tell the gm to check Foundry core settings inste
     const before = await getStateSnapshot(playerPage);
     await resetClipboardUi(gmPage);
     await resetClipboardUi(playerPage);
-    await triggerMissingBucketCanvasError(playerPage);
+    await triggerCanvasUploadError(playerPage, tokenId);
 
     await expect.poll(async () => (await getClipboardUi(playerPage)).notifications.error.length > 0).toBe(true);
     await expect.poll(async () => (await getClipboardUi(gmPage)).dialogs.length > 0).toBe(true);
@@ -428,13 +460,9 @@ test("backend write-access errors tell the gm to verify storage access instead o
       source: run.source,
       bucket: run.bucket,
     });
-    previousSettings = await setModuleSettings(gmPage, {
-      "minimum-role-canvas-media": "PLAYER",
-    });
-    previousPermissions = await setCorePermissions(gmPage, {
-      FILES_BROWSE: [1, 2, 3, 4],
-      FILES_UPLOAD: [1, 2, 3, 4],
-    });
+    const tokenId = await createPlayerTarget(gmPage, run);
+    previousSettings = await setModuleSettings(gmPage, playerMediaSettings);
+    previousPermissions = await setCorePermissions(gmPage, allowFileUploads);
 
     const playerSession = await createAuthenticatedPage(browser, {
       user: "Clipboard QA 2",
@@ -447,14 +475,7 @@ test("backend write-access errors tell the gm to verify storage access instead o
     const before = await getStateSnapshot(playerPage);
     await resetClipboardUi(gmPage);
     await resetClipboardUi(playerPage);
-    await focusCanvas(playerPage);
-    await playerPage.evaluate(() => canvas.tiles.activate());
-    await setCanvasMousePosition(playerPage, await getSafeCanvasPoint(playerPage, 15));
-    await dispatchFilePaste(playerPage, {
-      targetSelector: ".game",
-      filename: "test-token.png",
-      mimeType: "image/png",
-    });
+    await triggerCanvasUploadError(playerPage, tokenId);
 
     await expect.poll(async () => (await getClipboardUi(playerPage)).notifications.error.length > 0).toBe(true);
     await expect.poll(async () => (await getClipboardUi(gmPage)).dialogs.length > 0).toBe(true);

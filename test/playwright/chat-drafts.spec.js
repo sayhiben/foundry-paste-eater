@@ -228,7 +228,8 @@ test("unfinished messages and unresolved whispers block file paste, drop and upl
 
 test("CH02 URL02 a late PDF error preserves the newer selection and offers the unsent link", async ({chat}) => {
   const {page, targetSelector} = chat;
-  const url = new URL("/missing-handout.pdf", page.url()).href;
+  // Only same-origin static assets are eligible for a local download.
+  const url = getFixtureUrl("missing-handout.pdf");
   let request;
   const handle = route => { request = route; };
   await page.route(url, handle);
