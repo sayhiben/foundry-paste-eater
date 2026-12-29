@@ -4,6 +4,28 @@
 
 **Baseline on 28 December 2026.** Windows host, Foundry VTT 14.371, Universal Tabletop 1.2.1, GM account, local build of Paste Eater 1.4.2. Record newer results alongside their versions. Count a native check only for the exact producer, gesture, target, role and device tested. Keep failures and blocked cases visible. A blank platform history means pending.
 
+## Clipboard destinations and upload policy
+
+**28 December 2026 · Windows · Foundry 14.371 · Universal Tabletop System 1.2.1 · User Data.** One Playwright worker used the disposable world. Chrome 159.0.8154.113 passed 20 distinct cases across the builds below. Firefox 146.0.1 passed four of those cases on the final runtime. Tests used a GM unless noted. Clipboard payloads were synthetic.
+
+| Issue and target | Observed in Chrome |
+| --- | --- |
+| [#47](review/target-47.png) · URL05 | A Tenor GIF link with a companion PNG remained editable. No provider request, upload, post or canvas change. |
+| [#59](review/target-59.png) · FILE09, EX03 | A test integration staged the English cue starting at 500 ms for the registered clip. Without permission to store it, review showed the transcript and left the field intact. |
+| [#35](review/target-35.png) · DI10, FILE13 | Import Data rejected the wrong document type. Cancel preserved the Item. Applying a matching Item export kept its ownership and document count. |
+| [#39](review/target-39.png) · SC05, SC06 | Canceled a PDF. Created a text page and a stopped track, saved the links to an inactive Scene and checked the active Scene stayed unchanged. Only the recording counted as a write. |
+| [#40](review/target-40.png) · CA17 | Enter opened review on the second Tile while the first stayed selected. Cancel left both intact. Applying changed only the second texture, then text added one linked page. |
+| [#42](review/target-42.png) · ADM01 | A GM saved a Player chat exception and canceled another edit. A Player could still stage an avatar while the chat upload was blocked. The initial run lacked a writable test folder. The GM prepared it on retry. |
+| #45 · ADM03, AR10 | One 4,000 × 3,000 PNG over 9 MB produced one stored 512 × 384 image within 256 KiB. Alpha samples were 0 and 255. Closing the sheet preserved the saved avatar. |
+| #46 · ADM04, CA09, SC01, SC03 | The 16 px sprite doubled with exact color blocks and unchanged Tile geometry. The reopened Scene retained its placement and grid. Its 2,048 × 1,024 background preserved label ink and the sampled grid intersection. |
+| #51 · ADM06, FILE10, JO07 | Under a tight budget the canvas PDF matched the original bytes and had no thumbnail. The source-only field stayed staged without a preview. A separate whisper check confirmed the intended Player could read the card and Journal while another Player could not. |
+| [#54](review/target-54.png) · ADM09, FS10 | Refreshed and exported the GM audit with a 30-day preview filter. Missing measurements remained unknown. Export omitted test filenames and document names. The support panel launched settings and stripped a signed query from its bundle. A Player was denied all three report methods. |
+| #54 · FILE06 | Retested cancellation and retry of SVG drafts for Journal, Scene, Actor and Item creation after adding draft accounting. Each successful retry wrote one file. |
+
+The first 16 Chrome cases passed on `f88e32c`. Review then found that draft saves bypassed accounting. The Scene link test passed again with a write count assertion alongside four SVG draft cases. A screenshot showed the audit controls overlapping the next group. The corrected layout passed an overflow assertion and visual inspection on `f7e6700`. Firefox repeated the avatar, sprite, map and audit checks at `73f0406`. The last two builds share runtime SHA-256 prefix `7eb060dd0f4e`. All 1,536 unit tests in 48 files passed with coverage, lint, type checks, bundle parity and inventory validation.
+
+Provider snapshots, partial failures and shared roots used fixtures. Live provider APIs, external caption storage, raw storage access as a bystander, alternate backends, Foundry 13, native clipboard gestures and physical mobile clients remain unverified.
+
 ## Map and sprite resizing · ADM04, SC01 and CA09
 
 **28 December 2026 · Windows · browser-only.** With stubbed settings and permissions, Chrome 159.0.8154.113, Firefox 146.0.1 and Windows WebKit 26.0 ran the #46 optimizer on generated PNGs. Each reopened a 16 px sprite at 32 px with three exact colors including transparency. One blue source pixel occupied the expected 2 × 2 block. Bicubic enlargement of the same image gave nine colors. A requested 3× enlargement stopped at the configured 2× cap.
