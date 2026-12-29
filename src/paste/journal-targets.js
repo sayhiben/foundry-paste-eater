@@ -53,7 +53,7 @@ function _clipboardJournalSelectionGuard(documents, checkDocument) {
     const link = document.documentName === "Note" ? document : _clipboardGetAssociatedTextNoteData(document);
     const {entry, page} = _clipboardGetSceneNoteEntryAndPage(link);
     const {entryId, pageId, noteId} = link || {};
-    const ownership = JSON.stringify(entry?.ownership);
+    const ownership = JSON.stringify([entry?.ownership, page?.ownership]);
     const parent = document.parent;
     const pin = noteId && scene.notes.get(noteId);
     const pinEntryId = pin?.entryId;
@@ -62,7 +62,8 @@ function _clipboardJournalSelectionGuard(documents, checkDocument) {
       const current = document.documentName === "Note" ? document : _clipboardGetAssociatedTextNoteData(document);
       const destination = _clipboardGetSceneNoteEntryAndPage(current);
       if (current?.entryId !== entryId || current?.pageId !== pageId || current?.noteId !== noteId ||
-          destination.entry !== entry || destination.page !== page || JSON.stringify(entry?.ownership) !== ownership ||
+          destination.entry !== entry || destination.page !== page ||
+          JSON.stringify([entry?.ownership, page?.ownership]) !== ownership ||
           (noteId && scene.notes.get(noteId) !== pin) || pin?.entryId !== pinEntryId || pin?.pageId !== pinPageId ||
           document.parent !== parent || (parent && parent !== scene) ||
           (scene.getEmbeddedDocument && scene.getEmbeddedDocument(document.documentName, document.id) !== document)) {

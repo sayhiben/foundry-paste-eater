@@ -21,9 +21,7 @@ const {
 } = require("../settings");
 const {
   _clipboardExecutePasteWorkflow,
-  _clipboardHandleCanvasPdfInput,
-  _clipboardHandleCanvasAudioInput,
-  _clipboardHandleImageInput,
+  _clipboardApplySceneInput,
   _clipboardReadSceneInput,
   _clipboardHandleScenePasteAction,
   _clipboardHandleSceneUploadAction,
@@ -125,14 +123,10 @@ function _clipboardGetScenePastePromptFallbackMessage(clipItems) {
     (_clipboardCanUseSceneUploadTool() ? " You can also upload a file." : "");
 }
 
-const sceneActions = {
-  pdf: {apply: _clipboardHandleCanvasPdfInput, description: "a PDF note"},
-  audio: {apply: _clipboardHandleCanvasAudioInput, description: "an ambient sound"},
-  media: {apply: _clipboardHandleImageInput, description: "media"},
-};
+const sceneDescriptions = {pdf: "a PDF note", audio: "an ambient sound"};
 
 async function applyPromptInput(prompt, result, context, source) {
-  const description = sceneActions[result.kind]?.description || "media";
+  const description = sceneDescriptions[result.kind] || "media";
   busyPrompts.add(prompt);
   // The paste overlay covers Foundry dialogs, including the sound choice.
   // Keep this prompt connected for a retry while the workflow owns focus.
@@ -141,7 +135,7 @@ async function applyPromptInput(prompt, result, context, source) {
     const handled = await _clipboardExecutePasteWorkflow(async () => {
       const selected = result.choices ? await _clipboardChooseFile(result.choices, {context}) : result;
       if (!selected || !_clipboardScenePastePromptIsOpen(prompt) || !_clipboardCanUseScenePasteTool()) return false;
-      return sceneActions[selected.kind].apply(selected.input, {context});
+      return _clipboardApplySceneInput(selected, {context, mediaOnly: true});
     }, {respectCopiedObjects: false});
     if (handled) _clipboardCloseScenePastePrompt(prompt);
     else if (_clipboardScenePastePromptIsOpen(prompt)) {

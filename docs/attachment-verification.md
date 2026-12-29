@@ -4,6 +4,33 @@
 
 **Baseline on 28 December 2026.** Windows host, Foundry VTT 14.371, Universal Tabletop 1.2.1, GM account, local build of Paste Eater 1.4.2. Record newer results alongside their versions. Count a native check only for the exact producer, gesture, target, role and device tested. Keep failures and blocked cases visible. A blank platform history means pending.
 
+## Integration actions · [#113](https://github.com/sayhiben/foundry-paste-eater/issues/113)
+
+**28 December 2026 · Windows · Chrome 159.0.8154.113 · Foundry 14.371 · User Data.** Playwright served the branch JS and CSS to an isolated test browser in the disposable world. A test adapter used the public API. File transfers came from synthetic paste and drop events. These checks do not establish native OS clipboard behavior, Foundry 13 compatibility or compatibility with a specific third-party module.
+
+| Target | Observed result |
+| --- | --- |
+| CA04, FILE03, ADM01 | Escape closed [Paste As…](review/target-113.png) with zero uploads. Two concurrent requests from the winning action returned the same path after one POST. A separate run required upload approval and wrote once after the dialog closed. |
+| CA04, EX03 | Selecting core creation returned the live Tile to the decorator once. The competing action did not run. |
+| FILE13, EX02 | The board handed a synthetic external `.uvtt` file to the test action with no upload. The test stopped at handoff and did not import a map. |
+| CH03, WI01, WI03, EX01 | A cancelled whisper kept its draft private. The exact field in a detached Scene sheet received one preview and cancellation. Neither reached canvas inspection. A Player below the canvas role could not trigger the integration. |
+
+The original [integration suite](../test/playwright/integration-registry.spec.js) covered seven cases. Five companion checks exercised a whispered PDF with two Players, Region mode, ordinary Tile creation, chat audio review and existing exact-field registration and teardown.
+
+### PR 125 review fixes
+
+**28 December 2026 · Windows · Chrome 159.0.8154.113 · Foundry 14.371 · GM and Player · User Data.** All nine integration cases passed on the [updated branch](https://github.com/sayhiben/foundry-paste-eater/pull/125) in the same disposable world. Playwright served the rebuilt runtime and stylesheet to the browser. These checks used synthetic events and a test adapter.
+
+- Changing Journal readers while Paste As… was open prevented the pending append. A fresh paste to the same Note succeeded.
+- A veto on two PNGs ran once and left the paste event untouched. No chooser opened, no upload started and no Tile appeared.
+- With the native canvas paste rule, the browser kept the `.uvtt` paste. Dropping the same file invoked the adapter once without uploading or importing it.
+
+The fixed-clock filename checks used a mocked S3 destination. Live S3, native clipboard gestures, Foundry 13 and third-party modules remain unverified.
+
+### CA13 · Page permissions during Paste As…
+
+On 28 December 2026, a GM used Chrome 159 on Windows with Foundry 14.371 and User Data. Playwright dispatched a synthetic text paste to a Note linked to a private text page in a player-readable Journal. While the chooser was open, the GM granted Observer access on the page alone. Foundry confirmed that a Player could now read it. On `f315134`, the pending text was appended. With the page ownership check, the pending paste made no change and a fresh paste succeeded. The test removed its Note and Journal.
+
 ## Clipboard destinations and upload policy
 
 **28 December 2026 · Windows · Foundry 14.371 · Universal Tabletop System 1.2.1 · User Data.** One Playwright worker used the disposable world. Chrome 159.0.8154.113 passed 20 distinct cases across the builds below. Firefox 146.0.1 passed four of those cases on the final runtime. Tests used a GM unless noted. Clipboard payloads were synthetic.

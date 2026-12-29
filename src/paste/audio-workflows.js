@@ -1,3 +1,4 @@
+const {recordCreated} = require("./created-documents");
 const {verifyLocalFile} = require("../storage/media-response");
 const {CLIPBOARD_IMAGE_UPLOAD_CONTEXT_AUDIO} = require("../constants");
 const {
@@ -37,6 +38,7 @@ const {
   _clipboardCanUseChatMedia,
 } = require("../settings");
 const {_clipboardGetHiddenMode} = require("../state");
+const {runChatAction} = require("./chat-audience");
 const {_clipboardCreateAudioChatMessage} = require("../chat");
 const {
   _clipboardGetFocusedAudioFieldTarget,
@@ -216,10 +218,10 @@ async function _clipboardHandleChatAudioInput(audioInput, audience) {
     if (!audioData?.src) return false;
     audioInput.check?.();
 
-    await _clipboardCreateAudioChatMessage({
+    await runChatAction(audience, "audio", () => _clipboardCreateAudioChatMessage({
       audioData,
       playOnceNow: Boolean(behavior?.playOnceNow),
-    }, audience);
+    }, audience));
     return true;
   } catch (error) {
     throw _clipboardAnnotateWorkflowError(error, {
@@ -349,7 +351,7 @@ function _clipboardCreateAmbientSoundData(audioData, behavior, context) {
 
 async function _clipboardCreateAmbientSound(audioData, behavior, context) {
   const createData = [_clipboardCreateAmbientSoundData(audioData, behavior, context)];
-  await canvas.scene.createEmbeddedDocuments("AmbientSound", createData);
+  recordCreated(await canvas.scene.createEmbeddedDocuments("AmbientSound", createData));
   _clipboardLog("info", "Created AmbientSound from pasted audio", {
     src: audioData.src || null,
     name: audioData.name || null,
@@ -447,10 +449,11 @@ async function _clipboardGetOrCreateDefaultAudioPlaylist() {
     throw new Error("Playlist creation is unavailable for pasted audio.");
   }
 
-  return PlaylistDocument.create({
+  const playlist = await PlaylistDocument.create({
     name: CLIPBOARD_IMAGE_DEFAULT_AUDIO_PLAYLIST_NAME,
     mode: CONST?.PLAYLIST_MODES?.DISABLED ?? -1,
   });
+  return recordCreated(playlist);
 }
 
 function _clipboardCanUpdatePlaylistSound(playlistSound) {
@@ -484,10 +487,11 @@ async function _clipboardAddAudioToPlaylist(playlist, audioData) {
     throw new Error("Playlist sound creation is unavailable for pasted audio.");
   }
 
-  await playlist.createEmbeddedDocuments("PlaylistSound", [{
+  const created = await playlist.createEmbeddedDocuments("PlaylistSound", [{
     name: audioData.name || "Pasted Audio",
     path: audioData.src,
   }]);
+  recordCreated(created);
   _clipboardLog("info", "Added PlaylistSound from pasted audio", {
     playlistId: playlist.id || null,
     src: audioData.src || null,

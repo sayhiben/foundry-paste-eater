@@ -1,13 +1,15 @@
 const {fileChoice} = require("./file-choice");
 const {_clipboardGetMediaKind} = require("../media");
 const {_clipboardCanUseCanvasMedia} = require("../settings");
-const {_clipboardHasCoreFileUploadPermissions, _clipboardGetUploadDestination, _clipboardCreateFolderIfMissing,
-  _clipboardUploadBlob, _clipboardUploadAudioBlob, _clipboardUploadPdfBlob} = require("../storage");
+const {CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_CONTEXT_USER_MONTH} = require("../constants");
+const {_clipboardHasCoreFileUploadPermissions, _clipboardGetUploadDestination, _clipboardGetUploadPathOrganizationSetting,
+  _clipboardCreateFolderIfMissing, _clipboardUploadBlob, _clipboardUploadAudioBlob, _clipboardUploadPdfBlob} = require("../storage");
+const {validUploadRoute} = require("../storage/gesture-uploads");
 const {verifyLocalFile} = require("../storage/media-response");
 const {checkOutput} = require("../storage/budgets");
 const {prepareVisualFile} = require("./svg");
 
-// Explicit document edits only. Never fetch accompanying HTML, links or other representations.
+// Explicit edits and chosen adapter actions. Never fetch accompanying HTML, links or other representations.
 function documentFile(file) {
   const {kind, input} = fileChoice(file, file.type);
   if (!input || kind === "texture") return null;
@@ -19,12 +21,20 @@ function canUpload() {
   return _clipboardCanUseCanvasMedia() && _clipboardHasCoreFileUploadPermissions();
 }
 
-async function uploadDocumentFile({blob, kind}, current, field = "handout") {
+async function uploadDocumentFile({blob, kind}, current, field = "handout", route = "", sequence = 0) {
+  if (!validUploadRoute(route)) return null;
   const uploadContext = ["image", "video"].includes(kind) ? "document-art" : kind;
-  const destination = _clipboardGetUploadDestination({uploadContext});
+  const resolve = () => {
+    const folder = _clipboardGetUploadDestination({uploadContext});
+    if (route && _clipboardGetUploadPathOrganizationSetting() === CLIPBOARD_IMAGE_UPLOAD_PATH_ORGANIZATION_CONTEXT_USER_MONTH) {
+      folder.target += "/" + route;
+    }
+    return folder;
+  };
+  const destination = resolve();
   const valid = () => {
-    const now = _clipboardGetUploadDestination({uploadContext});
-    return canUpload() && current() && ["source", "target", "bucket"].every(key => destination[key] === now[key]);
+    const now = resolve();
+    return canUpload() && current() && ["source", "target", "bucket", "endpoint"].every(key => destination[key] === now[key]);
   };
   if (!valid()) return null;
   let file = uploadContext === "document-art" ? await prepareVisualFile(blob, {allowPrompt: false})
@@ -36,7 +46,8 @@ async function uploadDocumentFile({blob, kind}, current, field = "handout") {
   await _clipboardCreateFolderIfMissing(destination);
   if (!valid()) return null;
   const upload = kind === "pdf" ? _clipboardUploadPdfBlob : kind === "audio" ? _clipboardUploadAudioBlob : _clipboardUploadBlob;
-  return upload(file, destination);
+  const path = await upload(file, destination, {sequence});
+  return valid() ? path : null;
 }
 
 module.exports = {documentFile, canUpload, uploadDocumentFile};

@@ -1,6 +1,7 @@
 const {eligible, prepareRowPaste} = require("../paste/placeable-row");
 const {documentFile} = require("../paste/document-files");
 const {_clipboardExecutePasteWorkflow} = require("../paste/workflow-runner");
+const {runCoreAction} = require("../integrations");
 const {allowTransfer} = require("../storage/budgets");
 const {_clipboardReadDataTransferText: read} = require("../transfer-text");
 const {_clipboardNormalizePastedText} = require("../text");
@@ -63,6 +64,8 @@ function review(button, doc, current) {
       const content = rowContent(event.clipboardData);
       if (content) pending = prepareRowPaste(doc, current, content);
       if (pending) {
+        pending.kind = content.kind;
+        pending.text = content.text;
         input.value = content.text || content.blob.name || content.blob.type;
         status.textContent = pending.message;
         apply.disabled = false;
@@ -77,9 +80,9 @@ function review(button, doc, current) {
   cancel.addEventListener("click", () => dialog.close());
   apply.addEventListener("click", async () => {
     if (!dialog.open || !pending || apply.disabled) return;
-    const {run} = pending;
+    const {kind, run, text} = pending;
     dialog.close(); // Allow any additional format review to receive focus.
-    if (!await _clipboardExecutePasteWorkflow(run, {respectCopiedObjects: false, privateChat: true})) {
+    if (!await _clipboardExecutePasteWorkflow(() => runCoreAction("row", kind, run, text), {respectCopiedObjects: false, privateChat: true})) {
       ui.notifications.warn("Row paste stopped. Check the target and uploads before retrying.");
     }
   });

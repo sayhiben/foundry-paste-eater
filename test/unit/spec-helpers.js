@@ -46,6 +46,29 @@ export function withMockImage(dimensions = {width: 320, height: 180}) {
   };
 }
 
+export function mockImageCanvas(png, {width = 4000, height = 3000, transparent = true} = {}) {
+  const source = {width, height, close: vi.fn()};
+  const verified = {close: vi.fn()};
+  const context = {
+    drawImage: vi.fn(function() { return this.imageSmoothingEnabled; }),
+    createImageData: vi.fn((w, h) => ({width: w, height: h, data: new Uint8ClampedArray(w * h * 4)})),
+    putImageData: vi.fn(),
+    getImageData: vi.fn(() => ({data: [100, 120, 10, transparent ? 0 : 255]})),
+  };
+  const decode = vi.fn(async (_file, options) => options ? source : verified);
+  vi.stubGlobal("createImageBitmap", decode);
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function() {
+    return {...context, canvas: this,
+      set imageSmoothingQuality(level) { context.imageSmoothingQuality = level; },
+    };
+  });
+  const encoder = vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(function(done) {
+    Object.assign(verified, {width: this.width, height: this.height});
+    done(new Blob([png], {type: "image/png"}));
+  });
+  return {source, verified, context, decode, encoder};
+}
+
 export function withRejectingImage() {
   const OriginalImage = globalThis.Image;
   globalThis.Image = class {

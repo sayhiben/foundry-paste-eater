@@ -5,6 +5,8 @@ const {check, checkOutput, refuse} = require("./budgets");
 const {canonicalType} = require("./media-response");
 const {optimizeImage} = require("./optimize");
 
+const {withDialogFocus} = require("../ui/dialog-focus");
+
 const approvals = new WeakMap();
 
 function artContext(target) {
@@ -120,12 +122,13 @@ async function prepareUpload(blob, destination, context) {
   if (rule.mode === "review") {
     const target = input.also === "chat" ? "chat" : input.also && input.also !== input.field
       ? input.field + " and " + input.also : input.field;
-    const confirmed = await foundry.applications.api.DialogV2.confirm({
+    const confirmed = await withDialogFocus(render => foundry.applications.api.DialogV2.confirm({
+      render,
       window: {title: "Review upload"},
       content: "<p>Upload this " + input.family + " to " + target + "? " +
         original.size + " bytes in, " + output.size + " bytes out.</p>",
       yes: {label: "Upload"}, no: {label: "Cancel", default: true}, rejectClose: false,
-    });
+    }));
     if (confirmed !== true) refuse("Upload canceled. No file was written.");
   }
   if (signature(destination) !== stamp) refuse("Upload rules changed. Paste again.");

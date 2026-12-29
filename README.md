@@ -281,6 +281,8 @@ Access `game.modules.get("foundry-paste-eater").api` and call `getReadinessRepor
 
 After Foundry is ready, a package can [register an exact control](docs/target-api.md) on an editable sheet. Only a single local file of a declared type is eligible. Paste Eater leaves ordinary text and native editor handling alone. If multiple packages claim the same field, a GM can choose a handler for future pastes.
 
+Active modules can also [register an integration](https://github.com/sayhiben/foundry-paste-eater/blob/main/docs/target-api.md#register-an-integration) to yield a paste, offer a canvas or sheet action, or process newly created documents. When actions compete, **Paste As…** lets the user choose or cancel before any upload.
+
 ## Contributing and credits
 
 The [paste target inventory](https://github.com/sayhiben/foundry-paste-eater/blob/main/docs/paste-targets.md) compares Foundry, current module support and proposed behavior. The [clipboard platform guide](https://github.com/sayhiben/foundry-paste-eater/blob/main/docs/clipboard-platforms.md) covers input formats, OS differences and browser checks. Browse the [attachment index](https://github.com/sayhiben/foundry-paste-eater/blob/main/docs/attachments.md) for proposed link previews, file handling and GM controls. The [browser checklist](https://github.com/sayhiben/foundry-paste-eater/issues/20) tracks real-device testing.

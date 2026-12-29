@@ -1,3 +1,4 @@
+const {recordCreated} = require("../paste/created-documents");
 const {addAction, openDraft} = require("./document-draft");
 const {addDirectoryActions} = require("./directory");
 const {uploadDocumentFile} = require("../paste/document-files");
@@ -38,7 +39,9 @@ function journalDirectory(app, root) {
       async save(draft, valid) {
         const page = await buildPage(draft, valid);
         if (!page || !valid()) return false;
-        return documentClass.create({name: draft.name, folder, pages: [page]}, {pack, renderSheet: false});
+        const entry = await documentClass.create({name: draft.name, folder, pages: [page]}, {pack, renderSheet: false});
+        recordCreated([entry, entry?.pages?.contents?.[0]]);
+        return entry;
       },
     });
   });
@@ -73,6 +76,7 @@ function journalActions(app, root) {
           const last = entry.pages.contents.reduce((max, p) => Math.max(max, p.sort || 0), 0);
           page.sort = last + (CONST.SORT_INTEGER_DENSITY || 100000);
           const pages = await entry.createEmbeddedDocuments("JournalEntryPage", [page]);
+          recordCreated(pages);
           return pages.length === 1;
         },
       });

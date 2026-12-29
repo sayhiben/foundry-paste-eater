@@ -6,6 +6,11 @@ const {_clipboardHasCopiedObjects} = require("../context");
 const {_clipboardGetLocked, _clipboardSetLocked} = require("../state");
 const {startUploads, finishUploads} = require("../storage/artifacts");
 
+function _clipboardTokenizerOpen() {
+  return game.modules.get("vtta-tokenizer")?.active &&
+    Object.values(ui.windows).some(windowApp => windowApp.id === "tokenizer-control");
+}
+
 function _clipboardHasPasteConflict({respectCopiedObjects = true} = {}) {
   if (respectCopiedObjects && _clipboardHasCopiedObjects()) {
     _clipboardLog("warn", "Priority given to Foundry copied objects.");
@@ -17,8 +22,7 @@ function _clipboardHasPasteConflict({respectCopiedObjects = true} = {}) {
     return true;
   }
 
-  if (game.modules.get("vtta-tokenizer")?.active &&
-      Object.values(ui.windows).some(windowApp => windowApp.id === "tokenizer-control")) {
+  if (_clipboardTokenizerOpen()) {
     _clipboardLog("info", "Skipping paste because VTTA Tokenizer is active.");
     return true;
   }
@@ -60,6 +64,7 @@ async function _clipboardExecutePasteWorkflow(workflow, options = {}) {
 }
 
 module.exports = {
+  _clipboardTokenizerOpen,
   _clipboardHasPasteConflict,
   _clipboardExecutePasteWorkflow,
 };

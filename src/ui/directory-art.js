@@ -1,3 +1,4 @@
+const {recordCreated} = require("../paste/created-documents");
 const {addDirectoryActions} = require("./directory");
 const {openDraft} = require("./document-draft");
 const {canUpload, uploadDocumentFile} = require("../paste/document-files");
@@ -58,7 +59,7 @@ function artDirectory(app, root) {
           ...(initialLevel ? {initialLevel, levels: [{_id: initialLevel, name: "Map", background: {src}}]}
             : {background: {src}}),
         } : {type, img: src};
-        return cls.create({name, folder, ...data}, {pack, renderSheet: false});
+        return recordCreated(await cls.create({name, folder, ...data}, {pack, renderSheet: false}));
       },
     });
   });
