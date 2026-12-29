@@ -26,9 +26,16 @@ test("ADM03 CH01 checks format restrictions after JPEG conversion", async ({foun
     canvas.height = 64;
     canvas.getContext("2d").fillRect(0, 0, 64, 64);
     const jpeg = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg"));
+    // Strip the encoder's leading APP segments, including Chrome's ICC profile.
+    // Metadata would trigger photo review and turn this JPEG into a PNG before optimization.
+    const data = new DataView(await jpeg.arrayBuffer());
+    let start = 2;
+    while ((data.getUint16(start) & 0xfff0) === 0xffe0) start += 2 + data.getUint16(start + 2);
     const clipboardData = new DataTransfer();
-    clipboardData.items.add(new File([jpeg], "test.jpg", {type: jpeg.type}));
-    target.dispatchEvent(new ClipboardEvent("paste", {bubbles: true, cancelable: true, clipboardData}));
+    clipboardData.items.add(new File([jpeg.slice(0, 2), jpeg.slice(start)], "test.jpg", {type: jpeg.type}));
+    const event = new ClipboardEvent("paste", {bubbles: true, cancelable: true});
+    Object.defineProperty(event, "clipboardData", {value: clipboardData});
+    target.dispatchEvent(event);
   });
   let uploads = 0;
   const count = request => {

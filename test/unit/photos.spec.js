@@ -56,8 +56,19 @@ describe("FILE03 FILE04 • phone photos and layered art", () => {
     const options = [media("heic", "image/heic"), media("MOV", "video/quicktime"), still].map(choice);
     const selected = choose(options);
     expect(selected.input.blob).toBe(still);
-    confirm.mockResolvedValueOnce(false);
+    confirm.mockImplementationOnce(async ({content, render}) => {
+      const dialog = new EventTarget();
+      dialog.element = document.createElement("dialog");
+      dialog.element.innerHTML = content;
+      const preview = dialog.element.querySelector("img");
+      expect(preview.hasAttribute("src")).toBe(false);
+      render(new Event("render"), dialog);
+      expect(preview.src).toBe(URL.createObjectURL.mock.results.at(-1).value);
+      dialog.dispatchEvent(new Event("close"));
+      return false;
+    });
     expect(await prepare(still)).toBeNull();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith(URL.createObjectURL.mock.results.at(-1).value);
     expect(confirm.mock.calls[0][0].content).toContain("Only the still");
     expect(bitmap.close).toHaveBeenCalledOnce();
     expect(env.MockFilePicker.upload).not.toHaveBeenCalled();
