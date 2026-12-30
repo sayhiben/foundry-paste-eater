@@ -5,15 +5,19 @@ Read the [work log](../WORK_LOG.md) first. Reconcile the entire active phase wit
 
 ## Current Snapshot
 
-[Foundry Paste Eater 1.6.0](https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.6.0) is the latest stable release from `c290b7e` on `main`. It requires Foundry 14 and was verified on 14.371. Foundry 13 users can install [1.4.2](https://github.com/sayhiben/foundry-paste-eater/releases/download/1.4.2/module.json). RC testers should [reinstall from the stable manifest](../README.md#install).
+[Foundry Paste Eater 1.6.1](https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.6.1) is the latest stable release from `987c393` on `main`. It requires Foundry 14 and was verified on 14.371. Foundry 13 users can install [1.4.2](https://github.com/sayhiben/foundry-paste-eater/releases/download/1.4.2/module.json). RC testers should [reinstall from the stable manifest](../README.md#install).
 
-The local Windows server runs Foundry 14.371 at `http://127.0.0.1:30000`. The `paste-eater-qa` world uses Universal Tabletop System 1.2.1, two GMs and two Players. A junction loads the checkout directly. The sibling tools directory on this machine contains the local PowerShell 7 launcher `Start-PasteEaterQA.ps1`. Pass `-RunTests` for the complete suite with S3. The server reads its restricted AWS config from the local user data directory. See `test/README.md` for environment variables.
+The local Windows server runs Foundry 14.371 at `http://127.0.0.1:30000`. The Shadowrun 2E 1.0.30 QA world was left running for manual testing. Confirm the session has ended before switching worlds. A junction loads the checkout directly.
+
+For the full suite, the `paste-eater-qa` world uses Universal Tabletop System 1.2.1, two GMs and two Players. The sibling tools directory on this machine contains the local PowerShell 7 launcher `Start-PasteEaterQA.ps1`. Pass `-RunTests` for the complete suite with S3. The server reads its restricted AWS config from the local user data directory. See `test/README.md` for environment variables.
 
 ## Current Repo State
 
+[PR #146](https://github.com/sayhiben/foundry-paste-eater/pull/146) fixed Firefox sending paste back to chat after a map or Token click. The [user manual](https://github.com/sayhiben/foundry-paste-eater/wiki) is in the separate wiki repository at `ec61927`. The four remaining issues are unchanged.
+
 Phase 2 merged in [#140](https://github.com/sayhiben/foundry-paste-eater/pull/140) and [#141](https://github.com/sayhiben/foundry-paste-eater/pull/141). Phase 3 started from `fdb2d28`. The [work log](../WORK_LOG.md) tracks all 25 issues, with [#137](https://github.com/sayhiben/foundry-paste-eater/issues/137) tracking combinations across releases.
 
-[PR #142](https://github.com/sayhiben/foundry-paste-eater/pull/142) merged the Foundry 14 batch at `21c1bd9`. GitHub closed 22 of the 26 open issues. The [remaining work](../WORK_LOG.md#remaining-work) covers host verification, compatibility testing and one deferred system. Live Foundry 14.371 checks covered all seven high-priority integrations. See [system imports](../docs/system-imports.md) for supported formats and manual steps. The original QA world is running again. The Phase 2 and 3 changes shipped with [release PR #144](https://github.com/sayhiben/foundry-paste-eater/pull/144). The [work log](../WORK_LOG.md) records verification and outstanding work.
+[PR #142](https://github.com/sayhiben/foundry-paste-eater/pull/142) merged the Foundry 14 batch at `21c1bd9`. GitHub closed 22 of the 26 open issues. The [remaining work](../WORK_LOG.md#remaining-work) covers host verification, compatibility testing and one deferred system. Live Foundry 14.371 checks covered all seven high-priority integrations. See [system imports](../docs/system-imports.md) for supported formats and manual steps. The Phase 2 and 3 changes shipped with [release PR #144](https://github.com/sayhiben/foundry-paste-eater/pull/144). The [work log](../WORK_LOG.md) records verification and outstanding work.
 
 ### Earlier work through #139
 
@@ -124,6 +128,10 @@ Release 1.4.0 included these changes.
 
 ## Latest Validation
 
+**1.6.1** passed 411 focused unit tests locally and 2,054 tests in 83 files on both GitHub runs. The [Windows browser checks](../docs/attachment-verification.md#returning-from-chat-to-the-canvas) covered an empty editor, an unsent whisper draft, map and Token clicks and returning to chat. Playwright cancelled Ctrl+V during capture to inspect the destination. The released bundle matched the one tested in Chrome and Firefox. The full live suite was skipped for this patch by request.
+
+Lint, type checking, bundle parity, both inventories, guide checks and packaging passed. All 64 files matched the staging directory, including 15 guides and 43 PNGs. Chrome loaded the six README images offline at 390 and 1120 px. All six module files served by Foundry matched the package.
+
 **1.6.0** passed 2,051 tests in 83 files, lint, type checking, both inventories, offline links, bundle parity and packaging. The [release checks](../docs/attachment-verification.md#160-release-checks) cover 192 distinct Chrome passes across the initial run and reruns, seven Firefox checks and nine configurations. The EXIF test caught a blank still preview and verified the fix. Four native Finder checks skipped on Windows. The six files served by the QA world matched the extracted package. Both S3 workflows verified empty test prefixes after cleanup.
 
 ### Earlier verification
@@ -181,6 +189,8 @@ Lint, type checking, bundle parity, all 696 unit tests and Git Bash packaging pa
 The later documentation and packaging pass verified 30 targeted unit cases, two browser test selections, four skill headers and 66 local links across 11 files. The extracted README rendered with all six images offline at 390 and 1120 pixels. Bundle verification, Windows copy and Git Bash packaging passed. All 16 ZIP entries matched source. The runtime was unchanged during this pass.
 
 ## Release And CI History
+
+- [1.6.1](https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.6.1) shipped at `987c393` after [PR CI](https://github.com/sayhiben/foundry-paste-eater/actions/runs/52653541322) and [main CI](https://github.com/sayhiben/foundry-paste-eater/actions/runs/52653878518). Both draft assets, both public manifest URLs and the versioned ZIP matched the local files by SHA-256.
 
 - [1.6.0](https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.6.0) shipped at `c290b7e` after [PR CI](https://github.com/sayhiben/foundry-paste-eater/actions/runs/52640981460) and [main CI](https://github.com/sayhiben/foundry-paste-eater/actions/runs/52641155556). Verified both uploaded assets before publishing and both public manifest URLs and the ZIP afterward.
 - `1.3.0` release published from commit `8ab2fc9`.
@@ -308,3 +318,4 @@ Recommended budgeting heuristics:
 - Phase 2 follow-up #141 merged at fdb2d28. Phase 3 runtime 5f5e4f4 on codex/phase-3 addresses all 25 issues. Live checks covered the seven high priorities. See WORK_LOG.md for the MEJ transition error, LANCER version limit, deployment and device gaps. Local only.
 - PR #142 merged the Foundry 14 batch at 21c1bd9 and closed 22 of 26 open issues. All seven high-priority integrations ran on 14.371. Read WORK_LOG.md for #52 and #55 host checks, #137 compatibility work and #129 deferred pending Foundry 14 support. The latest release remains 1.5.0.
 - Foundry Paste Eater 1.6.0 for Foundry 14 shipped from c290b7e after #144 and main CI passed. Public latest and tagged manifests and the ZIP matched both local assets. Keep #52 and #55 open for independent host checks, #137 for compatibility and #129 deferred until LANCER supports Foundry 14.
+- Foundry Paste Eater 1.6.1 shipped from 987c393 after #146 and main CI passed. The public manifests and ZIP matched the tested package. The patch used focused Chrome and Firefox checks and left Shadowrun 2E running.
