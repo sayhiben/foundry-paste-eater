@@ -19,6 +19,8 @@ For the [1.6.0 integrations](attachment-verification.md#phase-2-integration-chec
 
 Direct [clipboard reads](https://developer.mozilla.org/en-US/docs/Web/API/Clipboard/read) require a [secure context](https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Secure_Contexts). Test the actual player origin. A host's localhost result cannot predict a remote HTTP session. [Permission and activation rules](https://developer.mozilla.org/en-US/docs/Web/API/Clipboard_API) differ across engines. Chromium can prompt for clipboard permission. Firefox can show a one-use Paste menu. Paste Eater skips polling, automatic retries, startup prompts and reads on focus. A file URI, local path or copied-files metadata alone cannot supply file bytes or create a scene handout. A denied read should leave the same target available for a manual paste.
 
+**Returning from chat to the map.** Click the board or select a Token, then paste. Check the actual paste event target as well as keyboard focus. Firefox can retain a chat selection after the editor loses focus. See the [Chrome and Firefox comparison](attachment-verification.md#returning-from-chat-to-the-canvas). The scene tools remain available for explicit media paste.
+
 ## What arrived
 
 Inspect each event item, file and available [ClipboardItem type](https://developer.mozilla.org/en-US/docs/Web/API/ClipboardItem/types). [Current extraction](../src/clipboard.js) looks for PDF, audio, images/video, links and text, and acts on a single result. When the client advertises files without exposing bytes, Paste Eater ignores the accompanying filename. A denied text format does not prevent pasting a readable file.

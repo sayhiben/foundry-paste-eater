@@ -4,6 +4,12 @@
 
 **Baseline on 28 December 2026.** Windows host, Foundry VTT 14.371, Universal Tabletop 1.2.1, GM account, local build of Paste Eater 1.4.2. Record newer results alongside their versions. Count a native check only for the exact producer, gesture, target, role and device tested. Keep failures and blocked cases visible. A blank platform history means pending.
 
+## Returning from chat to the canvas
+
+**30 December 2026 UTC · Windows · Foundry 14.371 · Shadowrun 2E 1.0.30 · Player · WI01, CH01–CH03, CA03, CA07.** On 1.6.0, clicking the board after clicking the chat composer focused the game in both Chrome 159.0.8154.113 and Firefox 146.0.1. Firefox still dispatched Ctrl+V to the chat editor, even after a second board click. Chrome dispatched it to the game.
+
+With the local fix, the [browser regression](../test/playwright/chat-focus.spec.js) passed in both browsers for an empty chat caret and a selected, unsent whisper draft. A separate check clicked a visible Token and confirmed one controlled Token. Ctrl+V went to the game, the draft stayed intact and clicking chat restored chat paste. Playwright issued the clicks and keystrokes. The checks cancelled the browser's paste event during capture without reading the clipboard, uploading a file or sending a message. Manual keyboard, menu and touch checks remain separate.
+
 ## 1.6.0 release checks
 
 **29 December 2026 UTC · Windows · Foundry 14.371 · Universal Tabletop System 1.2.1.** Chrome 159.0.8154.113 and Firefox 146.0.1 used a disposable world with GM and Player accounts. Clipboard events and test files were synthetic. The additional touch checks used Chrome emulation.

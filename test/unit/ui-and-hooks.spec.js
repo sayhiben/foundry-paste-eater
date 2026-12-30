@@ -1727,6 +1727,40 @@ describe("ui and hook integration helpers", () => {
       expect(document.activeElement).toBe(document.querySelector(".game"));
     });
 
+    it.each([
+      ["chat caret", "strong", 0, true],
+      ["selected chat text", "strong", 5, true],
+      ["unrelated sheet selection", "#sheet", 5, false],
+    ])("handles a retained %s on a primary board click", (_name, selector, end, clear) => {
+      document.body.innerHTML = `
+        <div class="game" tabindex="0"><canvas id="board"></canvas></div>
+        <prose-mirror id="chat-message" data-foundry-paste-eater-chat-root="true">
+          <div class="ProseMirror" contenteditable="true" tabindex="0"><p>/gm <strong>draft</strong></p></div>
+        </prose-mirror>
+        <div id="sheet" contenteditable="true">Sheet text</div>
+      `;
+      const editor = document.querySelector(".ProseMirror");
+      const board = document.getElementById("board");
+      const text = document.querySelector(selector).firstChild;
+      // jsdom resets the selection on focus. Model the range retained by Firefox.
+      const range = document.createRange();
+      range.setStart(text, 0);
+      range.setEnd(text, end);
+      const removeAllRanges = vi.fn();
+      vi.spyOn(document, "getSelection").mockReturnValue({rangeCount: 1, getRangeAt: () => range, removeAllRanges});
+
+      editor.focus();
+      api._clipboardOnMouseDown({target: editor});
+      api._clipboardOnMouseDown({target: board, button: 2});
+      api._clipboardOnMouseDown({target: board, defaultPrevented: true});
+      expect(removeAllRanges).not.toHaveBeenCalled();
+
+      api._clipboardOnMouseDown({target: board, button: 0});
+      expect(document.activeElement).toBe(document.querySelector(".game"));
+      expect(removeAllRanges).toHaveBeenCalledTimes(clear ? 1 : 0);
+      expect(editor.textContent).toBe("/gm draft");
+    });
+
     it("routes canvas media paste events through the media pipeline", async () => {
       document.body.innerHTML = '<div class="game" tabindex="0"></div>';
       document.querySelector(".game").focus();
