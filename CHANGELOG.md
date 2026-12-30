@@ -1,3 +1,7 @@
+### 1.6.1
+
+* **Firefox chat focus.** After using chat, click the map or select a Token to paste on the canvas again. Firefox could still send the paste to the chat editor after that click. Your unsent message stays in the editor, ready when you click back into chat.
+
 ### 1.6.0
 
 **Requires Foundry VTT 14**, verified on 14.371. Use the [stable manifest](README.md#install) to install or update. Companion modules are optional.

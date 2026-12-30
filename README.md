@@ -2,9 +2,11 @@
 
 Copy a portrait, select a Token, and paste to change its art. Paste a sentence on the same Token to start a Journal. Paste the portrait into chat to show it to the party.
 
-**Foundry VTT 14** · Verified on **14.371** · [What's new in 1.6.0](CHANGELOG.md) · [Releases](https://github.com/sayhiben/foundry-paste-eater/releases) · [Report an issue](https://github.com/sayhiben/foundry-paste-eater/issues)
+**Foundry VTT 14** · Verified on **14.371** · [User manual](https://github.com/sayhiben/foundry-paste-eater/wiki) · [What's new in 1.6.1](CHANGELOG.md) · [Releases](https://github.com/sayhiben/foundry-paste-eater/releases) · [Report an issue](https://github.com/sayhiben/foundry-paste-eater/issues)
 
-Version 1.6.0 adds integrations for [nine game systems](#system-imports) and [eleven optional modules](#optional-modules). You can also [frame a portrait](#place-and-replace-artwork) before uploading or [turn a list into RollTable results](#cards-rolltables-and-settings).
+**Returning from chat?** Click the map or select a Token before pasting. Version 1.6.1 fixes a Firefox issue that kept sending paste to chat after that click. Your unsent draft stays intact.
+
+Explore integrations for [nine game systems](#system-imports) and [eleven optional modules](#optional-modules). You can also [frame a portrait](#place-and-replace-artwork) before uploading or [turn a list into RollTable results](#cards-rolltables-and-settings).
 
 ![Foundry scene with the Paste Media tool highlighted, Ember Warden and Ashwing on the map, and a Cinder Pass PDF and compass image in chat](docs/screenshots/cinder-pass.png)
 
