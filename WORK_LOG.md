@@ -1,6 +1,6 @@
 # Foundry Paste Eater work log
 
-**[1.6.0](https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.6.0) released for Foundry 14 at `c290b7e`.** Phase 2 merged. Phase 3 [PR #142](https://github.com/sayhiben/foundry-paste-eater/pull/142) merged and closed 22 of 26 open issues. See [remaining work](#remaining-work) for the four open issues. Read this file with the [handoff](handoff/current.md) and [snapshot](handoff/current.json) before planning, resuming or reporting completion. Check the working tree, GitHub status and [client evidence](docs/attachment-verification.md) against each row. A merged batch covers only the rows it actually delivered.
+**[1.6.1](https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.6.1) released for Foundry 14 at `987c393`.** Phase 2 merged. Phase 3 [PR #142](https://github.com/sayhiben/foundry-paste-eater/pull/142) merged and closed 22 of 26 open issues. See [remaining work](#remaining-work) for the four open issues. Read this file with the [handoff](handoff/current.md) and [snapshot](handoff/current.json) before planning, resuming or reporting completion. Check the working tree, GitHub status and [client evidence](docs/attachment-verification.md) against each row. A merged batch covers only the rows it actually delivered.
 
 ## Phase 1 · Released
 
@@ -54,6 +54,12 @@ Track each result separately. [#137](https://github.com/sayhiben/foundry-paste-e
 | Host | [#52](https://github.com/sayhiben/foundry-paste-eater/issues/52) · Storage routing | **Open.** Route selection, changed roles and restricted CSV passed with a local service. Added 12 path regressions. Check real host and provider access separately. |
 | Host | [#53](https://github.com/sayhiben/foundry-paste-eater/issues/53) · Concurrent quotas | **Merged and closed.** Two 700 KiB requests against 1 MiB accepted exactly one. Verified cancellation, retry bytes, expiry and restart with SQLite. |
 | Host | [#56](https://github.com/sayhiben/foundry-paste-eater/issues/56) · Download cards | **Merged and closed.** Three-session Foundry test passed for a GM-only CSV, including denied and revoked reads. SQLite used test identities. TXT, TSV, denied formats and Journal insertion have unit coverage. |
+
+## 1.6.1 · Released
+
+[PR #146](https://github.com/sayhiben/foundry-paste-eater/pull/146) fixed Firefox paste after clicking the map or selecting a Token. The [Chrome and Firefox checks](docs/attachment-verification.md#returning-from-chat-to-the-canvas) verified the paste target and preserved an unsent whisper draft. The patch reused those results for the unchanged bundle and skipped the full live suite by request.
+
+[PR CI](https://github.com/sayhiben/foundry-paste-eater/actions/runs/52653541322) at `43f323e` and [main CI](https://github.com/sayhiben/foundry-paste-eater/actions/runs/52653878518) at `987c393` each passed 2,054 tests in 83 files. The tag matches the reviewed tree. The six module files served by Foundry matched the extracted package. After publication, the [stable manifest](https://github.com/sayhiben/foundry-paste-eater/releases/latest/download/module.json), [tagged manifest](https://github.com/sayhiben/foundry-paste-eater/releases/download/1.6.1/module.json) and [ZIP](https://github.com/sayhiben/foundry-paste-eater/releases/download/1.6.1/foundry-paste-eater_1.6.1.zip) matched the tested files by SHA-256.
 
 ## 1.6.0 · Released
 
@@ -117,3 +123,4 @@ The [stable manifest](https://github.com/sayhiben/foundry-paste-eater/releases/l
 - **2026-12-30 UTC.** Local fix on `fix/chat-canvas-focus` releases a stale chat range only after an eligible board click restores game focus. Rebuilt the bundle and matched it to the served file. Chrome and Firefox passed [chat to canvas and back](docs/attachment-verification.md#returning-from-chat-to-the-canvas) with a retained whisper draft, including a separate controlled Token check. All 411 tests across five unit files passed, plus lint, typecheck, bundle parity, docs and both inventories. Shadowrun stays running for manual testing. No GitHub changes or release. Manual confirmation after a client refresh remains pending.
 - **2026-12-30 UTC.** Preparing 1.6.1 on `fix/chat-canvas-focus`. Reuse the focused Chrome and Firefox results for the unchanged runtime. Skip the full live suite for this patch and leave the active Shadowrun world running. Recheck the package, CI, tagged files and public downloads before handoff.
 - **2026-12-30 UTC.** The 1.6.1 candidate passed 411 focused tests, lint, typecheck, bundle parity, documentation and inventory checks. All 64 extracted files matched the staging directory, the release URLs and versions agreed, and Chrome loaded all six README images offline at both tested widths. PR CI and publication pending.
+- **2026-12-30 UTC.** Merged `fix/chat-canvas-focus` in #146. Tagged `987c393` on `main` and published [1.6.1](https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.6.1) as latest after both CI runs passed. Verified both draft assets and all three public downloads. Left Shadowrun 2E running for manual testing. The four remaining issues are unchanged.
