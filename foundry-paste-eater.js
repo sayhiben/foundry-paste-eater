@@ -38209,8 +38209,14 @@ ${cue.notes ?? ""}`;
           row.focus({ preventScroll: true });
           return;
         }
-        if (!_clipboardShouldRestoreGameFocus(target)) return;
-        _clipboardFocusGameRoot();
+        if (!_clipboardShouldRestoreGameFocus(target) || !_clipboardFocusGameRoot()) return;
+        const selection = document.getSelection();
+        if (selection?.rangeCount !== 1) return;
+        const node = selection.getRangeAt(0).commonAncestorContainer;
+        const element = node.nodeType === 1 ? node : node.parentElement;
+        if (!_clipboardGetChatRootFromTarget(element)) return;
+        const { editor } = _clipboardResolveChatComposer(element);
+        if (editor?.contains(node)) selection.removeAllRanges();
       }
       var pasteModifiers = /* @__PURE__ */ new WeakMap();
       function _clipboardTrackPasteModifiers(event) {

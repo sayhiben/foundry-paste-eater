@@ -239,8 +239,17 @@ function _clipboardOnMouseDown(event) {
     row.focus({preventScroll: true});
     return;
   }
-  if (!_clipboardShouldRestoreGameFocus(target)) return;
-  _clipboardFocusGameRoot();
+  if (!_clipboardShouldRestoreGameFocus(target) || !_clipboardFocusGameRoot()) return;
+
+  // Firefox can dispatch paste to a blurred ProseMirror selection even when
+  // the board has keyboard focus. Release only a range wholly inside chat.
+  const selection = document.getSelection();
+  if (selection?.rangeCount !== 1) return;
+  const node = selection.getRangeAt(0).commonAncestorContainer;
+  const element = node.nodeType === 1 ? node : node.parentElement;
+  if (!_clipboardGetChatRootFromTarget(element)) return;
+  const {editor} = _clipboardResolveChatComposer(element);
+  if (editor?.contains(node)) selection.removeAllRanges();
 }
 
 // ClipboardEvent has no modifier flags. Track only the keys held in the originating window.

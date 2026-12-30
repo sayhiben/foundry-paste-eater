@@ -386,6 +386,8 @@ Leave the default `Canvas text paste mode = Scene notes` setting enabled before 
 
 ### 7. Chat Media
 
+In Chrome and Firefox, click the chat editor, then click the board and paste. Repeat after selecting text in an unsent whisper. Confirm the paste targets the canvas, the draft stays unchanged and clicking chat restores normal editing. Use [the keyboard focus test](test/playwright/chat-focus.spec.js) to check the browser's event destination before testing file contents.
+
 Start each posting check with an empty editor. Clear any leftover text from URL fallback tests.
 
 1. Focus the chat input and paste a static image.

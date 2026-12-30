@@ -33,6 +33,7 @@ The suite is designed to cover the browser-driven flows that can be validated ag
 - Hidden-mode paste with `Caps Lock`
 - Chat media paste, video paste, drag/drop, and upload
 - Private chat recipients, PDF Journal ownership, cancellation, mode changes during audio prompts, and draft protection in `chat-drafts.spec.js`
+- Chat to canvas and back in `chat-focus.spec.js`. Playwright clicks the board and presses the paste shortcut. The test cancels the paste during capture and checks its destination without inspecting the clipboard.
 - Per-client native paste modifier settings and canvas event handling in `config.spec.js`
 - Chat plain-text and non-media URL fallback
 - Direct media URL paste for creation and replacement
