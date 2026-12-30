@@ -7,7 +7,7 @@
     "foundry_target": "v14 (verified 14.371)"
   },
   "conversation": {
-    "intent": "Maintain Foundry Paste Eater after stable 1.6.0 for Foundry 14. Track remaining host, provider and compatibility checks. Defer systems without Foundry 14 support.",
+    "intent": "Maintain Foundry Paste Eater after stable 1.6.1 for Foundry 14. Track remaining host, provider and compatibility checks. Defer systems without Foundry 14 support.",
     "tags": {
       "domain": [
         "foundry",
@@ -86,26 +86,26 @@
   ],
   "repo_state": {
     "branch": "main",
-    "package_version": "1.6.0",
-    "latest_tag": "1.6.0",
-    "head_commit": "c5cf8a5",
-    "head_commit_subject": "Record the 1.6.0 publication and public download checks",
+    "package_version": "1.6.1",
+    "latest_tag": "1.6.1",
+    "head_commit": "5debf31",
+    "head_commit_subject": "Record the 1.6.1 release and public download verification",
     "worktree_clean": true,
     "modified_files": [],
     "untracked_paths": [],
-    "note": "Snapshot on main after the 1.6.0 release log and before this handoff. Read WORK_LOG.md first."
+    "note": "Snapshot on main after the 1.6.1 release log and before this handoff. Read WORK_LOG.md first."
   },
   "release_state": {
-    "released_version": "1.6.0",
-    "release_commit": "c290b7e",
-    "release_title": "Foundry Paste Eater 1.6.0",
-    "release_url": "https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.6.0",
+    "released_version": "1.6.1",
+    "release_commit": "987c393",
+    "release_title": "Foundry Paste Eater 1.6.1",
+    "release_url": "https://github.com/sayhiben/foundry-paste-eater/releases/tag/1.6.1",
     "manifest_url": "https://github.com/sayhiben/foundry-paste-eater/releases/latest/download/module.json",
-    "download_url": "https://github.com/sayhiben/foundry-paste-eater/releases/download/1.6.0/foundry-paste-eater_1.6.0.zip",
-    "post_release_note": "Published stable 1.6.0 at 2026-12-29T23:58:28Z. Both downloaded draft assets, the public latest and versioned manifests and the versioned ZIP matched the tested files by SHA-256.",
+    "download_url": "https://github.com/sayhiben/foundry-paste-eater/releases/download/1.6.1/foundry-paste-eater_1.6.1.zip",
+    "post_release_note": "Published stable 1.6.1 at 2026-12-30T01:23:36Z. Both downloaded draft assets, the public latest and versioned manifests and the versioned ZIP matched the tested files by SHA-256.",
     "sha256": {
-      "module.json": "25fdef6fa5d61d069da7165f41fd2fbd709061ef1996c7b67393b7ba8bfe2496",
-      "foundry-paste-eater_1.6.0.zip": "c938c4ece7f1acc0e67959538b067acd71d1b5d09816f1fc9c7a292f31eddc77"
+      "module.json": "503366a0f2c4a726e9b134447d1fabab80c87a6ded470f7a7500b819da8dd9d3",
+      "foundry-paste-eater_1.6.1.zip": "e4da4e5717096429b02643978d8b5cc13f4b066c978aa724a0b1084674e4ed21"
     }
   },
   "validation_state": {
@@ -121,16 +121,14 @@
       "verify_release": "Runtime 3c5be37 fixed a blank review image. Verified the displayed and stored EXIF pixels, phone pair and PSD, defaults, permissions, touch emulation and nine module configurations. The original QA world is restored. Six files served by Foundry matched the extracted ZIP.",
       "foundry_target": "14.371",
       "note": "Published stable 1.6.0 at 2026-12-29T23:58:28Z. Both downloaded draft assets, the public latest and versioned manifests and the versioned ZIP matched the tested files by SHA-256.",
-      "inventory": "133 paste targets and 42 attachment and policy groups passed."
+      "inventory": "133 paste targets and 42 attachment and policy groups passed.",
+      "version": "1.6.0"
     },
     "latest_local_unit": {
-      "tests_passed": 2051,
-      "coverage": {
-        "statements": 99.63,
-        "functions": 100,
-        "branches": 90.56
-      },
-      "source": "3c5be37"
+      "tests_passed": 411,
+      "files": 5,
+      "scope": "Focused routing and UI checks for 1.6.1",
+      "source": "43f323e"
     },
     "latest_manual_v14_exercises": [
       "The QA server reported Foundry 14.371 and module 1.4.2 with the canvas active. A live UI pass saved Alt through Configure Settings, verified it after reload, tested URL insertion and Escape cancellation in chat, and restored the original setting.",
@@ -140,12 +138,12 @@
     ],
     "latest_handoff_validation": {
       "script": "npm run handoff:validate",
-      "status": "passed for the 1.6.0 release handoff"
+      "status": "passed for the 1.6.1 release handoff"
     },
     "ci": {
-      "latest_successful_run": 52641155556,
+      "latest_successful_run": 52653878518,
       "latest_status": "success",
-      "latest_head_commit": "c290b7e",
+      "latest_head_commit": "987c393",
       "historical_coverage_margin_fix_commit": "f5ac610",
       "historical_handoff_validator_lint_fix_commit": "2dd3643"
     },
@@ -574,6 +572,17 @@
       "checks": "2,051 tests in 83 files. Lint, typecheck, bundle parity, both inventories, guide checks and packaging passed.",
       "live": "Four final Chrome cases passed on Foundry 14.371. Earlier runs on 5f5e4f4 passed 23 cases. All seven high-priority integrations ran live. See docs/attachment-verification.md for simulated inputs, tested combinations and outstanding checks.",
       "host": "Local SQLite with fixture identities only. The optional service needs separate deployment and independent verification."
+    },
+    "latest_patch": {
+      "version": "1.6.1",
+      "foundry_target": "14.371",
+      "system": "Shadowrun 2E 1.0.30",
+      "browsers": "Windows Chrome 159 and Firefox 146.0.1",
+      "focus": "Playwright checked the Ctrl+V destination with an empty chat editor and a selected whisper draft. Map and Token clicks restored game paste, the draft survived and clicking chat restored chat paste. The checks cancelled paste before reading data.",
+      "local": "411 focused tests, lint, typecheck, bundle parity, both inventories, guide checks and packaging passed. The full live suite was skipped by request. The last full release run was for 1.6.0.",
+      "package": "Verified 64 entries, 78 source links and six README images offline at 390 and 1120 px. All six files served by Foundry matched the package.",
+      "ci": "PR 52653541322 and main 52653878518 each passed 2,054 tests in 83 files, including coverage checks.",
+      "evidence": "docs/attachment-verification.md#returning-from-chat-to-the-canvas"
     }
   },
   "decisions": [
@@ -718,7 +727,9 @@
     "Submitted placement, Playlist, PDF, Scene and Token field changes plus link privacy, file validation, SVG, paste fallback and item choice in #72 through #81.",
     "Merged PRs for reaction links, captions, reviewed imports, Scene links, exact Placeables rows, upload rules, portrait and map scaling, preview budgets and GM usage reporting.",
     "Added integration actions, lazy uploads and creation observers in #125. Guard both page and entry permissions while Paste As is open.",
-    "Ship tracked guides, images and release-tag source links. Check packaged guides offline and use a Windows-compatible release command."
+    "Ship tracked guides, images and release-tag source links. Check packaged guides offline and use a Windows-compatible release command.",
+    "Published the 1.6.0 user manual to the GitHub wiki at ec61927. Verified all 18 pages and 30 screenshots.",
+    "Released 1.6.1 in #146. Clear the stale chat selection only when an eligible board click restores game focus. Preserve the draft."
   ],
   "open_threads": [
     "The compatibility plan in #137 tracks module and system checks. Record results separately as the adapters become available.",
@@ -808,34 +819,6 @@
   "recent_turns": [
     {
       "speaker": "user",
-      "summary": "Evaluate all open Issues and PRs and determine our next course of action."
-    },
-    {
-      "speaker": "user",
-      "summary": "Prepare the 1.5.0 release candidate, address the documentation and packaging gaps, and run the full release verification. Publish a RC if all passes."
-    },
-    {
-      "speaker": "user",
-      "summary": "Prior Foundry versions can use old releases. If the RC passes checks, publish it so we can continue with the remaining enhancements and start with integration features."
-    },
-    {
-      "speaker": "user",
-      "summary": "Complete Phase 2 now."
-    },
-    {
-      "speaker": "user",
-      "summary": "Push the Phase 2 branch, open a PR and merge once CI passes. Switch back to main and pull the latest changes."
-    },
-    {
-      "speaker": "user",
-      "summary": "The Phase 3 scope is narrow compared with the original plan."
-    },
-    {
-      "speaker": "user",
-      "summary": "Finish Phase 2 if it was neglected. Start a work log and require checking it."
-    },
-    {
-      "speaker": "user",
       "summary": "Proceed with Phase 3. Check the work log first and make sure you cover all 25 issues, starting with the high-priority integrations. Keep the work log updated as you go."
     },
     {
@@ -845,6 +828,34 @@
     {
       "speaker": "user",
       "summary": "Cut a new release."
+    },
+    {
+      "speaker": "user",
+      "summary": "Write the GitHub wiki manual for admins, GMs and players with screenshots."
+    },
+    {
+      "speaker": "user",
+      "summary": "The wiki Home page is initialized."
+    },
+    {
+      "speaker": "user",
+      "summary": "Start Foundry with Shadowrun 2E for testing."
+    },
+    {
+      "speaker": "user",
+      "summary": "Investigate paste continuing to target chat after clicking the map or a Token in Firefox."
+    },
+    {
+      "speaker": "user",
+      "summary": "Test the fix in Chrome."
+    },
+    {
+      "speaker": "user",
+      "summary": "Publish the fix in a new patch release."
+    },
+    {
+      "speaker": "user",
+      "summary": "Reuse the existing checks and skip the full live run for this targeted patch."
     }
   ],
   "summary_lineage": [
@@ -1037,6 +1048,11 @@
       "id": "stable-1-6-0",
       "kind": "release",
       "note": "Foundry Paste Eater 1.6.0 for Foundry 14 shipped from c290b7e after #144 and main CI passed. Public latest and tagged manifests and the ZIP matched both local assets. Keep #52 and #55 open for independent host checks, #137 for compatibility and #129 deferred until LANCER supports Foundry 14."
+    },
+    {
+      "id": "stable-1-6-1",
+      "kind": "release",
+      "note": "Foundry Paste Eater 1.6.1 shipped from 987c393 after #146 and main CI passed. The public manifests and ZIP matched the tested package. The patch used focused Chrome and Firefox checks and left Shadowrun 2E running."
     }
   ],
   "compaction_protocol": {
@@ -1052,5 +1068,5 @@
       "Preserve facts, decisions, preferences, open questions, and risks as distinct categories."
     ]
   },
-  "resume_prompt": "Read WORK_LOG.md first. Reconcile the handoff with Git, worktrees, live issues and PRs. Stable 1.6.0 shipped at c290b7e. The remaining issues were #52 and #55 for host checks, #137 for compatibility, and deferred #129. Record milestones and recheck the log before handoff."
+  "resume_prompt": "Read WORK_LOG.md first. Reconcile the handoff with Git, worktrees, live issues and PRs. Stable 1.6.1 shipped at 987c393. Shadowrun 2E was left running for manual testing. Check for active sessions before switching worlds. The remaining issues were #52 and #55 for host checks, #137 for compatibility, and deferred #129. Record milestones and recheck the log before handoff."
 }
